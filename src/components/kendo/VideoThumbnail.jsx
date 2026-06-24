@@ -29,15 +29,16 @@ export default function VideoThumbnail({ url, title }) {
         href={url}
         target="_blank"
         rel="noopener noreferrer"
-        className="block relative group w-full aspect-video rounded-lg overflow-hidden bg-black flex-shrink-0"
+        className="block relative group w-full aspect-video rounded-lg overflow-hidden bg-gradient-to-br from-gray-800 to-gray-900 flex-shrink-0"
       >
         <img
-          src={`https://img.youtube.com/vi/${videoId}/mqdefault.jpg`}
+          src={`https://img.youtube.com/vi/${videoId}/hqdefault.jpg`}
           alt={title}
           className="w-full h-full object-cover group-hover:opacity-80 transition-opacity"
           loading="lazy"
+          onError={(e) => { e.target.style.display = 'none'; }}
         />
-        <div className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/30 transition-colors">
+        <div className="absolute inset-0 flex items-center justify-center group-hover:bg-black/30 transition-colors">
           <div className="w-10 h-10 rounded-full bg-red-600 flex items-center justify-center shadow-lg">
             <Youtube className="h-5 w-5 text-white" />
           </div>
