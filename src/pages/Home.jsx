@@ -24,8 +24,8 @@ export default function Home() {
           <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
           AI剣道フォーム分析
         </div>
-        <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-gray-900 mb-2">
-          Kendo AI Coach
+        <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-gray-900 mb-2 mt-1">Kendo AI Coach
+
         </h1>
         <p className="text-sm text-gray-500 max-w-md mx-auto mb-1">
           練習動画をアップロードするだけで、お手本と自動比較。
