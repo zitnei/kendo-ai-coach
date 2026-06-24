@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { base44 } from '@/api/base44Client';
-import { Upload, Video, Loader2, Trash2, CheckCircle, ExternalLink } from 'lucide-react';
+import { Upload, Video, Loader2, Trash2, CheckCircle, ExternalLink, ChevronDown, Youtube } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -89,14 +89,49 @@ export default function ReferenceVideos() {
 
   const TECHNIQUE_LABELS = { men: '面', kote: '小手', do: '胴', tsuki: '突き' };
 
+  // Group videos by master_name
+  const groupedVideos = useMemo(() => {
+    const groups = {};
+    videos.forEach(v => {
+      const key = v.master_name || 'その他';
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(v);
+    });
+    return groups;
+  }, [videos]);
+
+  const masterNames = Object.keys(groupedVideos);
+  const [activeMaster, setActiveMaster] = useState('');
+  const [showUploadForm, setShowUploadForm] = useState(false);
+
+  useEffect(() => {
+    if (masterNames.length > 0 && !activeMaster) {
+      setActiveMaster(masterNames[0]);
+    }
+  }, [masterNames]);
+
+  const activeVideos = groupedVideos[activeMaster] || [];
+
   return (
-    <div className="max-w-4xl mx-auto space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900 mb-1">お手本動画管理</h1>
-        <p className="text-gray-500 text-sm">権利確認済みのお手本動画を登録・管理します</p>
+    <div className="max-w-4xl mx-auto space-y-6">
+      <div className="flex items-end justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 mb-1">お手本動画管理</h1>
+          <p className="text-gray-500 text-sm">権利確認済みのお手本動画を登録・管理します</p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setShowUploadForm(!showUploadForm)}
+          className="gap-1.5"
+        >
+          <Upload className="h-4 w-4" />
+          {showUploadForm ? '閉じる' : '新規登録'}
+        </Button>
       </div>
 
-      {/* Upload Form */}
+      {/* Upload Form — collapsible */}
+      {showUploadForm && (
       <section className="bg-white rounded-2xl border border-gray-100 p-6">
         <h2 className="font-semibold text-gray-900 mb-4">新規登録</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
@@ -175,112 +210,84 @@ export default function ReferenceVideos() {
           </Button>
         </div>
       </section>
+      )}
 
-      {/* YouTube Playlist List */}
-      <section>
-        <h2 className="font-semibold text-gray-900 mb-4">YouTube再生リスト</h2>
-        {loading ? (
-          <div className="flex justify-center py-8">
-            <Loader2 className="h-6 w-6 animate-spin text-gray-300" />
-          </div>
-        ) : (
-          <div className="grid gap-3">
-            {videos.filter(v => v.source_url).map(video => (
-              <a
-                key={video.id}
-                href={video.source_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group flex items-center gap-4 bg-white rounded-xl border border-gray-100 p-4 hover:border-red-200 hover:shadow-sm transition-all"
-              >
-                <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-red-50 text-red-500 flex-shrink-0">
-                  <ExternalLink className="h-5 w-5" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="font-medium text-gray-900 truncate">{video.master_name || video.title}</p>
-                  <p className="text-xs text-gray-400 truncate">{video.source_url}</p>
-                </div>
-                <span className="text-xs text-blue-600 group-hover:text-blue-700 flex-shrink-0">
-                  開く
-                </span>
-              </a>
-            ))}
-          </div>
-        )}
-      </section>
+      {/* Master Tabs */}
+      {!loading && masterNames.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {masterNames.map(name => (
+            <button
+              key={name}
+              onClick={() => setActiveMaster(name)}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                activeMaster === name
+                  ? 'bg-gray-900 text-white shadow-sm'
+                  : 'bg-white text-gray-500 border border-gray-100 hover:border-gray-300'
+              }`}
+            >
+              {name}
+              <span className={`ml-1.5 text-xs ${activeMaster === name ? 'text-gray-300' : 'text-gray-400'}`}>
+                ({groupedVideos[name].length})
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
-      {/* Video List */}
+      {/* Video List — grouped by active master */}
       <section>
-        <h2 className="font-semibold text-gray-900 mb-4">登録済みお手本動画</h2>
         {loading ? (
           <div className="flex justify-center py-12">
             <Loader2 className="h-6 w-6 animate-spin text-gray-300" />
           </div>
-        ) : videos.length === 0 ? (
+        ) : activeVideos.length === 0 ? (
           <div className="text-center py-12 bg-white rounded-2xl border border-gray-100">
             <Video className="h-10 w-10 text-gray-200 mx-auto mb-3" />
             <p className="text-gray-400">お手本動画はまだ登録されていません</p>
           </div>
         ) : (
-          <div className="grid gap-4">
-            {videos.map(video => (
-              <div key={video.id} className="bg-white rounded-xl border border-gray-100 p-4 flex flex-col sm:flex-row items-start gap-4">
-                <div className="w-full sm:w-48 flex-shrink-0">
-                  <video
-                    src={video.video_url}
-                    className="w-full aspect-video rounded-lg bg-black object-contain"
-                    controls
-                    preload="metadata"
-                  />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {activeVideos.map(video => (
+              <div key={video.id} className="bg-white rounded-xl border border-gray-100 p-3 flex gap-3 items-start">
+                <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-red-50 text-red-500 flex-shrink-0">
+                  <Youtube className="h-5 w-5" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-semibold text-gray-900">{video.title}</h3>
-                      <div className="flex items-center gap-2 mt-1">
-                        <span className="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full">
-                          {TECHNIQUE_LABELS[video.technique_type] || video.technique_type}
-                        </span>
-                        {video.grade && (
-                          <span className="text-xs bg-gray-50 text-gray-600 px-2 py-0.5 rounded-full">
-                            {video.grade}
-                          </span>
-                        )}
-                        <span className={`text-xs px-2 py-0.5 rounded-full flex items-center gap-1
-                          ${video.status === 'ready' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                          {video.status === 'ready' && <CheckCircle className="h-3 w-3" />}
-                          {video.status === 'ready' ? '準備完了' : '骨格未抽出'}
-                        </span>
-                      </div>
-                      {video.master_name && (
-                        <p className="text-xs text-gray-500 mt-1 font-medium">{video.master_name}</p>
-                      )}
-                      {video.description && (
-                        <p className="text-xs text-gray-400 mt-1">{video.description}</p>
-                      )}
-                      {video.source_url && (
-                        <a href={video.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 hover:underline mt-1">
-                          <ExternalLink className="h-3 w-3" />
-                          参照元を確認
-                        </a>
-                      )}
-                    </div>
+                  <div className="flex items-start justify-between gap-1">
+                    <h3 className="font-medium text-gray-900 text-sm leading-tight">{video.title}</h3>
                     <Button
                       variant="ghost"
-                      size="sm"
+                      size="icon"
                       onClick={() => handleDelete(video.id)}
-                      className="text-gray-300 hover:text-red-500 flex-shrink-0"
+                      className="h-6 w-6 text-gray-300 hover:text-red-500 flex-shrink-0"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </div>
-                  <div className="mt-3">
-                    <PoseExtractor
-                      videoUrl={video.video_url}
-                      onComplete={(data) => handleSkeletonReady(video.id, data)}
-                      buttonLabel="骨格を抽出する"
-                    />
+                  <div className="flex items-center flex-wrap gap-1.5 mt-1.5">
+                    <span className="text-xs bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded">
+                      {TECHNIQUE_LABELS[video.technique_type] || video.technique_type}
+                    </span>
+                    {video.grade && (
+                      <span className="text-xs bg-gray-50 text-gray-600 px-1.5 py-0.5 rounded">
+                        {video.grade}
+                      </span>
+                    )}
+                    <span className={`text-xs px-1.5 py-0.5 rounded flex items-center gap-0.5
+                      ${video.status === 'ready' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                      {video.status === 'ready' && <CheckCircle className="h-3 w-3" />}
+                      {video.status === 'ready' ? '完了' : '未抽出'}
+                    </span>
                   </div>
+                  {video.description && (
+                    <p className="text-xs text-gray-400 mt-1 line-clamp-2">{video.description}</p>
+                  )}
+                  {video.source_url && (
+                    <a href={video.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 hover:underline mt-1.5">
+                      <ExternalLink className="h-3 w-3" />
+                      YouTubeで見る
+                    </a>
+                  )}
                 </div>
               </div>
             ))}
