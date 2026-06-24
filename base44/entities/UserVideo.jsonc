@@ -37,6 +37,10 @@
     "duration_seconds": {
       "type": "number",
       "description": "\u52d5\u753b\u306e\u9577\u3055\uff08\u79d2\uff09"
+    },
+    "player_id": {
+      "type": "string",
+      "description": "\u9078\u624bID"
     }
   },
   "required": [

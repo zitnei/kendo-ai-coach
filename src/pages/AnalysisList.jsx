@@ -14,15 +14,17 @@ export default function AnalysisList() {
   const [analyses, setAnalyses] = useState([]);
   const [videos, setVideos] = useState({});
   const [refVideos, setRefVideos] = useState({});
+  const [players, setPlayers] = useState({});
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const load = async () => {
       try {
-        const [analysisList, userVids, refVids] = await Promise.all([
+        const [analysisList, userVids, refVids, playerList] = await Promise.all([
           base44.entities.Analysis.list('-created_date'),
           base44.entities.UserVideo.list(),
           base44.entities.ReferenceVideo.list(),
+          base44.entities.Player.list(),
         ]);
         setAnalyses(analysisList);
         const vMap = {};
@@ -31,6 +33,9 @@ export default function AnalysisList() {
         const rMap = {};
         refVids.forEach(v => { rMap[v.id] = v; });
         setRefVideos(rMap);
+        const pMap = {};
+        playerList.forEach(p => { pMap[p.id] = p; });
+        setPlayers(pMap);
       } catch (err) {
         console.error(err);
       }
@@ -88,7 +93,7 @@ export default function AnalysisList() {
                         {userVideo?.title || '動画'}
                       </p>
                       <p className="text-xs text-gray-400">
-                        vs {refVideo?.title || 'お手本'} · {new Date(analysis.created_date).toLocaleDateString('ja-JP')}
+                        {players[analysis.player_id]?.name ? `${players[analysis.player_id].name} · ` : ''}vs {refVideo?.title || 'お手本'} · {new Date(analysis.created_date).toLocaleDateString('ja-JP')}
                       </p>
                     </div>
                   </div>

@@ -1,0 +1,182 @@
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
+
+Deno.serve(async (req) => {
+  try {
+    const base44 = createClientFromRequest(req);
+    const user = await base44.auth.me();
+    if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const { analysis_id, video_url, player_profile } = await req.json();
+    if (!analysis_id || !video_url) {
+      return Response.json({ error: 'Missing required fields' }, { status: 400 });
+    }
+
+    await base44.entities.Analysis.update(analysis_id, { status: 'processing' });
+
+    const giItems = ['構え', '足さばき', '打突フォーム', '間合い', '攻め', '残心', '技の選択'];
+    const taiItems = ['持久力', '瞬発力', '移動速度', '疲労度', '姿勢維持能力', '反応速度'];
+    const shinItems = ['集中力', '冷静さ', '積極性', '攻撃性', '判断力', '忍耐力', 'プレッシャー耐性', '自信', '闘争心', '継続力', 'リーダーシップ', '自己管理能力'];
+
+    const profileText = player_profile
+      ? `【選手プロフィール】
+名前: ${player_profile.name || ''}
+年齢: ${player_profile.age || '不明'}歳
+性別: ${player_profile.gender === 'male' ? '男性' : '女性'}
+身長: ${player_profile.height_cm || '不明'}cm
+体重: ${player_profile.weight_kg || '不明'}kg
+BMI: ${player_profile.bmi || '不明'}
+段位: ${player_profile.kendo_grade || '不明'}
+経験年数: ${player_profile.experience_years || '不明'}年
+利き手: ${player_profile.dominant_hand === 'right' ? '右' : '左'}
+得意な技: ${player_profile.strengths || '特になし'}
+課題: ${player_profile.weaknesses || '特になし'}
+怪我の履歴: ${player_profile.injury_history || 'なし'}`
+      : '【選手プロフィール】登録なし';
+
+    const analysisPrompt = `あなたは剣道の専門コーチであり、スポーツ科学（野球・サッカーのデータ分析手法を含む）に精通しています。
+添付された動画の剣道の動きを「心技体」の3カテゴリで分析し、各項目を0-100点でスコア化してください。
+
+${profileText}
+
+上記プロフィールを考慮して、選手の体格・年齢・経験に応じた現実的な評価を行ってください。
+例えば、年齢や経験年数に対して期待されるレベルを基準に評価し、BMIや体格に応じてフィジカル面の評価を調整してください。
+
+【技（フォーム・技術）】${giItems.join('、')}
+【体（フィジカル）】${taiItems.join('、')}
+【心（メンタル）】${shinItems.join('、')}
+
+各項目について：
+- 0-100点のスコア
+- 動画から読み取れる具体的な根拠を含めたコメント
+
+各カテゴリの総合スコアも算出してください。
+全体的な評価と練習アドバイスを日本語で書いてください。`;
+
+    const analysisResult = await base44.integrations.Core.InvokeLLM({
+      prompt: analysisPrompt,
+      file_urls: [video_url],
+      model: 'gemini_3_1_pro',
+      response_json_schema: {
+        type: 'object',
+        properties: {
+          gi: { type: 'object', properties: {
+            score: { type: 'number' },
+            items: { type: 'array', items: { type: 'object', properties: {
+              name: { type: 'string' }, score: { type: 'number' }, comment: { type: 'string' }
+            } } }
+          } },
+          tai: { type: 'object', properties: {
+            score: { type: 'number' },
+            items: { type: 'array', items: { type: 'object', properties: {
+              name: { type: 'string' }, score: { type: 'number' }, comment: { type: 'string' }
+            } } }
+          } },
+          shin: { type: 'object', properties: {
+            score: { type: 'number' },
+            items: { type: 'array', items: { type: 'object', properties: {
+              name: { type: 'string' }, score: { type: 'number' }, comment: { type: 'string' }
+            } } }
+          } },
+          overall: { type: 'string' },
+          advice: { type: 'string' }
+        }
+      }
+    });
+
+    const giScore = analysisResult.gi?.score ?? 50;
+    const taiScore = analysisResult.tai?.score ?? 50;
+    const shinScore = analysisResult.shin?.score ?? 50;
+    const totalScore = Math.round((giScore + taiScore + shinScore) / 3);
+
+    const scoreDetails = {
+      total_score: totalScore,
+      categories: [
+        { name: '技（フォーム・技術）', key: 'gi', score: giScore, items: analysisResult.gi?.items || [] },
+        { name: '体（フィジカル）', key: 'tai', score: taiScore, items: analysisResult.tai?.items || [] },
+        { name: '心（メンタル）', key: 'shin', score: shinScore, items: analysisResult.shin?.items || [] }
+      ]
+    };
+
+    // Generate personalized practice menu
+    const lowestItems = [];
+    for (const cat of scoreDetails.categories) {
+      for (const item of (cat.items || [])) {
+        lowestItems.push({ ...item, category: cat.key });
+      }
+    }
+    lowestItems.sort((a, b) => a.score - b.score);
+    const weakAreas = lowestItems.slice(0, 5).map(i => `${i.name}（${i.score}点）`);
+
+    const menuPrompt = `あなたは剣道のコーチであり、スポーツ科学の専門家です。
+以下の分析結果と選手プロフィールに基づいて、パーソナライズされた練習メニューを提案してください。
+
+${profileText}
+
+【分析結果サマリー】
+総合スコア: ${totalScore}/100
+技: ${giScore}/100、体: ${taiScore}/100、心: ${shinScore}/100
+
+【特に改善が必要な項目（下位5項目）】
+${weakAreas.join('\n')}
+
+【全分析データ】
+${JSON.stringify(scoreDetails, null, 2)}
+
+以下を含む練習メニューを作成してください：
+1. focus_areas: 重点改善エリア（3-5個の文字列配列）
+2. drills: おすすめ練習ドリル（配列、各ドリルにname, description, category["技"|"体"|"心"], priority["high"|"medium"|"low"], sets, frequency["daily"|"3x_week"|"2x_week"|"weekly"]を含む）
+3. weekly_schedule: 週間スケジュール（配列、各dayとactivityを含む、月〜日曜）
+4. advice: コーチからの総合アドバイス（プロフィールを踏まえた具体的な文章）
+
+選手の体格・年齢・経験に合わせて現実的なメニューにしてください。`;
+
+    const menuResult = await base44.integrations.Core.InvokeLLM({
+      prompt: menuPrompt,
+      model: 'gemini_3_1_pro',
+      response_json_schema: {
+        type: 'object',
+        properties: {
+          focus_areas: { type: 'array', items: { type: 'string' } },
+          drills: { type: 'array', items: { type: 'object', properties: {
+            name: { type: 'string' },
+            description: { type: 'string' },
+            category: { type: 'string' },
+            priority: { type: 'string' },
+            sets: { type: 'string' },
+            frequency: { type: 'string' }
+          } } },
+          weekly_schedule: { type: 'array', items: { type: 'object', properties: {
+            day: { type: 'string' },
+            activity: { type: 'string' }
+          } } },
+          advice: { type: 'string' }
+        }
+      }
+    });
+
+    const aiComment = `【総合評価】\n${analysisResult.overall || ''}\n\n【練習アドバイス】\n${analysisResult.advice || ''}`;
+
+    await base44.entities.Analysis.update(analysis_id, {
+      status: 'completed',
+      total_score: totalScore,
+      shin_score: shinScore,
+      gi_score: giScore,
+      tai_score: taiScore,
+      score_details: JSON.stringify(scoreDetails),
+      ai_comment: aiComment,
+      practice_menu: JSON.stringify(menuResult),
+    });
+
+    return Response.json({
+      success: true,
+      analysis_id,
+      total_score: totalScore,
+      gi_score: giScore,
+      tai_score: taiScore,
+      shin_score: shinScore,
+    });
+
+  } catch (error) {
+    return Response.json({ error: error.message }, { status: 500 });
+  }
+});

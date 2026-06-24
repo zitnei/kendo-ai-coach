@@ -10,6 +10,10 @@
       "type": "string",
       "description": "\u304a\u624b\u672c\u52d5\u753b\u306eID"
     },
+    "player_id": {
+      "type": "string",
+      "description": "\u9078\u624bID"
+    },
     "status": {
       "type": "string",
       "enum": [
@@ -78,6 +82,10 @@
     "phase_data": {
       "type": "string",
       "description": "\u30d5\u30a7\u30fc\u30ba\u63a8\u5b9a\u30c7\u30fc\u30bfJSON"
+    },
+    "practice_menu": {
+      "type": "string",
+      "description": "\u30d1\u30fc\u30bd\u30ca\u30e9\u30a4\u30ba\u7df4\u7fd2\u30e1\u30cb\u30e5\u30fc\u30b8\u30a7\u30a4\u30bd\u30f3"
     },
     "error_message": {
       "type": "string"

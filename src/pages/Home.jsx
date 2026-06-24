@@ -1,18 +1,19 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3 } from 'lucide-react';
+import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 const ACTIONS = [
 { path: '/upload', label: '動画アップロード', desc: '練習動画を分析', icon: Upload, color: 'from-blue-500 to-blue-600' },
-{ path: '/reference-videos', label: 'お手本動画', desc: 'お手本を管理', icon: Video, color: 'from-indigo-500 to-indigo-600' },
+{ path: '/players', label: '選手管理', desc: 'プロフィール登録', icon: Users, color: 'from-purple-500 to-purple-600' },
 { path: '/analyses', label: '分析一覧', desc: '結果を確認', icon: ListChecks, color: 'from-emerald-500 to-emerald-600' }];
 
 
 const FEATURES = [
-{ icon: Brain, label: 'AI骨格解析' },
-{ icon: Target, label: 'お手本比較' },
-{ icon: BarChart3, label: '6指標スコア' }];
+{ icon: Brain, label: '心技体25指標' },
+{ icon: Target, label: 'プロフィール連携' },
+{ icon: BarChart3, label: '練習メニュー提案' },
+{ icon: Users, label: '選手別管理' }];
 
 
 export default function Home() {
@@ -25,9 +26,9 @@ export default function Home() {
           AI剣道フォーム分析
         </div>
         <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-gray-900 md:mb-4">Kendo AI Coach</h1>
-        <p className="text-sm text-gray-500 max-w-md mx-auto">練習動画をアップロードするだけで、お手本と自動比較。</p>
+        <p className="text-sm text-gray-500 max-w-md mx-auto">練習動画をアップロードするだけで、AIが心技体を多角的に分析。</p>
         <p className="text-sm text-gray-500 max-w-md mx-auto md:mb-6">
-          AIが骨格を解析し、面打ちフォームを6指標でスコアリングします。
+          選手のプロフィールを踏まえ、技術・体力・メンタル12項目を評価し、パーソナライズされた練習メニューを提案します。
         </p>
 
         {/* Action buttons — main focus */}

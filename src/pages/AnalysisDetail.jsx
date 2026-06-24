@@ -5,6 +5,8 @@ import { Loader2, ArrowLeft, MessageSquare, ExternalLink, User, Award } from 'lu
 import { Button } from '@/components/ui/button';
 import VideoPlayer from '@/components/kendo/VideoPlayer';
 import ShinGiTaiSection from '@/components/kendo/ShinGiTaiSection';
+import PlayerProfileSection from '@/components/kendo/PlayerProfileSection';
+import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
 
 const CATEGORY_META = {
   gi: { kanji: '技', subtitle: '技術' },
@@ -29,6 +31,7 @@ export default function AnalysisDetail() {
   const [analysis, setAnalysis] = useState(null);
   const [userVideo, setUserVideo] = useState(null);
   const [refVideo, setRefVideo] = useState(null);
+  const [player, setPlayer] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -42,6 +45,12 @@ export default function AnalysisDetail() {
         ]);
         setUserVideo(uv);
         setRefVideo(rv);
+        if (a.player_id || uv?.player_id) {
+          try {
+            const p = await base44.entities.Player.get(a.player_id || uv.player_id);
+            setPlayer(p);
+          } catch { /* player may not exist */ }
+        }
       } catch (err) {
         console.error(err);
       }
@@ -94,6 +103,14 @@ export default function AnalysisDetail() {
           <span className="text-sm opacity-60">/100</span>
         </div>
       </div>
+
+      {/* Player Profile */}
+      {player && <PlayerProfileSection player={player} />}
+
+      {/* Player Profile */}
+      {player && (
+        <PlayerProfileSection player={player} />
+      )}
 
       {/* 心技体 Summary */}
       {categories.length > 0 && (
@@ -169,6 +186,14 @@ export default function AnalysisDetail() {
           items={cat.items}
         />
       ))}
+
+      {/* Practice Menu */}
+      {analysis.practice_menu && <PracticeMenuSection menu={analysis.practice_menu} />}
+
+      {/* Practice Menu */}
+      {analysis.practice_menu && (
+        <PracticeMenuSection menu={analysis.practice_menu} />
+      )}
 
       {/* AI Comment */}
       {analysis.ai_comment && (

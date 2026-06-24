@@ -12,6 +12,7 @@ import VideoUpload from '@/pages/VideoUpload';
 import ReferenceVideos from '@/pages/ReferenceVideos';
 import AnalysisList from '@/pages/AnalysisList';
 import AnalysisDetail from '@/pages/AnalysisDetail';
+import Players from '@/pages/Players';
 
 const AuthenticatedApp = () => {
   const { isLoadingAuth, isLoadingPublicSettings } = useAuth();
@@ -32,6 +33,7 @@ const AuthenticatedApp = () => {
         <Route path="/" element={<Home />} />
         <Route path="/upload" element={<VideoUpload />} />
         <Route path="/reference-videos" element={<ReferenceVideos />} />
+        <Route path="/players" element={<Players />} />
         <Route path="/analyses" element={<AnalysisList />} />
         <Route path="/analysis/:id" element={<AnalysisDetail />} />
       </Route>

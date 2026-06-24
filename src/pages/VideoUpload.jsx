@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
-import { Upload, X, Film, Loader2, Play } from 'lucide-react';
+import { Upload, X, Film, Loader2, Play, User } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
@@ -14,6 +14,8 @@ export default function VideoUpload() {
   const [files, setFiles] = useState([]);
   const [uploading, setUploading] = useState(false);
   const [referenceVideos, setReferenceVideos] = useState([]);
+  const [players, setPlayers] = useState([]);
+  const [selectedPlayer, setSelectedPlayer] = useState('');
   const [selectedRef, setSelectedRef] = useState('');
   const [technique, setTechnique] = useState('men');
   const [uploadedVideos, setUploadedVideos] = useState([]);
@@ -24,6 +26,7 @@ export default function VideoUpload() {
     base44.entities.ReferenceVideo.filter({ status: 'ready' }).then(setReferenceVideos).catch(() => {
       base44.entities.ReferenceVideo.list().then(setReferenceVideos).catch(console.error);
     });
+    base44.entities.Player.list('-created_date').then(setPlayers).catch(console.error);
   }, []);
 
   const handleFileSelect = (e) => {
@@ -53,6 +56,7 @@ export default function VideoUpload() {
           title: file.name.replace(/\.[^.]+$/, ''),
           video_url: file_url,
           technique_type: technique,
+          player_id: selectedPlayer || undefined,
           status: 'uploaded',
         });
         uploaded.push(video);
@@ -76,42 +80,36 @@ export default function VideoUpload() {
       return;
     }
 
-    const videosWithSkeleton = uploadedVideos.filter(v => skeletonData[v.id]);
-    if (videosWithSkeleton.length === 0) {
-      toast({ title: '骨格抽出が完了した動画がありません', variant: 'destructive' });
+    if (!selectedPlayer) {
+      toast({ title: '選手を選択してください', variant: 'destructive' });
       return;
     }
 
     setAnalyzing(true);
     try {
-      // Get reference video skeleton
-      const refVideo = referenceVideos.find(r => r.id === selectedRef);
-      let refSkeleton = refVideo?.skeleton_data;
-      if (!refSkeleton) {
-        toast({ title: 'お手本動画の骨格データがありません。先にお手本動画の骨格抽出を行ってください。', variant: 'destructive' });
-        setAnalyzing(false);
-        return;
-      }
-      refSkeleton = typeof refSkeleton === 'string' ? JSON.parse(refSkeleton) : refSkeleton;
+      const selectedPlayerData = players.find(p => p.id === selectedPlayer);
 
-      for (const video of videosWithSkeleton) {
+      for (const video of uploadedVideos) {
+        // Save skeleton data on video if available
+        if (skeletonData[video.id]) {
+          await base44.entities.UserVideo.update(video.id, {
+            skeleton_data: JSON.stringify(skeletonData[video.id]),
+            status: 'ready',
+          });
+        }
+
         const analysis = await base44.entities.Analysis.create({
           user_video_id: video.id,
           reference_video_id: selectedRef,
+          player_id: selectedPlayer,
           status: 'pending',
         });
 
-        // Save skeleton data on video
-        await base44.entities.UserVideo.update(video.id, {
-          skeleton_data: JSON.stringify(skeletonData[video.id]),
-          status: 'ready',
-        });
-
-        // Run analysis
-        await base44.functions.invoke('runAnalysis', {
+        // Run profile-aware AI analysis with 心技体 + practice menu
+        await base44.functions.invoke('analyzeWithProfile', {
           analysis_id: analysis.id,
-          user_skeleton: skeletonData[video.id],
-          reference_skeleton: refSkeleton,
+          video_url: video.video_url,
+          player_profile: selectedPlayerData || null,
         });
       }
 
@@ -138,7 +136,18 @@ export default function VideoUpload() {
         </h2>
 
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="text-sm text-gray-600 mb-1 block">選手</label>
+              <Select value={selectedPlayer} onValueChange={setSelectedPlayer}>
+                <SelectTrigger><SelectValue placeholder="選択してください" /></SelectTrigger>
+                <SelectContent>
+                  {players.map(p => (
+                    <SelectItem key={p.id} value={p.id}>{p.name}{p.kendo_grade ? ` (${p.kendo_grade})` : ''}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <div>
               <label className="text-sm text-gray-600 mb-1 block">技の種類</label>
               <Select value={technique} onValueChange={setTechnique}>
@@ -153,7 +162,7 @@ export default function VideoUpload() {
                 </SelectContent>
               </Select>
             </div>
-            <div>
+            <div className="sm:col-span-2">
               <label className="text-sm text-gray-600 mb-1 block">お手本動画</label>
               <Select value={selectedRef} onValueChange={setSelectedRef}>
                 <SelectTrigger>
@@ -210,13 +219,14 @@ export default function VideoUpload() {
         </div>
       </section>
 
-      {/* Step 2: Skeleton Extraction */}
+      {/* Step 2: Skeleton Extraction (optional) */}
       {uploadedVideos.length > 0 && (
         <section className="bg-white rounded-2xl border border-gray-100 p-6">
-          <h2 className="font-semibold text-gray-900 mb-4 flex items-center gap-2">
+          <h2 className="font-semibold text-gray-900 mb-1 flex items-center gap-2">
             <span className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 text-xs font-bold flex items-center justify-center">2</span>
-            骨格抽出
+            骨格抽出（任意）
           </h2>
+          <p className="text-xs text-gray-400 mb-4">骨格データは比較表示に使用します。省略してもAI分析は可能です。</p>
           <div className="space-y-3">
             {uploadedVideos.map(video => (
               <div key={video.id} className="flex items-center justify-between bg-gray-50 rounded-lg px-4 py-3">
@@ -236,18 +246,18 @@ export default function VideoUpload() {
       )}
 
       {/* Step 3: Start Analysis */}
-      {uploadedVideos.length > 0 && Object.keys(skeletonData).length > 0 && (
+      {uploadedVideos.length > 0 && (
         <section className="bg-white rounded-2xl border border-gray-100 p-6">
           <h2 className="font-semibold text-gray-900 mb-4 flex items-center gap-2">
             <span className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 text-xs font-bold flex items-center justify-center">3</span>
             分析開始
           </h2>
           <p className="text-sm text-gray-500 mb-4">
-            骨格抽出済み: {Object.keys(skeletonData).length}件 / {uploadedVideos.length}件
+            アップロード済み: {uploadedVideos.length}件{Object.keys(skeletonData).length > 0 && `（骨格抽出済み: ${Object.keys(skeletonData).length}件）`}
           </p>
           <Button
             onClick={startAnalysis}
-            disabled={analyzing || !selectedRef}
+            disabled={analyzing || !selectedRef || !selectedPlayer}
             className="w-full gap-2 bg-blue-600 hover:bg-blue-700"
             size="lg"
           >

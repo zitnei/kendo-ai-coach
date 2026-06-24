@@ -1,13 +1,15 @@
 import React from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
-import { Home, Upload, ListChecks, Video, LogOut, Shield } from 'lucide-react';
+import { Home, Upload, ListChecks, Video, LogOut, Shield, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 const NAV_ITEMS = [
   { path: '/', label: 'ホーム', icon: Home },
+  { path: '/players', label: '選手管理', icon: Users },
   { path: '/upload', label: '動画アップロード', icon: Upload },
   { path: '/analyses', label: '分析一覧', icon: ListChecks },
+  { path: '/players', label: '選手管理', icon: Users },
   { path: '/reference-videos', label: 'お手本動画', icon: Video },
 ];
 

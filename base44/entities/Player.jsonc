@@ -1,0 +1,71 @@
+{
+  "name": "Player",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "\u9078\u624b\u540d"
+    },
+    "height_cm": {
+      "type": "number",
+      "description": "\u8eab\u9577\uff08cm\uff09"
+    },
+    "weight_kg": {
+      "type": "number",
+      "description": "\u4f53\u91cd\uff08kg\uff09"
+    },
+    "age": {
+      "type": "number",
+      "description": "\u5e74\u9f62"
+    },
+    "gender": {
+      "type": "string",
+      "enum": [
+        "male",
+        "female"
+      ],
+      "default": "male",
+      "description": "\u6027\u5225"
+    },
+    "kendo_grade": {
+      "type": "string",
+      "description": "\u6bb5\u4f4d\uff08\u4f8b: \u4e09\u6bb5\uff09"
+    },
+    "experience_years": {
+      "type": "number",
+      "description": "\u5263\u9053\u7d4c\u9a13\u5e74\u6570"
+    },
+    "dominant_hand": {
+      "type": "string",
+      "enum": [
+        "right",
+        "left"
+      ],
+      "default": "right",
+      "description": "\u5229\u304d\u624b"
+    },
+    "bmi": {
+      "type": "number",
+      "description": "BMI\uff08\u81ea\u52d5\u8a08\u7b97\uff09"
+    },
+    "strengths": {
+      "type": "string",
+      "description": "\u5f97\u610f\u306a\u6280\u30fb\u5f37\u307f\uff08\u81ea\u7531\u8a18\u8ff0\uff09"
+    },
+    "weaknesses": {
+      "type": "string",
+      "description": "\u8ab2\u984c\u30fb\u5f31\u307f\uff08\u81ea\u7531\u8a18\u8ff0\uff09"
+    },
+    "injury_history": {
+      "type": "string",
+      "description": "\u602a\u6211\u306e\u5c65\u6b74"
+    },
+    "notes": {
+      "type": "string",
+      "description": "\u305d\u306e\u4ed6\u30e1\u30e2"
+    }
+  },
+  "required": [
+    "name"
+  ]
+}
