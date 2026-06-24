@@ -19,7 +19,7 @@ export default function Home() {
   return (
     <div className="flex flex-col" style={{ minHeight: 'calc(100vh - 120px)' }}>
       {/* Hero — compact */}
-      <div className="flex-1 flex flex-col items-center justify-center text-center py-6">
+      <div className="flex-1 flex flex-col items-center justify-center text-center py-6 sm:justify-start sm:pt-10 md:pt-16">
         <div className="inline-flex items-center gap-2 bg-blue-50 text-blue-700 text-xs font-medium py-1 rounded-full px-4">
           <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
           AI剣道フォーム分析
