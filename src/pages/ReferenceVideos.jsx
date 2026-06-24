@@ -31,7 +31,7 @@ export default function ReferenceVideos() {
     setLoading(false);
   };
 
-  useEffect(() => { loadVideos(); }, []);
+  useEffect(() => {loadVideos();}, []);
 
   const handleUpload = async () => {
     if (!file || !title) {
@@ -49,7 +49,7 @@ export default function ReferenceVideos() {
         grade,
         master_name: masterName,
         source_url: sourceUrl,
-        status: 'uploaded',
+        status: 'uploaded'
       });
       toast({ title: 'お手本動画を登録しました' });
       setTitle('');
@@ -79,7 +79,7 @@ export default function ReferenceVideos() {
     try {
       await base44.entities.ReferenceVideo.update(videoId, {
         skeleton_data: JSON.stringify(skeletonData),
-        status: 'ready',
+        status: 'ready'
       });
       toast({ title: '骨格データを保存しました' });
       loadVideos();
@@ -93,7 +93,7 @@ export default function ReferenceVideos() {
   // Group videos: playlist URLs go into 再生リスト, others by master_name
   const groupedVideos = useMemo(() => {
     const groups = {};
-    videos.forEach(v => {
+    videos.forEach((v) => {
       let key;
       if (isYouTubePlaylist(v.source_url) || isYouTubePlaylist(v.video_url)) {
         key = '再生リスト';
@@ -129,15 +129,15 @@ export default function ReferenceVideos() {
           variant="outline"
           size="sm"
           onClick={() => setShowUploadForm(!showUploadForm)}
-          className="gap-1.5"
-        >
+          className="gap-1.5">
+          
           <Upload className="h-4 w-4" />
           {showUploadForm ? '閉じる' : '新規登録'}
         </Button>
       </div>
 
       {/* Upload Form — collapsible */}
-      {showUploadForm && (
+      {showUploadForm &&
       <section className="bg-white rounded-2xl border border-gray-100 p-6">
         <h2 className="font-semibold text-gray-900 mb-4">新規登録</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
@@ -146,16 +146,16 @@ export default function ReferenceVideos() {
             <Input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="例: 8段範士 面打ち正面"
-            />
+              placeholder="例: 8段範士 面打ち正面" />
+            
           </div>
           <div>
             <label className="text-sm text-gray-600 mb-1 block">段位</label>
             <Input
               value={grade}
               onChange={(e) => setGrade(e.target.value)}
-              placeholder="例: 8段範士"
-            />
+              placeholder="例: 8段範士" />
+            
           </div>
           <div>
             <label className="text-sm text-gray-600 mb-1 block">技の種類</label>
@@ -176,24 +176,24 @@ export default function ReferenceVideos() {
             <Input
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="任意の補足説明"
-            />
+              placeholder="任意の補足説明" />
+            
           </div>
           <div>
             <label className="text-sm text-gray-600 mb-1 block">先生のお名前</label>
             <Input
               value={masterName}
               onChange={(e) => setMasterName(e.target.value)}
-              placeholder="例: 栗田和一郎"
-            />
+              placeholder="例: 栗田和一郎" />
+            
           </div>
           <div>
             <label className="text-sm text-gray-600 mb-1 block">参照元URL（YouTube再生リスト等）</label>
             <Input
               value={sourceUrl}
               onChange={(e) => setSourceUrl(e.target.value)}
-              placeholder="https://www.youtube.com/playlist?list=..."
-            />
+              placeholder="https://www.youtube.com/playlist?list=..." />
+            
           </div>
         </div>
 
@@ -207,8 +207,8 @@ export default function ReferenceVideos() {
               type="file"
               accept="video/mp4,video/*"
               onChange={(e) => setFile(e.target.files[0])}
-              className="hidden"
-            />
+              className="hidden" />
+            
           </label>
           <Button onClick={handleUpload} disabled={uploading} className="gap-2">
             {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
@@ -216,55 +216,55 @@ export default function ReferenceVideos() {
           </Button>
         </div>
       </section>
-      )}
+      }
 
       {/* Master Tabs */}
-      {!loading && masterNames.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {masterNames.map(name => (
-            <button
-              key={name}
-              onClick={() => setActiveMaster(name)}
-              className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-                activeMaster === name
-                  ? 'bg-gray-900 text-white shadow-sm'
-                  : 'bg-white text-gray-500 border border-gray-100 hover:border-gray-300'
-              }`}
-            >
+      {!loading && masterNames.length > 0 &&
+      <div className="flex flex-wrap gap-2">
+          {masterNames.map((name) =>
+        <button
+          key={name}
+          onClick={() => setActiveMaster(name)}
+          className={`px-4 py-2 text-sm font-medium transition-all rounded-lg ${
+          activeMaster === name ?
+          'bg-gray-900 text-white shadow-sm' :
+          'bg-white text-gray-500 border border-gray-100 hover:border-gray-300'}`
+          }>
+          
               {name}
               <span className={`ml-1.5 text-xs ${activeMaster === name ? 'text-gray-300' : 'text-gray-400'}`}>
                 ({groupedVideos[name].length})
               </span>
             </button>
-          ))}
+        )}
         </div>
-      )}
+      }
 
       {/* Video List — grouped by active master */}
       <section>
-        {loading ? (
-          <div className="flex justify-center py-12">
+        {loading ?
+        <div className="flex justify-center py-12">
             <Loader2 className="h-6 w-6 animate-spin text-gray-300" />
-          </div>
-        ) : activeVideos.length === 0 ? (
-          <div className="text-center py-12 bg-white rounded-2xl border border-gray-100">
+          </div> :
+        activeVideos.length === 0 ?
+        <div className="text-center py-12 bg-white rounded-2xl border border-gray-100">
             <Video className="h-10 w-10 text-gray-200 mx-auto mb-3" />
             <p className="text-gray-400">お手本動画はまだ登録されていません</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {activeVideos.map(video => (
-              <div key={video.id} className="bg-white rounded-xl border border-gray-100 overflow-hidden flex flex-col">
+          </div> :
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {activeVideos.map((video) =>
+          <div key={video.id} className="bg-white rounded-xl border border-gray-100 overflow-hidden flex flex-col">
                 <VideoThumbnail url={video.source_url || video.video_url} title={video.title} />
                 <div className="p-3 flex-1">
                   <div className="flex items-start justify-between gap-1">
                     <h3 className="font-medium text-gray-900 text-sm leading-tight">{video.title}</h3>
                     <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => handleDelete(video.id)}
-                      className="h-6 w-6 text-gray-300 hover:text-red-500 flex-shrink-0"
-                    >
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => handleDelete(video.id)}
+                  className="h-6 w-6 text-gray-300 hover:text-red-500 flex-shrink-0">
+                  
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </div>
@@ -272,26 +272,26 @@ export default function ReferenceVideos() {
                     <span className="text-xs bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded">
                       {TECHNIQUE_LABELS[video.technique_type] || video.technique_type}
                     </span>
-                    {video.grade && (
-                      <span className="text-xs bg-gray-50 text-gray-600 px-1.5 py-0.5 rounded">
+                    {video.grade &&
+                <span className="text-xs bg-gray-50 text-gray-600 px-1.5 py-0.5 rounded">
                         {video.grade}
                       </span>
-                    )}
+                }
                     <span className={`text-xs px-1.5 py-0.5 rounded flex items-center gap-0.5
                       ${video.status === 'ready' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
                       {video.status === 'ready' && <CheckCircle className="h-3 w-3" />}
                       {video.status === 'ready' ? '完了' : '未抽出'}
                     </span>
                   </div>
-                  {video.description && (
-                    <p className="text-xs text-gray-400 mt-1 line-clamp-2">{video.description}</p>
-                  )}
+                  {video.description &&
+              <p className="text-xs text-gray-400 mt-1 line-clamp-2">{video.description}</p>
+              }
                 </div>
               </div>
-            ))}
+          )}
           </div>
-        )}
+        }
       </section>
-    </div>
-  );
+    </div>);
+
 }
