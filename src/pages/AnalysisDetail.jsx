@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
-import { Loader2, ArrowLeft, MessageSquare } from 'lucide-react';
+import { Loader2, ArrowLeft, MessageSquare, ExternalLink, User, Award } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import VideoPlayer from '@/components/kendo/VideoPlayer';
 import ShinGiTaiSection from '@/components/kendo/ShinGiTaiSection';
@@ -121,9 +121,39 @@ export default function AnalysisDetail() {
 
       {/* Video Players */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {refVideo?.video_url && (
-          <VideoPlayer videoUrl={refVideo.video_url} label="お手本動画" />
-        )}
+        <div className="space-y-3">
+          {refVideo?.video_url && (
+            <VideoPlayer videoUrl={refVideo.video_url} label="お手本動画" />
+          )}
+          {refVideo && (refVideo.master_name || refVideo.grade || refVideo.source_url) && (
+            <div className="bg-white rounded-xl border border-gray-100 p-4 space-y-2">
+              <h4 className="text-sm font-semibold text-gray-900">お手本動画情報</h4>
+              {refVideo.master_name && (
+                <div className="flex items-center gap-2 text-sm text-gray-600">
+                  <User className="h-4 w-4 text-gray-400" />
+                  <span>先生: {refVideo.master_name}</span>
+                </div>
+              )}
+              {refVideo.grade && (
+                <div className="flex items-center gap-2 text-sm text-gray-600">
+                  <Award className="h-4 w-4 text-gray-400" />
+                  <span>段位: {refVideo.grade}</span>
+                </div>
+              )}
+              {refVideo.source_url && (
+                <a
+                  href={refVideo.source_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-2 text-sm text-blue-600 hover:underline"
+                >
+                  <ExternalLink className="h-4 w-4" />
+                  <span>参照元URL</span>
+                </a>
+              )}
+            </div>
+          )}
+        </div>
         {userVideo?.video_url && (
           <VideoPlayer videoUrl={userVideo.video_url} label="選手動画" />
         )}
