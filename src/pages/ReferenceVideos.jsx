@@ -106,7 +106,11 @@ export default function ReferenceVideos() {
     return groups;
   }, [videos]);
 
-  const masterNames = Object.keys(groupedVideos);
+  const masterNames = Object.keys(groupedVideos).sort((a, b) => {
+    if (a === '再生リスト') return 1;
+    if (b === '再生リスト') return -1;
+    return 0;
+  });
   const [activeMaster, setActiveMaster] = useState('');
   const [showUploadForm, setShowUploadForm] = useState(false);
 
