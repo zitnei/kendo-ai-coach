@@ -19,17 +19,13 @@ export default function Home() {
   return (
     <div className="flex flex-col" style={{ minHeight: 'calc(100vh - 120px)' }}>
       {/* Hero — compact */}
-      <div className="flex-1 flex flex-col items-center justify-center text-center py-6 sm:justify-start sm:pt-16 md:pt-[56px] md:-mt-[100px]">
+      <div className="flex-1 flex flex-col items-center justify-center text-center py-8">
         <div className="inline-flex items-center gap-2 bg-blue-50 text-blue-700 text-xs font-medium py-1 rounded-full px-4">
           <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
           AI剣道フォーム分析
         </div>
-        <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-gray-900 mb-64 mt-[100px]">Kendo AI Coach
-
-        </h1>
-        <p className="text-sm text-gray-500 max-w-md py-2">練習動画をアップロードするだけで、お手本と自動比較。
-
-        </p>
+        <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-gray-900 mb-4">Kendo AI Coach</h1>
+        <p className="text-sm text-gray-500 max-w-md mx-auto">練習動画をアップロードするだけで、お手本と自動比較。</p>
         <p className="text-sm text-gray-500 max-w-md mx-auto mb-6">
           AIが骨格を解析し、面打ちフォームを6指標でスコアリングします。
         </p>
