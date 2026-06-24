@@ -23,37 +23,49 @@
     "total_score": {
       "type": "number"
     },
+    "shin_score": {
+      "type": "number",
+      "description": "\u5fc3\uff08\u30e1\u30f3\u30bf\u30eb\uff09\u306e\u7dcf\u5408\u30b9\u30b3\u30a2"
+    },
+    "gi_score": {
+      "type": "number",
+      "description": "\u6280\uff08\u30d5\u30a9\u30fc\u30e0\u30fb\u6280\u8853\uff09\u306e\u7dcf\u5408\u30b9\u30b3\u30a2"
+    },
+    "tai_score": {
+      "type": "number",
+      "description": "\u4f53\uff08\u30d5\u30a3\u30b8\u30ab\u30eb\uff09\u306e\u7dcf\u5408\u30b9\u30b3\u30a2"
+    },
     "kamae_score": {
       "type": "number",
       "description": "\u2460 \u69cb\u3048\u306e\u30b9\u30b3\u30a2"
     },
     "ashi_gamae_score": {
       "type": "number",
-      "description": "\u2461 \u8db3\u69cb\u3048\u306e\u30b9\u30b3\u30a2"
+      "description": "\u2460 \u8db3\u69cb\u3048\u306e\u30b9\u30b3\u30a2"
     },
     "seme_score": {
       "type": "number",
-      "description": "\u2462 \u653b\u3081\u306e\u30b9\u30b3\u30a2"
+      "description": "\u2461 \u653b\u3081\u306e\u30b9\u30b3\u30a2"
     },
     "datotsu_prep_score": {
       "type": "number",
-      "description": "\u2463 \u6253\u7a81\u6e96\u5099\u306e\u30b9\u30b3\u30a2"
+      "description": "\u2462 \u6253\u7a81\u6e96\u5099\u306e\u30b9\u30b3\u30a2"
     },
     "fumikomi_score": {
       "type": "number",
-      "description": "\u2464 \u8e0f\u307f\u8fbc\u307f\u306e\u30b9\u30b3\u30a2"
+      "description": "\u2463 \u8e0f\u307f\u8fbc\u307f\u306e\u30b9\u30b3\u30a2"
     },
     "datotsu_score": {
       "type": "number",
-      "description": "\u2465 \u6253\u7a81\u306e\u30b9\u30b3\u30a2"
+      "description": "\u2464 \u6253\u7a81\u306e\u30b9\u30b3\u30a2"
     },
     "zanshin_score": {
       "type": "number",
-      "description": "\u2466 \u6253\u7a81\u5f8c\uff08\u6b8b\u5fc3\uff09\u306e\u30b9\u30b3\u30a2"
+      "description": "\u2465 \u6253\u7a81\u5f8c\uff08\u6b8b\u5fc3\uff09\u306e\u30b9\u30b3\u30a2"
     },
     "score_details": {
       "type": "string",
-      "description": "\u8a73\u7d30\u30b9\u30b3\u30a2JSON\uff087\u30d5\u30a7\u30fc\u30ba\u00d7\u30b5\u30d6\u9805\u76ee\uff09"
+      "description": "\u5fc3\u6280\u4f53\u8a73\u7d30\u30b9\u30b3\u30a2JSON"
     },
     "timeseries_data": {
       "type": "string",

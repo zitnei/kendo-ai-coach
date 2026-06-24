@@ -4,9 +4,25 @@ import { base44 } from '@/api/base44Client';
 import { Loader2, ArrowLeft, MessageSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import VideoPlayer from '@/components/kendo/VideoPlayer';
-import RadarChart from '@/components/kendo/RadarChart';
-import PhaseCard from '@/components/kendo/PhaseCard';
-import TimeseriesChart from '@/components/kendo/TimeseriesChart';
+import ShinGiTaiSection from '@/components/kendo/ShinGiTaiSection';
+
+const CATEGORY_META = {
+  gi: { kanji: '技', subtitle: '技術' },
+  tai: { kanji: '体', subtitle: 'フィジカル' },
+  shin: { kanji: '心', subtitle: 'メンタル' },
+};
+
+function getScoreColor(score) {
+  if (score >= 80) return 'text-emerald-600';
+  if (score >= 60) return 'text-amber-500';
+  return 'text-red-500';
+}
+
+function getBarColor(score) {
+  if (score >= 80) return 'bg-emerald-500';
+  if (score >= 60) return 'bg-amber-500';
+  return 'bg-red-500';
+}
 
 export default function AnalysisDetail() {
   const { id } = useParams();
@@ -52,8 +68,7 @@ export default function AnalysisDetail() {
   }
 
   const scoreDetails = analysis.score_details ? JSON.parse(analysis.score_details) : null;
-  const timeseriesData = analysis.timeseries_data ? JSON.parse(analysis.timeseries_data) : null;
-  const phases = scoreDetails?.phases || [];
+  const categories = scoreDetails?.categories || [];
 
   return (
     <div className="space-y-8">
@@ -65,6 +80,7 @@ export default function AnalysisDetail() {
         </Link>
       </div>
 
+      {/* Title + Total Score */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">分析結果</h1>
@@ -79,6 +95,31 @@ export default function AnalysisDetail() {
         </div>
       </div>
 
+      {/* 心技体 Summary */}
+      {categories.length > 0 && (
+        <div className="grid grid-cols-3 gap-3">
+          {categories.map((cat) => {
+            const meta = CATEGORY_META[cat.key] || {};
+            return (
+              <div key={cat.key} className="bg-white rounded-2xl border border-gray-100 p-4 sm:p-5 text-center">
+                <p className="text-4xl sm:text-5xl font-bold font-heading text-gray-900 mb-1">{meta.kanji}</p>
+                <p className="text-xs text-gray-400 mb-3">{meta.subtitle}</p>
+                <div className="w-full bg-gray-200 rounded-full h-2 mb-2">
+                  <div
+                    className={`h-2 rounded-full transition-all duration-700 ${getBarColor(cat.score)}`}
+                    style={{ width: `${cat.score}%` }}
+                  />
+                </div>
+                <p className={`text-2xl sm:text-3xl font-bold ${getScoreColor(cat.score)}`}>
+                  {cat.score}<span className="text-xs text-gray-400 ml-0.5">/100</span>
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Video Players */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {refVideo?.video_url && (
           <VideoPlayer videoUrl={refVideo.video_url} label="お手本動画" />
@@ -88,36 +129,16 @@ export default function AnalysisDetail() {
         )}
       </div>
 
-      {/* Radar + Phase Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-1 bg-white rounded-2xl border border-gray-100 p-5">
-          <h3 className="font-semibold text-gray-900 mb-3">レーダーチャート</h3>
-          <RadarChart scores={analysis} />
-        </div>
-        <div className="lg:col-span-2">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {phases.map((phase, idx) => (
-              <PhaseCard
-                key={phase.key}
-                phaseNum={idx + 1}
-                name={phase.name}
-                score={phase.score}
-                items={phase.items}
-                good={phase.good}
-                improve={phase.improve}
-              />
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Timeseries */}
-      {timeseriesData && timeseriesData.length > 0 && (
-        <div className="bg-white rounded-2xl border border-gray-100 p-5">
-          <h3 className="font-semibold text-gray-900 mb-4">時系列比較グラフ</h3>
-          <TimeseriesChart data={timeseriesData} title="左手首の高さ・骨盤位置比較（正規化後）" />
-        </div>
-      )}
+      {/* 心技体 Detailed Sections */}
+      {categories.map((cat) => (
+        <ShinGiTaiSection
+          key={cat.key}
+          categoryKey={cat.key}
+          categoryName={cat.name}
+          score={cat.score}
+          items={cat.items}
+        />
+      ))}
 
       {/* AI Comment */}
       {analysis.ai_comment && (
