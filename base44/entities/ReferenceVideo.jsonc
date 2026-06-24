@@ -14,6 +14,14 @@
       "type": "string",
       "description": "\u30a2\u30c3\u30d7\u30ed\u30fc\u30c9\u3055\u308c\u305f\u52d5\u753b\u306eURL"
     },
+    "source_url": {
+      "type": "string",
+      "description": "\u53c2\u7167\u5143URL\uff08YouTube\u518d\u751f\u30ea\u30b9\u30c8\u7b49\uff09"
+    },
+    "master_name": {
+      "type": "string",
+      "description": "\u5148\u751f\u306e\u304a\u540d\u524d"
+    },
     "technique_type": {
       "type": "string",
       "enum": [

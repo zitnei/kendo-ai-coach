@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { base44 } from '@/api/base44Client';
-import { Upload, Video, Loader2, Trash2, CheckCircle } from 'lucide-react';
+import { Upload, Video, Loader2, Trash2, CheckCircle, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -16,6 +16,8 @@ export default function ReferenceVideos() {
   const [grade, setGrade] = useState('');
   const [technique, setTechnique] = useState('men');
   const [description, setDescription] = useState('');
+  const [masterName, setMasterName] = useState('');
+  const [sourceUrl, setSourceUrl] = useState('');
   const [file, setFile] = useState(null);
 
   const loadVideos = async () => {
@@ -44,12 +46,16 @@ export default function ReferenceVideos() {
         video_url: file_url,
         technique_type: technique,
         grade,
+        master_name: masterName,
+        source_url: sourceUrl,
         status: 'uploaded',
       });
       toast({ title: 'お手本動画を登録しました' });
       setTitle('');
       setGrade('');
       setDescription('');
+      setMasterName('');
+      setSourceUrl('');
       setFile(null);
       loadVideos();
     } catch (err) {
@@ -132,6 +138,22 @@ export default function ReferenceVideos() {
               placeholder="任意の補足説明"
             />
           </div>
+          <div>
+            <label className="text-sm text-gray-600 mb-1 block">先生のお名前</label>
+            <Input
+              value={masterName}
+              onChange={(e) => setMasterName(e.target.value)}
+              placeholder="例: 栗田和一郎"
+            />
+          </div>
+          <div>
+            <label className="text-sm text-gray-600 mb-1 block">参照元URL（YouTube再生リスト等）</label>
+            <Input
+              value={sourceUrl}
+              onChange={(e) => setSourceUrl(e.target.value)}
+              placeholder="https://www.youtube.com/playlist?list=..."
+            />
+          </div>
         </div>
 
         <div className="flex items-center gap-4">
@@ -197,10 +219,18 @@ export default function ReferenceVideos() {
                           {video.status === 'ready' ? '準備完了' : '骨格未抽出'}
                         </span>
                       </div>
+                      {video.master_name && (
+                        <p className="text-xs text-gray-500 mt-1 font-medium">{video.master_name}</p>
+                      )}
                       {video.description && (
                         <p className="text-xs text-gray-400 mt-1">{video.description}</p>
                       )}
-                      <p className="text-xs text-gray-300 mt-1">URL: {video.video_url}</p>
+                      {video.source_url && (
+                        <a href={video.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 hover:underline mt-1">
+                          <ExternalLink className="h-3 w-3" />
+                          参照元を確認
+                        </a>
+                      )}
                     </div>
                     <Button
                       variant="ghost"
