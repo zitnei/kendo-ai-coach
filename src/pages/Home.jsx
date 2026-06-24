@@ -4,23 +4,23 @@ import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3 } from 
 import { Button } from '@/components/ui/button';
 
 const ACTIONS = [
-  { path: '/upload', label: '動画アップロード', desc: '練習動画を分析', icon: Upload, color: 'from-blue-500 to-blue-600' },
-  { path: '/reference-videos', label: 'お手本動画', desc: 'お手本を管理', icon: Video, color: 'from-indigo-500 to-indigo-600' },
-  { path: '/analyses', label: '分析一覧', desc: '結果を確認', icon: ListChecks, color: 'from-emerald-500 to-emerald-600' },
-];
+{ path: '/upload', label: '動画アップロード', desc: '練習動画を分析', icon: Upload, color: 'from-blue-500 to-blue-600' },
+{ path: '/reference-videos', label: 'お手本動画', desc: 'お手本を管理', icon: Video, color: 'from-indigo-500 to-indigo-600' },
+{ path: '/analyses', label: '分析一覧', desc: '結果を確認', icon: ListChecks, color: 'from-emerald-500 to-emerald-600' }];
+
 
 const FEATURES = [
-  { icon: Brain, label: 'AI骨格解析' },
-  { icon: Target, label: 'お手本比較' },
-  { icon: BarChart3, label: '6指標スコア' },
-];
+{ icon: Brain, label: 'AI骨格解析' },
+{ icon: Target, label: 'お手本比較' },
+{ icon: BarChart3, label: '6指標スコア' }];
+
 
 export default function Home() {
   return (
     <div className="flex flex-col" style={{ minHeight: 'calc(100vh - 120px)' }}>
       {/* Hero — compact */}
       <div className="flex-1 flex flex-col items-center justify-center text-center py-6">
-        <div className="inline-flex items-center gap-2 bg-blue-50 text-blue-700 text-xs font-medium px-3 py-1 rounded-full mb-4">
+        <div className="inline-flex items-center gap-2 bg-blue-50 text-blue-700 text-xs font-medium px-3 py-1 rounded-full mb-4 mr-1">
           <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
           AI剣道フォーム分析
         </div>
@@ -36,7 +36,7 @@ export default function Home() {
 
         {/* Action buttons — main focus */}
         <div className="grid grid-cols-3 gap-3 sm:gap-4 w-full max-w-2xl mb-6">
-          {ACTIONS.map(action => {
+          {ACTIONS.map((action) => {
             const Icon = action.icon;
             return (
               <Link key={action.path} to={action.path}>
@@ -45,24 +45,24 @@ export default function Home() {
                   <p className="font-semibold text-sm sm:text-base leading-tight">{action.label}</p>
                   <p className="text-xs opacity-75 mt-0.5 hidden sm:block">{action.desc}</p>
                 </div>
-              </Link>
-            );
+              </Link>);
+
           })}
         </div>
 
         {/* Feature badges */}
         <div className="flex flex-wrap items-center justify-center gap-2">
-          {FEATURES.map(f => {
+          {FEATURES.map((f) => {
             const Icon = f.icon;
             return (
               <span key={f.label} className="inline-flex items-center gap-1.5 text-xs text-gray-400 bg-white border border-gray-100 px-2.5 py-1 rounded-full">
                 <Icon className="h-3 w-3" />
                 {f.label}
-              </span>
-            );
+              </span>);
+
           })}
         </div>
       </div>
-    </div>
-  );
+    </div>);
+
 }
