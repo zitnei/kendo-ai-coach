@@ -23,27 +23,37 @@
     "total_score": {
       "type": "number"
     },
-    "left_hand_score": {
-      "type": "number"
+    "kamae_score": {
+      "type": "number",
+      "description": "\u2460 \u69cb\u3048\u306e\u30b9\u30b3\u30a2"
     },
-    "right_hand_pull_score": {
-      "type": "number"
+    "ashi_gamae_score": {
+      "type": "number",
+      "description": "\u2461 \u8db3\u69cb\u3048\u306e\u30b9\u30b3\u30a2"
     },
-    "core_stability_score": {
-      "type": "number"
+    "seme_score": {
+      "type": "number",
+      "description": "\u2462 \u653b\u3081\u306e\u30b9\u30b3\u30a2"
     },
-    "left_foot_power_score": {
-      "type": "number"
+    "datotsu_prep_score": {
+      "type": "number",
+      "description": "\u2463 \u6253\u7a81\u6e96\u5099\u306e\u30b9\u30b3\u30a2"
     },
-    "timing_score": {
-      "type": "number"
+    "fumikomi_score": {
+      "type": "number",
+      "description": "\u2464 \u8e0f\u307f\u8fbc\u307f\u306e\u30b9\u30b3\u30a2"
+    },
+    "datotsu_score": {
+      "type": "number",
+      "description": "\u2465 \u6253\u7a81\u306e\u30b9\u30b3\u30a2"
     },
     "zanshin_score": {
-      "type": "number"
+      "type": "number",
+      "description": "\u2466 \u6253\u7a81\u5f8c\uff08\u6b8b\u5fc3\uff09\u306e\u30b9\u30b3\u30a2"
     },
     "score_details": {
       "type": "string",
-      "description": "\u8a73\u7d30\u30b9\u30b3\u30a2JSON"
+      "description": "\u8a73\u7d30\u30b9\u30b3\u30a2JSON\uff087\u30d5\u30a7\u30fc\u30ba\u00d7\u30b5\u30d6\u9805\u76ee\uff09"
     },
     "timeseries_data": {
       "type": "string",

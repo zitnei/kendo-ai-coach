@@ -4,8 +4,8 @@ import { base44 } from '@/api/base44Client';
 import { Loader2, ArrowLeft, MessageSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import VideoPlayer from '@/components/kendo/VideoPlayer';
-import ScoreCard from '@/components/kendo/ScoreCard';
 import RadarChart from '@/components/kendo/RadarChart';
+import PhaseCard from '@/components/kendo/PhaseCard';
 import TimeseriesChart from '@/components/kendo/TimeseriesChart';
 
 export default function AnalysisDetail() {
@@ -53,19 +53,10 @@ export default function AnalysisDetail() {
 
   const scoreDetails = analysis.score_details ? JSON.parse(analysis.score_details) : null;
   const timeseriesData = analysis.timeseries_data ? JSON.parse(analysis.timeseries_data) : null;
-
-  const scoreItems = [
-    { key: 'left_hand_score', label: '左手位置', icon: '✋', desc: scoreDetails?.left_hand?.problem },
-    { key: 'right_hand_pull_score', label: '右手引き手速度', icon: '🤚', desc: scoreDetails?.right_hand_pull?.problem },
-    { key: 'core_stability_score', label: '体幹安定', icon: '🏋️', desc: scoreDetails?.core_stability?.problem },
-    { key: 'left_foot_power_score', label: '左足溜め', icon: '🦶', desc: scoreDetails?.left_foot?.problem },
-    { key: 'timing_score', label: '打突タイミング', icon: '⏱️', desc: scoreDetails?.timing?.problem },
-    { key: 'zanshin_score', label: '残心', icon: '🧘', desc: scoreDetails?.zanshin?.problem },
-  ];
+  const phases = scoreDetails?.phases || [];
 
   return (
     <div className="space-y-8">
-      {/* Header */}
       <div className="flex items-center gap-3">
         <Link to="/analyses">
           <Button variant="ghost" size="sm" className="gap-1 text-gray-500">
@@ -88,7 +79,6 @@ export default function AnalysisDetail() {
         </div>
       </div>
 
-      {/* Videos side by side */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {refVideo?.video_url && (
           <VideoPlayer videoUrl={refVideo.video_url} label="お手本動画" />
@@ -98,7 +88,7 @@ export default function AnalysisDetail() {
         )}
       </div>
 
-      {/* Radar Chart + Score Cards */}
+      {/* Radar + Phase Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-1 bg-white rounded-2xl border border-gray-100 p-5">
           <h3 className="font-semibold text-gray-900 mb-3">レーダーチャート</h3>
@@ -106,24 +96,24 @@ export default function AnalysisDetail() {
         </div>
         <div className="lg:col-span-2">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {scoreItems.map(item => (
-              <ScoreCard
-                key={item.key}
-                label={item.label}
-                score={analysis[item.key] || 0}
-                icon={item.icon}
-                description={item.desc}
+            {phases.map((phase, idx) => (
+              <PhaseCard
+                key={phase.key}
+                phaseNum={idx + 1}
+                name={phase.name}
+                score={phase.score}
+                items={phase.items}
               />
             ))}
           </div>
         </div>
       </div>
 
-      {/* Timeseries Chart */}
+      {/* Timeseries */}
       {timeseriesData && timeseriesData.length > 0 && (
         <div className="bg-white rounded-2xl border border-gray-100 p-5">
           <h3 className="font-semibold text-gray-900 mb-4">時系列比較グラフ</h3>
-          <TimeseriesChart data={timeseriesData} title="左手首の高さ比較（正規化後）" />
+          <TimeseriesChart data={timeseriesData} title="左手首の高さ・骨盤位置比較（正規化後）" />
         </div>
       )}
 
@@ -135,31 +125,6 @@ export default function AnalysisDetail() {
             <h3 className="font-semibold text-blue-900">AIコーチコメント</h3>
           </div>
           <p className="text-gray-700 leading-relaxed whitespace-pre-wrap">{analysis.ai_comment}</p>
-        </div>
-      )}
-
-      {/* Score Details */}
-      {scoreDetails && (
-        <div className="bg-white rounded-2xl border border-gray-100 p-6">
-          <h3 className="font-semibold text-gray-900 mb-4">詳細データ</h3>
-          <div className="space-y-3">
-            {Object.entries(scoreDetails).filter(([k]) => k !== 'total_score').map(([key, val]) => {
-              if (!val || typeof val !== 'object') return null;
-              return (
-                <div key={key} className="flex items-center justify-between py-2 border-b border-gray-50 last:border-0">
-                  <div>
-                    <span className="text-sm font-medium text-gray-700">{key.replace(/_/g, ' ')}</span>
-                    {val.difference && (
-                      <span className="text-xs text-gray-400 ml-2">{val.difference}</span>
-                    )}
-                  </div>
-                  <span className={`text-sm font-semibold ${val.score >= 70 ? 'text-emerald-600' : 'text-amber-600'}`}>
-                    {val.score}点
-                  </span>
-                </div>
-              );
-            })}
-          </div>
         </div>
       )}
     </div>

@@ -11,98 +11,100 @@ Deno.serve(async (req) => {
       return Response.json({ error: 'Missing required fields' }, { status: 400 });
     }
 
-    // Update status to processing
     await base44.entities.Analysis.update(analysis_id, { status: 'processing' });
 
-    // Parse skeleton data
     const userFrames = typeof user_skeleton === 'string' ? JSON.parse(user_skeleton) : user_skeleton;
     const refFrames = typeof reference_skeleton === 'string' ? JSON.parse(reference_skeleton) : reference_skeleton;
 
     if (!userFrames.length || !refFrames.length) {
-      await base44.entities.Analysis.update(analysis_id, { 
-        status: 'error', 
-        error_message: '骨格データが空です。動画を再アップロードしてください。' 
+      await base44.entities.Analysis.update(analysis_id, {
+        status: 'error',
+        error_message: '骨格データが空です。動画を再アップロードしてください。'
       });
       return Response.json({ error: 'Empty skeleton data' }, { status: 400 });
     }
 
-    // --- NORMALIZATION: normalize by shoulder width ---
+    // --- Utilities ---
     function normalizeFrames(frames) {
       return frames.map(f => {
-        const ls = f.left_shoulder;
-        const rs = f.right_shoulder;
+        const ls = f.left_shoulder, rs = f.right_shoulder;
         if (!ls || !rs) return f;
-        const shoulderWidth = Math.sqrt(
-          Math.pow(rs.x - ls.x, 2) + Math.pow(rs.y - ls.y, 2)
-        );
+        const shoulderWidth = Math.sqrt(Math.pow(rs.x - ls.x, 2) + Math.pow(rs.y - ls.y, 2));
         if (shoulderWidth < 0.01) return f;
-        const centerX = (ls.x + rs.x) / 2;
-        const centerY = (ls.y + rs.y) / 2;
-        const normalized = {};
-        for (const [key, val] of Object.entries(f)) {
-          if (val && typeof val === 'object' && 'x' in val && 'y' in val) {
-            normalized[key] = {
-              x: (val.x - centerX) / shoulderWidth,
-              y: (val.y - centerY) / shoulderWidth,
-              z: val.z ? val.z / shoulderWidth : 0,
-              visibility: val.visibility || 0
-            };
-          } else {
-            normalized[key] = val;
-          }
+        const cx = (ls.x + rs.x) / 2, cy = (ls.y + rs.y) / 2;
+        const out = {};
+        for (const [k, v] of Object.entries(f)) {
+          if (v && typeof v === 'object' && 'x' in v && 'y' in v) {
+            out[k] = { x: (v.x - cx) / shoulderWidth, y: (v.y - cy) / shoulderWidth, z: v.z ? v.z / shoulderWidth : 0, visibility: v.visibility || 0 };
+          } else { out[k] = v; }
         }
-        return normalized;
+        return out;
       });
+    }
+
+    function angleAt(a, b, c) {
+      if (!a || !b || !c) return null;
+      const v1 = { x: a.x - b.x, y: a.y - b.y };
+      const v2 = { x: c.x - b.x, y: c.y - b.y };
+      const dot = v1.x * v2.x + v1.y * v2.y;
+      const m1 = Math.sqrt(v1.x * v1.x + v1.y * v1.y);
+      const m2 = Math.sqrt(v2.x * v2.x + v2.y * v2.y);
+      if (m1 === 0 || m2 === 0) return null;
+      return Math.acos(Math.min(1, Math.max(-1, dot / (m1 * m2)))) * (180 / Math.PI);
+    }
+
+    function dist(a, b) {
+      if (!a || !b) return 0;
+      return Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2));
+    }
+
+    function clampScore(v) { return Math.min(100, Math.max(0, Math.round(v))); }
+
+    function compareRatio(userVal, refVal) {
+      if (refVal === 0) return 70;
+      const ratio = userVal / refVal;
+      return clampScore(Math.min(ratio, 2 - ratio) * 100);
+    }
+
+    function compareDiff(userVal, refVal, scale) {
+      const diff = Math.abs(userVal - refVal);
+      return clampScore(100 - diff * (scale || 10));
     }
 
     const normUser = normalizeFrames(userFrames);
     const normRef = normalizeFrames(refFrames);
 
-    // --- DTW: Dynamic Time Warping ---
+    // --- DTW ---
     function frameDistance(a, b) {
-      let sum = 0;
-      let count = 0;
-      const keys = ['left_wrist', 'right_wrist', 'left_shoulder', 'right_shoulder',
-                     'left_hip', 'right_hip', 'left_knee', 'right_knee',
-                     'left_ankle', 'right_ankle', 'nose'];
+      let sum = 0, count = 0;
+      const keys = ['left_wrist', 'right_wrist', 'left_shoulder', 'right_shoulder', 'left_hip', 'right_hip', 'left_knee', 'right_knee', 'left_ankle', 'right_ankle', 'nose'];
       for (const k of keys) {
-        if (a[k] && b[k]) {
-          sum += Math.pow(a[k].x - b[k].x, 2) + Math.pow(a[k].y - b[k].y, 2);
-          count++;
-        }
+        if (a[k] && b[k]) { sum += Math.pow(a[k].x - b[k].x, 2) + Math.pow(a[k].y - b[k].y, 2); count++; }
       }
       return count > 0 ? Math.sqrt(sum / count) : 1;
     }
 
-    // Simplified DTW with downsampling for performance
-    function downsample(arr, targetLen) {
-      if (arr.length <= targetLen) return arr;
-      const result = [];
-      const step = arr.length / targetLen;
-      for (let i = 0; i < targetLen; i++) {
-        result.push(arr[Math.floor(i * step)]);
-      }
-      return result;
+    function downsample(arr, target) {
+      if (arr.length <= target) return arr;
+      const out = [];
+      const step = arr.length / target;
+      for (let i = 0; i < target; i++) out.push(arr[Math.floor(i * step)]);
+      return out;
     }
 
-    const maxFrames = 60;
-    const uFrames = downsample(normUser, maxFrames);
-    const rFrames = downsample(normRef, maxFrames);
+    const maxFrames = 70;
+    const uF = downsample(normUser, maxFrames);
+    const rF = downsample(normRef, maxFrames);
+    const n = uF.length, m = rF.length;
 
-    const n = uFrames.length;
-    const m = rFrames.length;
-
-    // DTW cost matrix
     const dtw = Array.from({ length: n + 1 }, () => new Float64Array(m + 1).fill(Infinity));
     dtw[0][0] = 0;
     for (let i = 1; i <= n; i++) {
       for (let j = 1; j <= m; j++) {
-        const cost = frameDistance(uFrames[i - 1], rFrames[j - 1]);
-        dtw[i][j] = cost + Math.min(dtw[i - 1][j], dtw[i][j - 1], dtw[i - 1][j - 1]);
+        dtw[i][j] = frameDistance(uF[i - 1], rF[j - 1]) + Math.min(dtw[i - 1][j], dtw[i][j - 1], dtw[i - 1][j - 1]);
       }
     }
 
-    // DTW path
     const path = [];
     let pi = n, pj = m;
     while (pi > 0 && pj > 0) {
@@ -113,268 +115,321 @@ Deno.serve(async (req) => {
         { i: pi, j: pj - 1, v: dtw[pi][pj - 1] }
       ];
       vals.sort((a, b) => a.v - b.v);
-      pi = vals[0].i;
-      pj = vals[0].j;
+      pi = vals[0].i; pj = vals[0].j;
     }
     path.reverse();
 
-    // --- PHASE ESTIMATION ---
-    // Divide DTW-aligned path into 5 phases
-    const phaseLen = Math.floor(path.length / 5);
-    const phases = {
-      kamae: path.slice(0, phaseLen).map(p => p[0]),
-      furikaburi: path.slice(phaseLen, phaseLen * 2).map(p => p[0]),
-      pre_impact: path.slice(phaseLen * 2, phaseLen * 3).map(p => p[0]),
-      impact: path.slice(phaseLen * 3, phaseLen * 4).map(p => p[0]),
-      zanshin: path.slice(phaseLen * 4).map(p => p[0])
-    };
-
-    // --- SCORING ---
-
-    // 1. Left hand height during furikaburi
-    function calcLeftHandScore() {
-      const furiFrames = phases.furikaburi;
-      if (!furiFrames.length) return { score: 50, problem: 'データ不足', difference: '' };
-      let userMaxHeight = 0;
-      let refMaxHeight = 0;
-      for (const i of furiFrames) {
-        if (uFrames[i] && uFrames[i].left_wrist && uFrames[i].nose) {
-          const diff = uFrames[i].nose.y - uFrames[i].left_wrist.y;
-          userMaxHeight = Math.max(userMaxHeight, diff);
-        }
-      }
-      for (const pair of path.filter(p => furiFrames.includes(p[0]))) {
-        const j = pair[1];
-        if (rFrames[j] && rFrames[j].left_wrist && rFrames[j].nose) {
-          const diff = rFrames[j].nose.y - rFrames[j].left_wrist.y;
-          refMaxHeight = Math.max(refMaxHeight, diff);
-        }
-      }
-      if (refMaxHeight === 0) return { score: 70, problem: '参考データ不足', difference: '' };
-      const ratio = userMaxHeight / refMaxHeight;
-      const score = Math.min(100, Math.max(0, Math.round(ratio * 100)));
-      const diffPct = Math.round((1 - ratio) * 100);
-      return {
-        score,
-        problem: score < 70 ? '振りかぶり時の左手が基準より低い' : '左手の振りかぶりは良好です',
-        difference: diffPct > 0 ? `お手本より${diffPct}%低い` : `お手本と同等以上`
-      };
+    // --- 7 PHASES ---
+    const phaseCount = 7;
+    const phaseLen = Math.floor(path.length / phaseCount);
+    const phases = {};
+    const phaseNames = ['kamae', 'ashi_gamae', 'seme', 'datotsu_prep', 'fumikomi', 'datotsu', 'zanshin'];
+    for (let p = 0; p < phaseCount; p++) {
+      const start = p * phaseLen;
+      const end = p === phaseCount - 1 ? path.length : (p + 1) * phaseLen;
+      phases[phaseNames[p]] = path.slice(start, end).map(pair => ({ u: pair[0], r: pair[1] }));
     }
 
-    // 2. Right hand pull speed
-    function calcRightHandPullScore() {
-      const impactFrames = phases.impact;
-      if (impactFrames.length < 2) return { score: 50, problem: 'データ不足', difference: '' };
-      function calcSpeed(frames, data) {
-        let maxSpeed = 0;
-        for (let k = 1; k < frames.length; k++) {
-          const prev = data[frames[k - 1]];
-          const curr = data[frames[k]];
-          if (prev && curr && prev.right_wrist && curr.right_wrist) {
-            const dx = curr.right_wrist.x - prev.right_wrist.x;
-            const dy = curr.right_wrist.y - prev.right_wrist.y;
-            const speed = Math.sqrt(dx * dx + dy * dy);
-            maxSpeed = Math.max(maxSpeed, speed);
-          }
-        }
-        return maxSpeed;
-      }
-      const userSpeed = calcSpeed(impactFrames, uFrames);
-      const refIndices = path.filter(p => impactFrames.includes(p[0])).map(p => p[1]);
-      const refSpeed = calcSpeed(refIndices, rFrames);
-      if (refSpeed === 0) return { score: 70, problem: '参考データ不足', difference: '' };
-      const ratio = userSpeed / refSpeed;
-      const score = Math.min(100, Math.max(0, Math.round(ratio * 100)));
-      const diffPct = Math.round((1 - ratio) * 100);
-      return {
-        score,
-        problem: score < 70 ? '右手の引き手速度が不足' : '右手の引き手は良好です',
-        difference: diffPct > 0 ? `お手本より${diffPct}%弱い` : `お手本と同等以上`
-      };
+    // Helper: get aligned frames for a phase
+    function phaseFrames(phaseKey) {
+      return phases[phaseKey] || [];
     }
 
-    // 3. Core stability
-    function calcCoreStabilityScore() {
-      let userSway = 0;
-      let refSway = 0;
-      let uCount = 0;
-      let rCount = 0;
-      for (let i = 1; i < uFrames.length; i++) {
-        const prev = uFrames[i - 1];
-        const curr = uFrames[i];
-        if (prev.left_shoulder && prev.right_shoulder && curr.left_shoulder && curr.right_shoulder &&
-            prev.left_hip && prev.right_hip && curr.left_hip && curr.right_hip) {
-          const prevCenterX = (prev.left_shoulder.x + prev.right_shoulder.x + prev.left_hip.x + prev.right_hip.x) / 4;
-          const currCenterX = (curr.left_shoulder.x + curr.right_shoulder.x + curr.left_hip.x + curr.right_hip.x) / 4;
-          userSway += Math.abs(currCenterX - prevCenterX);
-          uCount++;
+    // ① 構え (Kamae)
+    function scoreKamae() {
+      const frames = phaseFrames('kamae');
+      if (!frames.length) return { score: 50, items: {} };
+      let uFistY = 0, rFistY = 0, uTipH = 0, rTipH = 0, uChin = 0, rChin = 0, uCOG = 0, rCOG = 0, uSpine = 0, rSpine = 0, uShTension = 0, rShTension = 0;
+      let c = 0;
+      for (const f of frames) {
+        const u = uF[f.u], r = rF[f.r];
+        if (!u || !r) continue;
+        if (u.left_wrist && r.left_wrist) { uFistY += u.left_wrist.y; rFistY += r.left_wrist.y; }
+        if (u.right_wrist && u.left_wrist) { uTipH += (u.right_wrist.y + u.left_wrist.y) / 2; }
+        if (r.right_wrist && r.left_wrist) { rTipH += (r.right_wrist.y + r.left_wrist.y) / 2; }
+        if (u.nose && r.nose) { uChin += u.nose.y; rChin += r.nose.y; }
+        if (u.left_hip && u.right_hip && u.left_ankle && u.right_ankle) {
+          const hipC = (u.left_hip.x + u.right_hip.x) / 2;
+          const ankC = (u.left_ankle.x + u.right_ankle.x) / 2;
+          uCOG += Math.abs(hipC - ankC);
         }
-      }
-      for (let i = 1; i < rFrames.length; i++) {
-        const prev = rFrames[i - 1];
-        const curr = rFrames[i];
-        if (prev.left_shoulder && prev.right_shoulder && curr.left_shoulder && curr.right_shoulder &&
-            prev.left_hip && prev.right_hip && curr.left_hip && curr.right_hip) {
-          const prevCenterX = (prev.left_shoulder.x + prev.right_shoulder.x + prev.left_hip.x + prev.right_hip.x) / 4;
-          const currCenterX = (curr.left_shoulder.x + curr.right_shoulder.x + curr.left_hip.x + curr.right_hip.x) / 4;
-          refSway += Math.abs(currCenterX - prevCenterX);
-          rCount++;
+        if (r.left_hip && r.right_hip && r.left_ankle && r.right_ankle) {
+          const hipC = (r.left_hip.x + r.right_hip.x) / 2;
+          const ankC = (r.left_ankle.x + r.right_ankle.x) / 2;
+          rCOG += Math.abs(hipC - ankC);
         }
+        if (u.left_shoulder && u.left_hip) uSpine += Math.abs(u.left_shoulder.x - u.left_hip.x);
+        if (r.left_shoulder && r.left_hip) rSpine += Math.abs(r.left_shoulder.x - r.left_hip.x);
+        if (u.left_shoulder && u.right_shoulder) uShTension += dist(u.left_shoulder, u.right_shoulder);
+        if (r.left_shoulder && r.right_shoulder) rShTension += dist(r.left_shoulder, r.right_shoulder);
+        c++;
       }
-      const avgUserSway = uCount > 0 ? userSway / uCount : 0;
-      const avgRefSway = rCount > 0 ? refSway / rCount : 0.01;
-      const ratio = avgRefSway / Math.max(avgUserSway, 0.001);
-      const score = Math.min(100, Math.max(0, Math.round(Math.min(ratio, 1) * 100)));
-      return {
-        score,
-        problem: score >= 70 ? '体幹の左右ブレは少ない' : '体幹の左右ブレが大きい',
-        difference: ''
+      if (c === 0) return { score: 50, items: {} };
+      const items = {
+        '左拳の位置': compareDiff(uFistY / c, rFistY / c, 200),
+        '剣先の高さ': compareDiff(uTipH / c, rTipH / c, 200),
+        '肩の力み': compareDiff(uShTension / c, rShTension / c, 50),
+        '背筋': compareDiff(uSpine / c, rSpine / c, 50),
+        '顎の位置': compareDiff(uChin / c, rChin / c, 200),
+        '重心': compareDiff(uCOG / c, rCOG / c, 50)
       };
+      const score = clampScore(Object.values(items).reduce((a, b) => a + b, 0) / Object.keys(items).length);
+      return { score, items };
     }
 
-    // 4. Left foot power (angle at knee)
-    function calcLeftFootPowerScore() {
-      const preImpactFrames = phases.pre_impact;
-      if (!preImpactFrames.length) return { score: 50, problem: 'データ不足', difference: '' };
-      function calcAngle(hip, knee, ankle) {
-        if (!hip || !knee || !ankle) return null;
-        const v1 = { x: hip.x - knee.x, y: hip.y - knee.y };
-        const v2 = { x: ankle.x - knee.x, y: ankle.y - knee.y };
-        const dot = v1.x * v2.x + v1.y * v2.y;
-        const mag1 = Math.sqrt(v1.x * v1.x + v1.y * v1.y);
-        const mag2 = Math.sqrt(v2.x * v2.x + v2.y * v2.y);
-        if (mag1 === 0 || mag2 === 0) return null;
-        return Math.acos(Math.min(1, Math.max(-1, dot / (mag1 * mag2)))) * (180 / Math.PI);
-      }
-      let userAngle = 0;
-      let refAngle = 0;
-      let uc = 0;
-      let rc = 0;
-      for (const i of preImpactFrames) {
-        if (uFrames[i]) {
-          const a = calcAngle(uFrames[i].left_hip, uFrames[i].left_knee, uFrames[i].left_ankle);
-          if (a !== null) { userAngle += a; uc++; }
+    // ② 足構え (Ashi-gamae)
+    function scoreAshiGamae() {
+      const frames = phaseFrames('ashi_gamae');
+      if (!frames.length) return { score: 50, items: {} };
+      let uFootDist = 0, rFootDist = 0, uRtAngle = 0, rRtAngle = 0, uKneeAng = 0, rKneeAng = 0, uWeight = 0, rWeight = 0;
+      let c = 0;
+      for (const f of frames) {
+        const u = uF[f.u], r = rF[f.r];
+        if (!u || !r) continue;
+        if (u.left_ankle && u.right_ankle) uFootDist += dist(u.left_ankle, u.right_ankle);
+        if (r.left_ankle && r.right_ankle) rFootDist += dist(r.left_ankle, r.right_ankle);
+        if (u.right_ankle && u.right_hip) uRtAngle += Math.abs(u.right_ankle.x - u.right_hip.x);
+        if (r.right_ankle && r.right_hip) rRtAngle += Math.abs(r.right_ankle.x - r.right_hip.x);
+        const uKA = angleAt(u.left_hip, u.left_knee, u.left_ankle);
+        const rKA = angleAt(r.left_hip, r.left_knee, r.left_ankle);
+        if (uKA !== null) uKneeAng += uKA;
+        if (rKA !== null) rKneeAng += rKA;
+        if (u.left_hip && u.right_hip && u.left_ankle && u.right_ankle) {
+          const hipC = (u.left_hip.x + u.right_hip.x) / 2;
+          const ankC = (u.left_ankle.x + u.right_ankle.x) / 2;
+          uWeight += Math.abs(hipC - ankC);
         }
-      }
-      for (const pair of path.filter(p => preImpactFrames.includes(p[0]))) {
-        const j = pair[1];
-        if (rFrames[j]) {
-          const a = calcAngle(rFrames[j].left_hip, rFrames[j].left_knee, rFrames[j].left_ankle);
-          if (a !== null) { refAngle += a; rc++; }
+        if (r.left_hip && r.right_hip && r.left_ankle && r.right_ankle) {
+          const hipC = (r.left_hip.x + r.right_hip.x) / 2;
+          const ankC = (r.left_ankle.x + r.right_ankle.x) / 2;
+          rWeight += Math.abs(hipC - ankC);
         }
+        c++;
       }
-      const avgUser = uc > 0 ? userAngle / uc : 180;
-      const avgRef = rc > 0 ? refAngle / rc : 180;
-      const diff = Math.abs(avgUser - avgRef);
-      const score = Math.min(100, Math.max(0, Math.round(100 - diff * 2)));
-      return {
-        score,
-        problem: score < 70 ? '打突直前の左足の溜めがやや浅い' : '左足の溜めは良好です',
-        difference: diff > 5 ? `お手本との角度差: ${Math.round(diff)}度` : 'お手本と近い角度です'
+      if (c === 0) return { score: 50, items: {} };
+      const items = {
+        '左足とかかとの距離': compareDiff(uFootDist / c, rFootDist / c, 30),
+        '右足の向き': compareDiff(uRtAngle / c, rRtAngle / c, 50),
+        '左膝の曲がり': compareDiff(uKneeAng / c, rKneeAng / c, 2),
+        '重心配分': compareDiff(uWeight / c, rWeight / c, 50)
       };
+      const score = clampScore(Object.values(items).reduce((a, b) => a + b, 0) / Object.keys(items).length);
+      return { score, items };
     }
 
-    // 5. Timing score
-    function calcTimingScore() {
-      const impactFrames = phases.impact;
-      if (impactFrames.length < 2) return { score: 50, problem: 'データ不足', difference: '' };
-      let wristPeakIdx = 0;
-      let maxWristSpeed = 0;
-      let footPeakIdx = 0;
-      let maxFootSpeed = 0;
-      for (let k = 1; k < impactFrames.length; k++) {
-        const prev = uFrames[impactFrames[k - 1]];
-        const curr = uFrames[impactFrames[k]];
-        if (prev && curr) {
-          if (prev.right_wrist && curr.right_wrist) {
-            const s = Math.sqrt(Math.pow(curr.right_wrist.x - prev.right_wrist.x, 2) + Math.pow(curr.right_wrist.y - prev.right_wrist.y, 2));
-            if (s > maxWristSpeed) { maxWristSpeed = s; wristPeakIdx = k; }
-          }
-          if (prev.left_ankle && curr.left_ankle) {
-            const s = Math.sqrt(Math.pow(curr.left_ankle.x - prev.left_ankle.x, 2) + Math.pow(curr.left_ankle.y - prev.left_ankle.y, 2));
-            if (s > maxFootSpeed) { maxFootSpeed = s; footPeakIdx = k; }
-          }
-        }
+    // ③ 攻め (Seme)
+    function scoreSeme() {
+      const frames = phaseFrames('seme');
+      if (frames.length < 2) return { score: 50, items: {} };
+      let uTipMove = 0, rTipMove = 0, uFootMove = 0, rFootMove = 0, uCenter = 0, rCenter = 0, uMaai = 0, rMaai = 0;
+      for (let i = 1; i < frames.length; i++) {
+        const u0 = uF[frames[i - 1].u], u1 = uF[frames[i].u];
+        const r0 = rF[frames[i - 1].r], r1 = rF[frames[i].r];
+        if (u0 && u1 && u0.left_wrist && u1.left_wrist) uTipMove += dist(u0.left_wrist, u1.left_wrist);
+        if (r0 && r1 && r0.left_wrist && r1.left_wrist) rTipMove += dist(r0.left_wrist, r1.left_wrist);
+        if (u0 && u1 && u0.right_ankle && u1.right_ankle) uFootMove += dist(u0.right_ankle, u1.right_ankle);
+        if (r0 && r1 && r0.right_ankle && r1.right_ankle) rFootMove += dist(r0.right_ankle, r1.right_ankle);
+        if (u0 && u1 && u0.left_shoulder && u1.left_shoulder) uCenter += Math.abs(u0.left_shoulder.x - u1.left_shoulder.x);
+        if (r0 && r1 && r0.left_shoulder && r1.left_shoulder) rCenter += Math.abs(r0.left_shoulder.x - r1.left_shoulder.x);
+        if (u0 && r0 && u0.left_wrist && r0.left_wrist) uMaai += dist(u0.left_wrist, r0.left_wrist);
+        if (r0 && r0.left_wrist) rMaai += 0.1;
       }
-      const timingDiff = Math.abs(wristPeakIdx - footPeakIdx);
-      const score = Math.min(100, Math.max(0, Math.round(100 - timingDiff * 15)));
-      return {
-        score,
-        problem: score < 70 ? '手首速度ピークと踏み込みにズレがある' : '打突タイミングは良好です',
-        difference: timingDiff > 0 ? `${timingDiff}フレームのズレ` : '同期しています'
+      const items = {
+        '剣先の攻め': compareRatio(uTipMove, rTipMove),
+        '足の攻め': compareRatio(uFootMove, rFootMove),
+        '中心の取り方': compareDiff(uCenter, rCenter, 50),
+        '間合い': compareRatio(uMaai, Math.max(rMaai, 0.1))
       };
+      const score = clampScore(Object.values(items).reduce((a, b) => a + b, 0) / Object.keys(items).length);
+      return { score, items };
     }
 
-    // 6. Zanshin score
-    function calcZanshinScore() {
-      const zanshinFrames = phases.zanshin;
-      if (zanshinFrames.length < 2) return { score: 50, problem: 'データ不足', difference: '' };
-      let stability = 0;
-      let count = 0;
-      for (let k = 1; k < zanshinFrames.length; k++) {
-        const prev = uFrames[zanshinFrames[k - 1]];
-        const curr = uFrames[zanshinFrames[k]];
-        if (prev && curr && prev.nose && curr.nose && prev.left_hip && curr.left_hip && prev.right_hip && curr.right_hip) {
-          const prevCenter = { x: (prev.left_hip.x + prev.right_hip.x) / 2, y: (prev.left_hip.y + prev.right_hip.y) / 2 };
-          const currCenter = { x: (curr.left_hip.x + curr.right_hip.x) / 2, y: (curr.left_hip.y + curr.right_hip.y) / 2 };
-          stability += Math.sqrt(Math.pow(currCenter.x - prevCenter.x, 2) + Math.pow(currCenter.y - prevCenter.y, 2));
-          count++;
+    // ④ 打突準備 (Datotsu prep)
+    function scoreDatotsuPrep() {
+      const frames = phaseFrames('datotsu_prep');
+      if (frames.length < 2) return { score: 50, items: {} };
+      let uLift = 0, rLift = 0, uTraj = 0, rTraj = 0, uShOpen = 0, rShOpen = 0, uKneeChange = 0, rKneeChange = 0;
+      for (let i = 1; i < frames.length; i++) {
+        const u0 = uF[frames[i - 1].u], u1 = uF[frames[i].u];
+        const r0 = rF[frames[i - 1].r], r1 = rF[frames[i].r];
+        if (u0 && u1 && u0.left_wrist && u1.left_wrist) uLift += (u0.left_wrist.y - u1.left_wrist.y);
+        if (r0 && r1 && r0.left_wrist && r1.left_wrist) rLift += (r0.left_wrist.y - r1.left_wrist.y);
+        if (u0 && u1 && u0.right_wrist && u1.right_wrist) uTraj += dist(u0.right_wrist, u1.right_wrist);
+        if (r0 && r1 && r0.right_wrist && r1.right_wrist) rTraj += dist(r0.right_wrist, r1.right_wrist);
+        if (u0 && u1 && u0.left_shoulder && u0.right_shoulder && u1.left_shoulder && u1.right_shoulder) {
+          uShOpen += Math.abs(dist(u0.left_shoulder, u0.right_shoulder) - dist(u1.left_shoulder, u1.right_shoulder));
         }
+        if (r0 && r1 && r0.left_shoulder && r0.right_shoulder && r1.left_shoulder && r1.right_shoulder) {
+          rShOpen += Math.abs(dist(r0.left_shoulder, r0.right_shoulder) - dist(r1.left_shoulder, r1.right_shoulder));
+        }
+        const uK0 = angleAt(u0?.left_hip, u0?.left_knee, u0?.left_ankle);
+        const uK1 = angleAt(u1?.left_hip, u1?.left_knee, u1?.left_ankle);
+        if (uK0 !== null && uK1 !== null) uKneeChange += Math.abs(uK0 - uK1);
+        const rK0 = angleAt(r0?.left_hip, r0?.left_knee, r0?.left_ankle);
+        const rK1 = angleAt(r1?.left_hip, r1?.left_knee, r1?.left_ankle);
+        if (rK0 !== null && rK1 !== null) rKneeChange += Math.abs(rK0 - rK1);
       }
-      const avgMovement = count > 0 ? stability / count : 0;
-      const score = Math.min(100, Math.max(0, Math.round(100 - avgMovement * 500)));
-      return {
-        score,
-        problem: score >= 70 ? '残心の姿勢保持は良好です' : '残心時の重心が不安定です',
-        difference: ''
+      const items = {
+        '左拳の上がり方': compareRatio(uLift, rLift),
+        '竹刀の軌道': compareRatio(uTraj, rTraj),
+        '肩の開き': compareDiff(uShOpen, rShOpen, 50),
+        '左足のため': compareDiff(uKneeChange, rKneeChange, 3)
       };
+      const score = clampScore(Object.values(items).reduce((a, b) => a + b, 0) / Object.keys(items).length);
+      return { score, items };
     }
 
-    const leftHand = calcLeftHandScore();
-    const rightHandPull = calcRightHandPullScore();
-    const coreStability = calcCoreStabilityScore();
-    const leftFootPower = calcLeftFootPowerScore();
-    const timing = calcTimingScore();
-    const zanshin = calcZanshinScore();
+    // ⑤ 踏み込み (Fumikomi)
+    function scoreFumikomi() {
+      const frames = phaseFrames('fumikomi');
+      if (frames.length < 2) return { score: 50, items: {} };
+      let uRtLand = 0, rRtLand = 0, uLtPush = 0, rLtPush = 0, uPelvis = 0, rPelvis = 0, uFwdSpeed = 0, rFwdSpeed = 0;
+      for (let i = 1; i < frames.length; i++) {
+        const u0 = uF[frames[i - 1].u], u1 = uF[frames[i].u];
+        const r0 = rF[frames[i - 1].r], r1 = rF[frames[i].r];
+        if (u0 && u1 && u0.right_ankle && u1.right_ankle) uRtLand += dist(u0.right_ankle, u1.right_ankle);
+        if (r0 && r1 && r0.right_ankle && r1.right_ankle) rRtLand += dist(r0.right_ankle, r1.right_ankle);
+        if (u0 && u1 && u0.left_ankle && u1.left_ankle) uLtPush += dist(u0.left_ankle, u1.left_ankle);
+        if (r0 && r1 && r0.left_ankle && r1.left_ankle) rLtPush += dist(r0.left_ankle, r1.left_ankle);
+        if (u0 && u1 && u0.left_hip && u0.right_hip && u1.left_hip && u1.right_hip) {
+          const u0p = (u0.left_hip.x + u0.right_hip.x) / 2;
+          const u1p = (u1.left_hip.x + u1.right_hip.x) / 2;
+          uPelvis += Math.abs(u1p - u0p);
+        }
+        if (r0 && r1 && r0.left_hip && r0.right_hip && r1.left_hip && r1.right_hip) {
+          const r0p = (r0.left_hip.x + r0.right_hip.x) / 2;
+          const r1p = (r1.left_hip.x + r1.right_hip.x) / 2;
+          rPelvis += Math.abs(r1p - r0p);
+        }
+        if (u0 && u1 && u0.nose && u1.nose) uFwdSpeed += Math.abs(u1.nose.x - u0.nose.x);
+        if (r0 && r1 && r0.nose && r1.nose) rFwdSpeed += Math.abs(r1.nose.x - r0.nose.x);
+      }
+      const items = {
+        '右足着地': compareRatio(uRtLand, rRtLand),
+        '左足の押し': compareRatio(uLtPush, rLtPush),
+        '骨盤移動': compareRatio(uPelvis, rPelvis),
+        '重心前進速度': compareRatio(uFwdSpeed, rFwdSpeed)
+      };
+      const score = clampScore(Object.values(items).reduce((a, b) => a + b, 0) / Object.keys(items).length);
+      return { score, items };
+    }
+
+    // ⑥ 打突 (Datotsu)
+    function scoreDatotsu() {
+      const frames = phaseFrames('datotsu');
+      if (!frames.length) return { score: 50, items: {} };
+      let uWristX = 0, rWristX = 0, uLExt = 0, rLExt = 0, uRtDom = 0, rRtDom = 0, uShRise = 0, rShRise = 0;
+      let c = 0;
+      for (const f of frames) {
+        const u = uF[f.u], r = rF[f.r];
+        if (!u || !r) continue;
+        if (u.left_wrist && r.left_wrist) { uWristX += u.left_wrist.x; rWristX += r.left_wrist.x; }
+        if (u.left_wrist && u.left_shoulder) uLExt += dist(u.left_wrist, u.left_shoulder);
+        if (r.left_wrist && r.left_shoulder) rLExt += dist(r.left_wrist, r.left_shoulder);
+        if (u.left_wrist && u.right_wrist) uRtDom += dist(u.left_wrist, u.right_wrist);
+        if (r.left_wrist && r.right_wrist) rRtDom += dist(r.left_wrist, r.right_wrist);
+        if (u.left_shoulder && u.right_shoulder && u.nose) uShRise += Math.abs(((u.left_shoulder.y + u.right_shoulder.y) / 2) - u.nose.y);
+        if (r.left_shoulder && r.right_shoulder && r.nose) rShRise += Math.abs(((r.left_shoulder.y + r.right_shoulder.y) / 2) - r.nose.y);
+        c++;
+      }
+      if (c === 0) return { score: 50, items: {} };
+      const items = {
+        '面金中央に当たるか': compareDiff(uWristX / c, rWristX / c, 50),
+        '左拳が伸びるか': compareRatio(uLExt / c, rLExt / c),
+        '右手が強すぎないか': compareDiff(uRtDom / c, rRtDom / c, 30),
+        '肩が上がらないか': compareDiff(uShRise / c, rShRise / c, 100)
+      };
+      const score = clampScore(Object.values(items).reduce((a, b) => a + b, 0) / Object.keys(items).length);
+      return { score, items };
+    }
+
+    // ⑦ 打突後 (Zanshin)
+    function scoreZanshin() {
+      const frames = phaseFrames('zanshin');
+      if (frames.length < 2) return { score: 50, items: {} };
+      let uSway = 0, rSway = 0, uPassSpeed = 0, rPassSpeed = 0, uPosture = 0, rPosture = 0;
+      for (let i = 1; i < frames.length; i++) {
+        const u0 = uF[frames[i - 1].u], u1 = uF[frames[i].u];
+        const r0 = rF[frames[i - 1].r], r1 = rF[frames[i].r];
+        if (u0 && u1 && u0.left_hip && u0.right_hip && u1.left_hip && u1.right_hip) {
+          const u0c = { x: (u0.left_hip.x + u0.right_hip.x) / 2, y: (u0.left_hip.y + u0.right_hip.y) / 2 };
+          const u1c = { x: (u1.left_hip.x + u1.right_hip.x) / 2, y: (u1.left_hip.y + u1.right_hip.y) / 2 };
+          uSway += dist(u0c, u1c);
+        }
+        if (r0 && r1 && r0.left_hip && r0.right_hip && r1.left_hip && r1.right_hip) {
+          const r0c = { x: (r0.left_hip.x + r0.right_hip.x) / 2, y: (r0.left_hip.y + r0.right_hip.y) / 2 };
+          const r1c = { x: (r1.left_hip.x + r1.right_hip.x) / 2, y: (r1.left_hip.y + r1.right_hip.y) / 2 };
+          rSway += dist(r0c, r1c);
+        }
+        if (u0 && u1 && u0.nose && u1.nose) uPassSpeed += Math.abs(u1.nose.x - u0.nose.x);
+        if (r0 && r1 && r0.nose && r1.nose) rPassSpeed += Math.abs(r1.nose.x - r0.nose.x);
+        if (u0 && u1 && u0.left_shoulder && u0.left_hip && u1.left_shoulder && u1.left_hip) {
+          uPosture += Math.abs(Math.abs(u0.left_shoulder.x - u0.left_hip.x) - Math.abs(u1.left_shoulder.x - u1.left_hip.x));
+        }
+        if (r0 && r1 && r0.left_shoulder && r0.left_hip && r1.left_shoulder && r1.left_hip) {
+          rPosture += Math.abs(Math.abs(r0.left_shoulder.x - r0.left_hip.x) - Math.abs(r1.left_shoulder.x - r1.left_hip.x));
+        }
+      }
+      const items = {
+        '残心': compareRatio(rSway, uSway),
+        '通過速度': compareRatio(uPassSpeed, rPassSpeed),
+        '体勢維持': compareDiff(uPosture, rPosture, 50)
+      };
+      const score = clampScore(Object.values(items).reduce((a, b) => a + b, 0) / Object.keys(items).length);
+      return { score, items };
+    }
+
+    // --- Calculate all ---
+    const kamae = scoreKamae();
+    const ashiGamae = scoreAshiGamae();
+    const seme = scoreSeme();
+    const datotsuPrep = scoreDatotsuPrep();
+    const fumikomi = scoreFumikomi();
+    const datotsu = scoreDatotsu();
+    const zanshin = scoreZanshin();
 
     const totalScore = Math.round(
-      (leftHand.score + rightHandPull.score + coreStability.score +
-       leftFootPower.score + timing.score + zanshin.score) / 6
+      (kamae.score + ashiGamae.score + seme.score + datotsuPrep.score + fumikomi.score + datotsu.score + zanshin.score) / 7
     );
 
     const scoreDetails = {
       total_score: totalScore,
-      left_hand: leftHand,
-      right_hand_pull: rightHandPull,
-      core_stability: coreStability,
-      left_foot: leftFootPower,
-      timing: timing,
-      zanshin: zanshin
+      phases: [
+        { name: '構え', key: 'kamae', score: kamae.score, items: kamae.items },
+        { name: '足構え', key: 'ashi_gamae', score: ashiGamae.score, items: ashiGamae.items },
+        { name: '攻め', key: 'seme', score: seme.score, items: seme.items },
+        { name: '打突準備', key: 'datotsu_prep', score: datotsuPrep.score, items: datotsuPrep.items },
+        { name: '踏み込み', key: 'fumikomi', score: fumikomi.score, items: fumikomi.items },
+        { name: '打突', key: 'datotsu', score: datotsu.score, items: datotsu.items },
+        { name: '打突後', key: 'zanshin', score: zanshin.score, items: zanshin.items },
+      ]
     };
 
-    // Generate timeseries data for graphs
+    // Timeseries: track left wrist Y and hip center X for comparison
     const timeseriesData = path.map((pair, idx) => {
-      const ui = pair[0];
-      const ri = pair[1];
-      const uf = uFrames[ui] || {};
-      const rf = rFrames[ri] || {};
+      const uf = uF[pair[0]] || {};
+      const rf = rF[pair[1]] || {};
+      const uHipC = uf.left_hip && uf.right_hip ? (uf.left_hip.x + uf.right_hip.x) / 2 : null;
+      const rHipC = rf.left_hip && rf.right_hip ? (rf.left_hip.x + rf.right_hip.x) / 2 : null;
       return {
         frame: idx,
         user_left_wrist_y: uf.left_wrist ? uf.left_wrist.y : null,
         ref_left_wrist_y: rf.left_wrist ? rf.left_wrist.y : null,
-        user_right_wrist_y: uf.right_wrist ? uf.right_wrist.y : null,
-        ref_right_wrist_y: rf.right_wrist ? rf.right_wrist.y : null
+        user_hip_x: uHipC,
+        ref_hip_x: rHipC
       };
     });
 
-    // Generate AI Coach Comment via LLM
+    // AI Coach Comment
     let aiComment = '';
     try {
-      const commentPrompt = `あなたは剣道の指導者です。以下の分析結果を基に、選手へのアドバイスを日本語で書いてください。
+      const lowestPhase = scoreDetails.phases.slice().sort((a, b) => a.score - b.score)[0];
+      const highestPhase = scoreDetails.phases.slice().sort((a, b) => b.score - a.score)[0];
+      const commentPrompt = `あなたは剣道の指導者です。以下の7フェーズ分析結果を基に、選手へのアドバイスを日本語で書いてください。
 
 ルール：
-- 最初に良い点を1つ言う
-- 次に一番直すべき点を1つだけ言う
+- 最初に良い点を1つ言う（${highestPhase.name}：${highestPhase.score}点）
+- 次に一番直すべき点を1つだけ言う（${lowestPhase.name}：${lowestPhase.score}点）
 - 数値を使って説明する
 - 練習方法を具体的に1つ出す
 - 不安を煽らず、上達できる前向きな言い方にする
@@ -388,24 +443,21 @@ ${JSON.stringify(scoreDetails, null, 2)}`;
       });
       aiComment = typeof llmResult === 'string' ? llmResult : (llmResult.response || llmResult.text || JSON.stringify(llmResult));
     } catch (llmError) {
-      aiComment = `総合スコアは${totalScore}点です。${
-        leftHand.score < rightHandPull.score && leftHand.score < coreStability.score
-          ? leftHand.problem + '。' + leftHand.difference
-          : rightHandPull.score < coreStability.score
-            ? rightHandPull.problem + '。' + rightHandPull.difference
-            : coreStability.problem
-      }。日々の素振りで改善を目指しましょう。`;
+      const phases = scoreDetails.phases;
+      const lowest = phases.slice().sort((a, b) => a.score - b.score)[0];
+      aiComment = `総合スコアは${totalScore}点です。${lowest.name}（${lowest.score}点）の改善が効果的です。日々の素振りで確認しましょう。`;
     }
 
-    // Save results
+    // Save
     await base44.entities.Analysis.update(analysis_id, {
       status: 'completed',
       total_score: totalScore,
-      left_hand_score: leftHand.score,
-      right_hand_pull_score: rightHandPull.score,
-      core_stability_score: coreStability.score,
-      left_foot_power_score: leftFootPower.score,
-      timing_score: timing.score,
+      kamae_score: kamae.score,
+      ashi_gamae_score: ashiGamae.score,
+      seme_score: seme.score,
+      datotsu_prep_score: datotsuPrep.score,
+      fumikomi_score: fumikomi.score,
+      datotsu_score: datotsu.score,
       zanshin_score: zanshin.score,
       score_details: JSON.stringify(scoreDetails),
       timeseries_data: JSON.stringify(timeseriesData),
@@ -413,8 +465,8 @@ ${JSON.stringify(scoreDetails, null, 2)}`;
       phase_data: JSON.stringify(phases)
     });
 
-    return Response.json({ 
-      success: true, 
+    return Response.json({
+      success: true,
       analysis_id,
       scores: scoreDetails,
       ai_comment: aiComment

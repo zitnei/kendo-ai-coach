@@ -1,0 +1,59 @@
+import React from 'react';
+
+function getScoreColor(score) {
+  if (score >= 80) return 'text-emerald-600';
+  if (score >= 60) return 'text-amber-500';
+  return 'text-red-500';
+}
+
+function getScoreBg(score) {
+  if (score >= 80) return 'bg-emerald-50 border-emerald-200';
+  if (score >= 60) return 'bg-amber-50 border-amber-200';
+  return 'bg-red-50 border-red-200';
+}
+
+function getBarColor(score) {
+  if (score >= 80) return 'bg-emerald-500';
+  if (score >= 60) return 'bg-amber-500';
+  return 'bg-red-500';
+}
+
+export default function PhaseCard({ phaseNum, name, score, items }) {
+  return (
+    <div className={`rounded-xl border p-4 ${getScoreBg(score)} transition-all hover:shadow-md`}>
+      <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center gap-2">
+          <span className="flex items-center justify-center w-6 h-6 rounded-full bg-gray-900 text-white text-xs font-bold">
+            {phaseNum}
+          </span>
+          <span className="text-sm font-medium text-gray-700">{name}</span>
+        </div>
+        <span className={`text-2xl font-bold ${getScoreColor(score)}`}>{score}</span>
+      </div>
+      <div className="w-full bg-gray-200 rounded-full h-2 mb-3">
+        <div
+          className={`h-2 rounded-full transition-all duration-700 ${getBarColor(score)}`}
+          style={{ width: `${score}%` }}
+        />
+      </div>
+      {items && Object.keys(items).length > 0 && (
+        <div className="space-y-1.5">
+          {Object.entries(items).map(([label, val]) => (
+            <div key={label} className="flex items-center justify-between text-xs">
+              <span className="text-gray-500">{label}</span>
+              <div className="flex items-center gap-2">
+                <div className="w-16 bg-gray-200 rounded-full h-1.5">
+                  <div
+                    className={`h-1.5 rounded-full ${getBarColor(val)}`}
+                    style={{ width: `${val}%` }}
+                  />
+                </div>
+                <span className={`font-semibold w-7 text-right ${getScoreColor(val)}`}>{val}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
