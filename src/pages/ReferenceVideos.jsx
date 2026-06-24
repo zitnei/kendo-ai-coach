@@ -176,6 +176,39 @@ export default function ReferenceVideos() {
         </div>
       </section>
 
+      {/* YouTube Playlist List */}
+      <section>
+        <h2 className="font-semibold text-gray-900 mb-4">YouTube再生リスト</h2>
+        {loading ? (
+          <div className="flex justify-center py-8">
+            <Loader2 className="h-6 w-6 animate-spin text-gray-300" />
+          </div>
+        ) : (
+          <div className="grid gap-3">
+            {videos.filter(v => v.source_url).map(video => (
+              <a
+                key={video.id}
+                href={video.source_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group flex items-center gap-4 bg-white rounded-xl border border-gray-100 p-4 hover:border-red-200 hover:shadow-sm transition-all"
+              >
+                <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-red-50 text-red-500 flex-shrink-0">
+                  <ExternalLink className="h-5 w-5" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-medium text-gray-900 truncate">{video.master_name || video.title}</p>
+                  <p className="text-xs text-gray-400 truncate">{video.source_url}</p>
+                </div>
+                <span className="text-xs text-blue-600 group-hover:text-blue-700 flex-shrink-0">
+                  開く
+                </span>
+              </a>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* Video List */}
       <section>
         <h2 className="font-semibold text-gray-900 mb-4">登録済みお手本動画</h2>
