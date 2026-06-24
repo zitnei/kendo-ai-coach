@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Youtube, ExternalLink } from 'lucide-react';
 
 export function getYouTubeId(url) {
@@ -19,9 +19,23 @@ export function isYouTubePlaylist(url) {
   return url && url.includes('list=');
 }
 
+export async function checkYouTubeVideo(url) {
+  const videoId = getYouTubeId(url);
+  if (!videoId) return isYouTubePlaylist(url); // playlists assumed valid
+  try {
+    const res = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`);
+    return res.ok;
+  } catch {
+    return true; // network error — don't hide on transient failures
+  }
+}
+
 export default function VideoThumbnail({ url, title }) {
+  const [hidden, setHidden] = useState(false);
   const videoId = getYouTubeId(url);
   const isPlaylist = isYouTubePlaylist(url);
+
+  if (hidden) return null;
 
   if (videoId) {
     return (
@@ -36,14 +50,14 @@ export default function VideoThumbnail({ url, title }) {
           alt={title}
           className="w-full h-full object-cover group-hover:opacity-80 transition-opacity"
           loading="lazy"
-          onError={(e) => { e.target.style.display = 'none'; }}
+          onError={() => setHidden(true)}
         />
-        <div className="absolute inset-0 flex items-center justify-center group-hover:bg-black/30 transition-colors">
+        <div className="absolute inset-0 flex items-center justify-center group-hover:bg-black/30 transition-colors pointer-events-none">
           <div className="w-10 h-10 rounded-full bg-red-600 flex items-center justify-center shadow-lg">
             <Youtube className="h-5 w-5 text-white" />
           </div>
         </div>
-        <ExternalLink className="absolute top-1.5 right-1.5 h-3.5 w-3.5 text-white/80" />
+        <ExternalLink className="absolute top-1.5 right-1.5 h-3.5 w-3.5 text-white/80 pointer-events-none" />
       </a>
     );
   }
