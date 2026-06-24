@@ -1,26 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { Trash2, CheckCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import VideoThumbnail, { getYouTubeId, isYouTubePlaylist } from '@/components/kendo/VideoThumbnail';
+import VideoThumbnail from '@/components/kendo/VideoThumbnail';
 
 export default function VideoCard({ video, techniqueLabel, onDelete }) {
-  const [valid, setValid] = useState(null); // null = checking, false = hidden, true = show
-
   const url = video.source_url || video.video_url;
-  const videoId = getYouTubeId(url);
-  const isPlaylist = isYouTubePlaylist(url);
-
-  useEffect(() => {
-    if (!videoId || isPlaylist) { setValid(true); return; }
-    let cancelled = false;
-    fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`)
-      .then(res => { if (!cancelled) setValid(res.ok); })
-      .catch(() => { if (!cancelled) setValid(true); }); // network error — don't hide
-    return () => { cancelled = true; };
-  }, [videoId, isPlaylist]);
-
-  if (valid === false) return null;
-  if (valid === null) return null; // hide while checking to avoid flicker
 
   return (
     <div className="bg-white rounded-xl border border-gray-100 overflow-hidden flex flex-col">

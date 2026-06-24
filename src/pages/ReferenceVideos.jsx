@@ -6,12 +6,13 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import PoseExtractor from '@/components/kendo/PoseExtractor';
-import VideoThumbnail, { isYouTubePlaylist } from '@/components/kendo/VideoThumbnail';
+import VideoThumbnail, { isYouTubePlaylist, getYouTubeId } from '@/components/kendo/VideoThumbnail';
 import VideoCard from '@/components/kendo/VideoCard';
 
 export default function ReferenceVideos() {
   const { toast } = useToast();
   const [videos, setVideos] = useState([]);
+  const [validIds, setValidIds] = useState(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [title, setTitle] = useState('');
@@ -22,10 +23,28 @@ export default function ReferenceVideos() {
   const [sourceUrl, setSourceUrl] = useState('');
   const [file, setFile] = useState(null);
 
+  const checkVideoValidity = async (v) => {
+    const url = v.source_url || v.video_url;
+    if (isYouTubePlaylist(url)) return { id: v.id, valid: true };
+    const vid = getYouTubeId(url);
+    if (!vid) return { id: v.id, valid: true };
+    try {
+      const res = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${vid}&format=json`);
+      return { id: v.id, valid: res.ok };
+    } catch {
+      return { id: v.id, valid: true };
+    }
+  };
+
   const loadVideos = async () => {
     try {
       const data = await base44.entities.ReferenceVideo.list('-created_date');
       setVideos(data);
+      setValidIds(null);
+      const results = await Promise.all(data.map(checkVideoValidity));
+      const map = {};
+      results.forEach(r => { map[r.id] = r.valid; });
+      setValidIds(map);
     } catch (err) {
       console.error(err);
     }
@@ -91,10 +110,11 @@ export default function ReferenceVideos() {
 
   const TECHNIQUE_LABELS = { men: '面', kote: '小手', do: '胴', tsuki: '突き' };
 
-  // Group videos: playlist URLs go into 再生リスト, others by master_name
+  // Filter to valid videos only, then group: playlist URLs go into 再生リスト, others by master_name
   const groupedVideos = useMemo(() => {
     const groups = {};
-    videos.forEach((v) => {
+    const filtered = validIds ? videos.filter(v => validIds[v.id]) : [];
+    filtered.forEach((v) => {
       let key;
       if (isYouTubePlaylist(v.source_url) || isYouTubePlaylist(v.video_url)) {
         key = '再生リスト';
@@ -105,7 +125,7 @@ export default function ReferenceVideos() {
       groups[key].push(v);
     });
     return groups;
-  }, [videos]);
+  }, [videos, validIds]);
 
   const masterNames = Object.keys(groupedVideos).sort((a, b) => {
     if (a === '再生リスト') return 1;
