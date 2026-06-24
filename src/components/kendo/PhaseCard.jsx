@@ -18,7 +18,7 @@ function getBarColor(score) {
   return 'bg-red-500';
 }
 
-export default function PhaseCard({ phaseNum, name, score, items }) {
+export default function PhaseCard({ phaseNum, name, score, items, good, improve }) {
   return (
     <div className={`rounded-xl border p-4 ${getScoreBg(score)} transition-all hover:shadow-md`}>
       <div className="flex items-center justify-between mb-2">
@@ -36,8 +36,20 @@ export default function PhaseCard({ phaseNum, name, score, items }) {
           style={{ width: `${score}%` }}
         />
       </div>
+      {good && (
+        <div className="mb-2">
+          <p className="text-xs font-semibold text-emerald-700 mb-0.5">良い点</p>
+          <p className="text-xs text-gray-600 leading-relaxed">{good}</p>
+        </div>
+      )}
+      {improve && (
+        <div>
+          <p className="text-xs font-semibold text-amber-700 mb-0.5">改善点</p>
+          <p className="text-xs text-gray-600 leading-relaxed">{improve}</p>
+        </div>
+      )}
       {items && Object.keys(items).length > 0 && (
-        <div className="space-y-1.5">
+        <div className="space-y-1.5 mt-2">
           {Object.entries(items).map(([label, val]) => (
             <div key={label} className="flex items-center justify-between text-xs">
               <span className="text-gray-500">{label}</span>

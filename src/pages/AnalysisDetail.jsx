@@ -103,6 +103,8 @@ export default function AnalysisDetail() {
                 name={phase.name}
                 score={phase.score}
                 items={phase.items}
+                good={phase.good}
+                improve={phase.improve}
               />
             ))}
           </div>
