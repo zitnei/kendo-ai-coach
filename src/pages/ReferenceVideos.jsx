@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import PoseExtractor from '@/components/kendo/PoseExtractor';
-import VideoThumbnail from '@/components/kendo/VideoThumbnail';
+import VideoThumbnail, { isYouTubePlaylist } from '@/components/kendo/VideoThumbnail';
 
 export default function ReferenceVideos() {
   const { toast } = useToast();
@@ -90,11 +90,16 @@ export default function ReferenceVideos() {
 
   const TECHNIQUE_LABELS = { men: '面', kote: '小手', do: '胴', tsuki: '突き' };
 
-  // Group videos by master_name
+  // Group videos: playlist URLs go into 再生リスト, others by master_name
   const groupedVideos = useMemo(() => {
     const groups = {};
     videos.forEach(v => {
-      const key = v.master_name || 'その他';
+      let key;
+      if (isYouTubePlaylist(v.source_url) || isYouTubePlaylist(v.video_url)) {
+        key = '再生リスト';
+      } else {
+        key = v.master_name || 'その他';
+      }
       if (!groups[key]) groups[key] = [];
       groups[key].push(v);
     });
