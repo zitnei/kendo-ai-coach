@@ -1,0 +1,68 @@
+{
+  "name": "Analysis",
+  "type": "object",
+  "properties": {
+    "user_video_id": {
+      "type": "string",
+      "description": "\u9078\u624b\u52d5\u753b\u306eID"
+    },
+    "reference_video_id": {
+      "type": "string",
+      "description": "\u304a\u624b\u672c\u52d5\u753b\u306eID"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "processing",
+        "completed",
+        "error"
+      ],
+      "default": "pending"
+    },
+    "total_score": {
+      "type": "number"
+    },
+    "left_hand_score": {
+      "type": "number"
+    },
+    "right_hand_pull_score": {
+      "type": "number"
+    },
+    "core_stability_score": {
+      "type": "number"
+    },
+    "left_foot_power_score": {
+      "type": "number"
+    },
+    "timing_score": {
+      "type": "number"
+    },
+    "zanshin_score": {
+      "type": "number"
+    },
+    "score_details": {
+      "type": "string",
+      "description": "\u8a73\u7d30\u30b9\u30b3\u30a2JSON"
+    },
+    "timeseries_data": {
+      "type": "string",
+      "description": "\u6642\u7cfb\u5217\u30c7\u30fc\u30bfJSON"
+    },
+    "ai_comment": {
+      "type": "string",
+      "description": "AI\u30b3\u30fc\u30c1\u30b3\u30e1\u30f3\u30c8"
+    },
+    "phase_data": {
+      "type": "string",
+      "description": "\u30d5\u30a7\u30fc\u30ba\u63a8\u5b9a\u30c7\u30fc\u30bfJSON"
+    },
+    "error_message": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "user_video_id",
+    "reference_video_id"
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "name": "ReferenceVideo",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "\u304a\u624b\u672c\u52d5\u753b\u306e\u30bf\u30a4\u30c8\u30eb\uff08\u4f8b: 8\u6bb5\u7bc4\u58eb \u9762\u6253\u3061\uff09"
+    },
+    "description": {
+      "type": "string",
+      "description": "\u304a\u624b\u672c\u52d5\u753b\u306e\u8aac\u660e"
+    },
+    "video_url": {
+      "type": "string",
+      "description": "\u30a2\u30c3\u30d7\u30ed\u30fc\u30c9\u3055\u308c\u305f\u52d5\u753b\u306eURL"
+    },
+    "technique_type": {
+      "type": "string",
+      "enum": [
+        "men",
+        "kote",
+        "do",
+        "tsuki"
+      ],
+      "default": "men",
+      "description": "\u6280\u306e\u7a2e\u985e"
+    },
+    "grade": {
+      "type": "string",
+      "description": "\u6bb5\u4f4d\uff08\u4f8b: 8\u6bb5\u7bc4\u58eb\uff09"
+    },
+    "skeleton_data": {
+      "type": "string",
+      "description": "\u9aa8\u683c\u5ea7\u6a19\u306eJSON\u6587\u5b57\u5217"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "uploaded",
+        "processing",
+        "ready",
+        "error"
+      ],
+      "default": "uploaded"
+    }
+  },
+  "required": [
+    "title",
+    "video_url",
+    "technique_type"
+  ]
+}

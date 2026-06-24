@@ -1,0 +1,118 @@
+import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { base44 } from '@/api/base44Client';
+import { Loader2, CheckCircle, Clock, AlertCircle, ArrowRight, BarChart3 } from 'lucide-react';
+
+const STATUS_CONFIG = {
+  completed: { icon: CheckCircle, label: '完了', color: 'text-emerald-600 bg-emerald-50' },
+  processing: { icon: Loader2, label: '処理中', color: 'text-blue-600 bg-blue-50', spin: true },
+  pending: { icon: Clock, label: '待機中', color: 'text-amber-600 bg-amber-50' },
+  error: { icon: AlertCircle, label: 'エラー', color: 'text-red-600 bg-red-50' },
+};
+
+export default function AnalysisList() {
+  const [analyses, setAnalyses] = useState([]);
+  const [videos, setVideos] = useState({});
+  const [refVideos, setRefVideos] = useState({});
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const [analysisList, userVids, refVids] = await Promise.all([
+          base44.entities.Analysis.list('-created_date'),
+          base44.entities.UserVideo.list(),
+          base44.entities.ReferenceVideo.list(),
+        ]);
+        setAnalyses(analysisList);
+        const vMap = {};
+        userVids.forEach(v => { vMap[v.id] = v; });
+        setVideos(vMap);
+        const rMap = {};
+        refVids.forEach(v => { rMap[v.id] = v; });
+        setRefVideos(rMap);
+      } catch (err) {
+        console.error(err);
+      }
+      setLoading(false);
+    };
+    load();
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="flex justify-center py-20">
+        <Loader2 className="h-6 w-6 animate-spin text-gray-300" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900 mb-1">分析一覧</h1>
+        <p className="text-gray-500 text-sm">すべての分析結果を確認できます</p>
+      </div>
+
+      {analyses.length === 0 ? (
+        <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
+          <BarChart3 className="h-10 w-10 text-gray-200 mx-auto mb-3" />
+          <p className="text-gray-400 mb-4">まだ分析結果はありません</p>
+          <Link to="/upload" className="text-blue-600 text-sm font-medium hover:underline">
+            動画をアップロードして分析を始める →
+          </Link>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {analyses.map(analysis => {
+            const statusConf = STATUS_CONFIG[analysis.status] || STATUS_CONFIG.pending;
+            const StatusIcon = statusConf.icon;
+            const userVideo = videos[analysis.user_video_id];
+            const refVideo = refVideos[analysis.reference_video_id];
+
+            return (
+              <Link
+                key={analysis.id}
+                to={analysis.status === 'completed' ? `/analysis/${analysis.id}` : '#'}
+                className={`block bg-white rounded-xl border border-gray-100 p-4 transition-all
+                  ${analysis.status === 'completed' ? 'hover:shadow-md hover:border-blue-100 cursor-pointer' : 'opacity-80'}`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className={`flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full ${statusConf.color}`}>
+                      <StatusIcon className={`h-3.5 w-3.5 ${statusConf.spin ? 'animate-spin' : ''}`} />
+                      {statusConf.label}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-gray-900 truncate">
+                        {userVideo?.title || '動画'}
+                      </p>
+                      <p className="text-xs text-gray-400">
+                        vs {refVideo?.title || 'お手本'} · {new Date(analysis.created_date).toLocaleDateString('ja-JP')}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    {analysis.status === 'completed' && analysis.total_score != null && (
+                      <div className="text-right">
+                        <span className="text-2xl font-bold text-gray-900">{analysis.total_score}</span>
+                        <span className="text-xs text-gray-400 ml-0.5">/100</span>
+                      </div>
+                    )}
+                    {analysis.status === 'completed' && (
+                      <ArrowRight className="h-4 w-4 text-gray-300" />
+                    )}
+                    {analysis.status === 'error' && analysis.error_message && (
+                      <span className="text-xs text-red-400 max-w-[200px] truncate">{analysis.error_message}</span>
+                    )}
+                  </div>
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,46 @@
+{
+  "name": "UserVideo",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "\u52d5\u753b\u306e\u30bf\u30a4\u30c8\u30eb"
+    },
+    "video_url": {
+      "type": "string",
+      "description": "\u30a2\u30c3\u30d7\u30ed\u30fc\u30c9\u3055\u308c\u305f\u52d5\u753b\u306eURL"
+    },
+    "technique_type": {
+      "type": "string",
+      "enum": [
+        "men",
+        "kote",
+        "do",
+        "tsuki"
+      ],
+      "default": "men"
+    },
+    "skeleton_data": {
+      "type": "string",
+      "description": "\u9aa8\u683c\u5ea7\u6a19\u306eJSON\u6587\u5b57\u5217"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "uploaded",
+        "processing",
+        "ready",
+        "error"
+      ],
+      "default": "uploaded"
+    },
+    "duration_seconds": {
+      "type": "number",
+      "description": "\u52d5\u753b\u306e\u9577\u3055\uff08\u79d2\uff09"
+    }
+  },
+  "required": [
+    "title",
+    "video_url"
+  ]
+}
