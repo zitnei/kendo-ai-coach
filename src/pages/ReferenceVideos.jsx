@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import PoseExtractor from '@/components/kendo/PoseExtractor';
+import VideoThumbnail from '@/components/kendo/VideoThumbnail';
 
 export default function ReferenceVideos() {
   const { toast } = useToast();
@@ -248,11 +249,9 @@ export default function ReferenceVideos() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {activeVideos.map(video => (
-              <div key={video.id} className="bg-white rounded-xl border border-gray-100 p-3 flex gap-3 items-start">
-                <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-red-50 text-red-500 flex-shrink-0">
-                  <Youtube className="h-5 w-5" />
-                </div>
-                <div className="flex-1 min-w-0">
+              <div key={video.id} className="bg-white rounded-xl border border-gray-100 overflow-hidden flex flex-col">
+                <VideoThumbnail url={video.source_url || video.video_url} title={video.title} />
+                <div className="p-3 flex-1">
                   <div className="flex items-start justify-between gap-1">
                     <h3 className="font-medium text-gray-900 text-sm leading-tight">{video.title}</h3>
                     <Button
@@ -281,12 +280,6 @@ export default function ReferenceVideos() {
                   </div>
                   {video.description && (
                     <p className="text-xs text-gray-400 mt-1 line-clamp-2">{video.description}</p>
-                  )}
-                  {video.source_url && (
-                    <a href={video.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 hover:underline mt-1.5">
-                      <ExternalLink className="h-3 w-3" />
-                      YouTubeで見る
-                    </a>
                   )}
                 </div>
               </div>
