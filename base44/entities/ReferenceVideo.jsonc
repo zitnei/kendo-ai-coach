@@ -4,7 +4,7 @@
   "properties": {
     "title": {
       "type": "string",
-      "description": "\u304a\u624b\u672c\u52d5\u753b\u306e\u30bf\u30a4\u30c8\u30eb\uff08\u4f8b: 8\u6bb5\u7bc4\u58eb \u9762\u6253\u3061\uff09"
+      "description": "\u304a\u624b\u672c\u52d5\u753b\u306e\u30bf\u30a4\u30c8\u30eb\uff08\u4f8b: 8\u6bb5\u7bc4\u58eb \u9762\u6253\u3061\u6b63\u9762\uff09"
     },
     "description": {
       "type": "string",
@@ -21,6 +21,15 @@
     "master_name": {
       "type": "string",
       "description": "\u5148\u751f\u306e\u304a\u540d\u524d"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "match",
+        "training"
+      ],
+      "default": "training",
+      "description": "\u30ab\u30c6\u30b4\u30ea\u30fc\uff08\u8a66\u5408/\u30c8\u30ec\u30fc\u30cb\u30f3\u30b0\uff09"
     },
     "technique_type": {
       "type": "string",
