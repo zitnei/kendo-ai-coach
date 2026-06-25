@@ -1,12 +1,15 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
 
 Deno.serve(async (req) => {
+  let analysisId = null;
+  let base44;
   try {
-    const base44 = createClientFromRequest(req);
+    base44 = createClientFromRequest(req);
     const user = await base44.auth.me();
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
     const { analysis_id, video_url, player_profile } = await req.json();
+    analysisId = analysis_id;
     if (!analysis_id || !video_url) {
       return Response.json({ error: 'Missing required fields' }, { status: 400 });
     }
@@ -177,6 +180,14 @@ ${JSON.stringify(scoreDetails, null, 2)}
     });
 
   } catch (error) {
+    if (analysisId && base44) {
+      try {
+        await base44.entities.Analysis.update(analysisId, {
+          status: 'error',
+          error_message: error.message,
+        });
+      } catch { /* ignore update failure */ }
+    }
     return Response.json({ error: error.message }, { status: 500 });
   }
 });

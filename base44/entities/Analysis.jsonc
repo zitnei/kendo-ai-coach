@@ -92,7 +92,6 @@
     }
   },
   "required": [
-    "user_video_id",
-    "reference_video_id"
+    "user_video_id"
   ]
 }
