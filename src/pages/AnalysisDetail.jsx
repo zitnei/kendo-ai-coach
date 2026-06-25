@@ -66,7 +66,10 @@ export default function AnalysisDetail() {
     );
   }
 
-  const scoreDetails = analysis.score_details ? JSON.parse(analysis.score_details) : null;
+  let scoreDetails = null;
+  if (analysis.score_details) {
+    try { scoreDetails = JSON.parse(analysis.score_details); } catch { /* malformed */ }
+  }
   const categories = scoreDetails?.categories || [];
 
   return (
@@ -96,11 +99,6 @@ export default function AnalysisDetail() {
 
       {/* Player Profile */}
       {player && <PlayerProfileSection player={player} />}
-
-      {/* Player Profile */}
-      {player && (
-        <PlayerProfileSection player={player} />
-      )}
 
       {/* 心技体 Summary */}
       {categories.length > 0 && (
@@ -179,11 +177,6 @@ export default function AnalysisDetail() {
 
       {/* Practice Menu */}
       {analysis.practice_menu && <PracticeMenuSection menu={analysis.practice_menu} />}
-
-      {/* Practice Menu */}
-      {analysis.practice_menu && (
-        <PracticeMenuSection menu={analysis.practice_menu} />
-      )}
 
       {/* AI Comment */}
       {analysis.ai_comment && (

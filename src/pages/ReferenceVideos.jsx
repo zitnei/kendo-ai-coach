@@ -101,8 +101,11 @@ export default function ReferenceVideos() {
 
   const handleSkeletonReady = async (videoId, skeletonData) => {
     try {
+      const skeletonBlob = new Blob([JSON.stringify(skeletonData)], { type: 'application/json' });
+      const skeletonFile = new File([skeletonBlob], `${videoId}_skeleton.json`, { type: 'application/json' });
+      const { file_url: skeletonUrl } = await base44.integrations.Core.UploadFile({ file: skeletonFile });
       await base44.entities.ReferenceVideo.update(videoId, {
-        skeleton_data: JSON.stringify(skeletonData),
+        skeleton_data: skeletonUrl,
         status: 'ready'
       });
       toast({ title: '骨格データを保存しました' });
