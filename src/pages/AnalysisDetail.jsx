@@ -27,12 +27,14 @@ export default function AnalysisDetail() {
       try {
         const a = await base44.entities.Analysis.get(id);
         setAnalysis(a);
-        const [uv, rv] = await Promise.all([
-          base44.entities.UserVideo.get(a.user_video_id),
-          base44.entities.ReferenceVideo.get(a.reference_video_id),
-        ]);
+        const uv = await base44.entities.UserVideo.get(a.user_video_id);
         setUserVideo(uv);
-        setRefVideo(rv);
+        if (a.reference_video_id) {
+          try {
+            const rv = await base44.entities.ReferenceVideo.get(a.reference_video_id);
+            setRefVideo(rv);
+          } catch { /* reference video may not exist */ }
+        }
         if (a.player_id || uv?.player_id) {
           try {
             const p = await base44.entities.Player.get(a.player_id || uv.player_id);
