@@ -78,11 +78,6 @@ export default function VideoUpload() {
       return;
     }
 
-    if (!selectedPlayer) {
-      toast({ title: '選手を選択してください', variant: 'destructive' });
-      return;
-    }
-
     setAnalyzing(true);
     try {
       const selectedPlayerData = players.find(p => p.id === selectedPlayer);
@@ -255,7 +250,7 @@ export default function VideoUpload() {
           </p>
           <Button
             onClick={startAnalysis}
-            disabled={analyzing || !selectedRef || !selectedPlayer}
+            disabled={analyzing || !selectedRef}
             className="w-full gap-2 bg-blue-600 hover:bg-blue-700"
             size="lg"
           >
