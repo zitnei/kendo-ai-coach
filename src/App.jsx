@@ -12,6 +12,7 @@ import VideoUpload from '@/pages/VideoUpload';
 import ReferenceVideos from '@/pages/ReferenceVideos';
 import AnalysisList from '@/pages/AnalysisList';
 import AnalysisDetail from '@/pages/AnalysisDetail';
+import Progress from '@/pages/Progress';
 import Players from '@/pages/Players';
 
 const AuthenticatedApp = () => {
@@ -36,6 +37,7 @@ const AuthenticatedApp = () => {
         <Route path="/players" element={<Players />} />
         <Route path="/analyses" element={<AnalysisList />} />
         <Route path="/analysis/:id" element={<AnalysisDetail />} />
+        <Route path="/progress" element={<Progress />} />
       </Route>
       <Route path="*" element={<PageNotFound />} />
     </Routes>

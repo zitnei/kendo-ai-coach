@@ -1,12 +1,13 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3, Users } from 'lucide-react';
+import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3, Users, TrendingUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 const ACTIONS = [
 { path: '/upload', label: '動画アップロード', desc: '練習動画を分析', icon: Upload, color: 'from-blue-500 to-blue-600' },
 { path: '/players', label: '選手管理', desc: 'プロフィール登録', icon: Users, color: 'from-purple-500 to-purple-600' },
-{ path: '/analyses', label: '分析一覧', desc: '結果を確認', icon: ListChecks, color: 'from-emerald-500 to-emerald-600' }];
+{ path: '/analyses', label: '分析一覧', desc: '結果を確認', icon: ListChecks, color: 'from-emerald-500 to-emerald-600' },
+{ path: '/progress', label: '成長推移', desc: 'スコア変化を比較', icon: TrendingUp, color: 'from-orange-500 to-orange-600' }];
 
 
 const FEATURES = [
@@ -32,7 +33,7 @@ export default function Home() {
         </p>
 
         {/* Action buttons — main focus */}
-        <div className="grid grid-cols-3 gap-3 sm:gap-4 w-full max-w-2xl md:mb-6">
+        <div className="grid grid-cols-4 gap-3 sm:gap-4 w-full max-w-2xl md:mb-6">
           {ACTIONS.map((action) => {
             const Icon = action.icon;
             return (
