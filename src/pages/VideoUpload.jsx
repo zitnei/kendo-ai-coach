@@ -23,9 +23,7 @@ export default function VideoUpload() {
   const [analyzing, setAnalyzing] = useState(false);
 
   useEffect(() => {
-    base44.entities.ReferenceVideo.filter({ status: 'ready' }).then(setReferenceVideos).catch(() => {
-      base44.entities.ReferenceVideo.list().then(setReferenceVideos).catch(console.error);
-    });
+    base44.entities.ReferenceVideo.list('-created_date').then(setReferenceVideos).catch(console.error);
     base44.entities.Player.list('-created_date').then(setPlayers).catch(console.error);
   }, []);
 
