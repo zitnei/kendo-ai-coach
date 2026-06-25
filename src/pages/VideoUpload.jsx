@@ -80,8 +80,11 @@ export default function VideoUpload() {
       for (const video of uploadedVideos) {
         // Save skeleton data on video if available
         if (skeletonData[video.id]) {
+          const skeletonBlob = new Blob([JSON.stringify(skeletonData[video.id])], { type: 'application/json' });
+          const skeletonFile = new File([skeletonBlob], `${video.id}_skeleton.json`, { type: 'application/json' });
+          const { file_url: skeletonUrl } = await base44.integrations.Core.UploadFile({ file: skeletonFile });
           await base44.entities.UserVideo.update(video.id, {
-            skeleton_data: JSON.stringify(skeletonData[video.id]),
+            skeleton_data: skeletonUrl,
             status: 'ready',
           });
         }
