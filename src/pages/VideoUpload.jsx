@@ -17,7 +17,7 @@ export default function VideoUpload() {
   const [players, setPlayers] = useState([]);
   const [selectedPlayer, setSelectedPlayer] = useState('');
   const [selectedRef, setSelectedRef] = useState('');
-  const [technique, setTechnique] = useState('men');
+  const [technique, setTechnique] = useState('none');
   const [uploadedVideos, setUploadedVideos] = useState([]);
   const [skeletonData, setSkeletonData] = useState({});
   const [analyzing, setAnalyzing] = useState(false);
@@ -53,7 +53,7 @@ export default function VideoUpload() {
         const video = await base44.entities.UserVideo.create({
           title: file.name.replace(/\.[^.]+$/, ''),
           video_url: file_url,
-          technique_type: technique,
+          technique_type: technique === 'none' ? undefined : technique,
           player_id: selectedPlayer || undefined,
           status: 'uploaded',
         });
@@ -128,8 +128,9 @@ export default function VideoUpload() {
             <div>
               <label className="text-sm text-gray-600 mb-1 block">選手</label>
               <Select value={selectedPlayer} onValueChange={setSelectedPlayer}>
-                <SelectTrigger><SelectValue placeholder="選択してください" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder="選択しない" /></SelectTrigger>
                 <SelectContent>
+                  <SelectItem value={null}>選択しない</SelectItem>
                   {players.map(p => (
                     <SelectItem key={p.id} value={p.id}>{p.name}{p.kendo_grade ? ` (${p.kendo_grade})` : ''}</SelectItem>
                   ))}
@@ -143,6 +144,7 @@ export default function VideoUpload() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="none">選択しない</SelectItem>
                   <SelectItem value="men">面打ち</SelectItem>
                   <SelectItem value="kote">小手打ち</SelectItem>
                   <SelectItem value="do">胴打ち</SelectItem>

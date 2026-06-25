@@ -18,7 +18,8 @@
         "do",
         "tsuki"
       ],
-      "default": "men"
+      "default": "men",
+      "description": "\u6280\u306e\u7a2e\u985e"
     },
     "skeleton_data": {
       "type": "string",
