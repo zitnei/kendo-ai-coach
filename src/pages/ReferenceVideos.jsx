@@ -21,6 +21,8 @@ export default function ReferenceVideos() {
   const [description, setDescription] = useState('');
   const [masterName, setMasterName] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
+  const [category, setCategory] = useState('training');
+  const [activeCategory, setActiveCategory] = useState('all');
   const [file, setFile] = useState(null);
 
   const checkVideoValidity = async (v) => {
@@ -68,6 +70,7 @@ export default function ReferenceVideos() {
         technique_type: technique,
         grade,
         master_name: masterName,
+        category,
         source_url: sourceUrl,
         status: 'uploaded'
       });
@@ -77,6 +80,7 @@ export default function ReferenceVideos() {
       setDescription('');
       setMasterName('');
       setSourceUrl('');
+      setCategory('training');
       setFile(null);
       loadVideos();
     } catch (err) {
@@ -139,9 +143,21 @@ export default function ReferenceVideos() {
     if (masterNames.length > 0 && !activeMaster) {
       setActiveMaster(masterNames[0]);
     }
+    setActiveCategory('all');
   }, [masterNames]);
 
-  const activeVideos = groupedVideos[activeMaster] || [];
+  const activeMasterVideos = groupedVideos[activeMaster] || [];
+  const isPlaylistTab = activeMaster === '再生リスト';
+
+  const categoryFilteredVideos = isPlaylistTab || activeCategory === 'all'
+    ? activeMasterVideos
+    : activeMasterVideos.filter(v => (v.category || 'training') === activeCategory);
+
+  const CATEGORY_TABS = [
+    { key: 'all', label: 'すべて' },
+    { key: 'match', label: '試合' },
+    { key: 'training', label: 'トレーニング' },
+  ];
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -213,6 +229,18 @@ export default function ReferenceVideos() {
             
           </div>
           <div>
+            <label className="text-sm text-gray-600 mb-1 block">カテゴリー</label>
+            <Select value={category} onValueChange={setCategory}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="training">トレーニング</SelectItem>
+                <SelectItem value="match">試合</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
             <label className="text-sm text-gray-600 mb-1 block">参照元URL（YouTube再生リスト等）</label>
             <Input
               value={sourceUrl}
@@ -265,20 +293,47 @@ export default function ReferenceVideos() {
         </div>
       }
 
-      {/* Video List — grouped by active master */}
+      {/* Sub Tabs — 試合 / トレーニング (only for non-playlist masters) */}
+      {!loading && !isPlaylistTab && activeMasterVideos.length > 0 && (
+        <div className="flex gap-2">
+          {CATEGORY_TABS.map((tab) => {
+            const count = tab.key === 'all'
+              ? activeMasterVideos.length
+              : activeMasterVideos.filter(v => (v.category || 'training') === tab.key).length;
+            return (
+              <button
+                key={tab.key}
+                onClick={() => setActiveCategory(tab.key)}
+                className={`px-3 py-1.5 text-xs font-medium transition-all rounded-md ${
+                  activeCategory === tab.key
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'bg-white text-gray-500 border border-gray-100 hover:border-gray-300'
+                }`}
+              >
+                {tab.label}
+                <span className={`ml-1 text-xs ${activeCategory === tab.key ? 'text-blue-100' : 'text-gray-400'}`}>
+                  ({count})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Video List — grouped by active master + category */}
       <section>
         {loading ?
         <div className="flex justify-center py-12">
             <Loader2 className="h-6 w-6 animate-spin text-gray-300" />
           </div> :
-        activeVideos.length === 0 ?
+        categoryFilteredVideos.length === 0 ?
         <div className="text-center py-12 bg-white rounded-2xl border border-gray-100">
             <Video className="h-10 w-10 text-gray-200 mx-auto mb-3" />
             <p className="text-gray-400">お手本動画はまだ登録されていません</p>
           </div> :
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {activeVideos.map((video) => (
+            {categoryFilteredVideos.map((video) => (
               <VideoCard
                 key={video.id}
                 video={video}
