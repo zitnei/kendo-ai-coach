@@ -22,6 +22,15 @@
       "type": "string",
       "description": "\u5148\u751f\u306e\u304a\u540d\u524d"
     },
+    "category": {
+      "type": "string",
+      "enum": [
+        "match",
+        "training"
+      ],
+      "default": "training",
+      "description": "\u30ab\u30c6\u30b4\u30ea\u30fc\uff08\u8a66\u5408/\u30c8\u30ec\u30fc\u30cb\u30f3\u30b0\uff09"
+    },
     "technique_type": {
       "type": "string",
       "enum": [
