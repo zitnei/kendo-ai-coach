@@ -9,22 +9,10 @@ import PlayerProfileSection from '@/components/kendo/PlayerProfileSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
 
 const CATEGORY_META = {
-  gi: { kanji: '技', subtitle: '技術' },
-  tai: { kanji: '体', subtitle: 'フィジカル' },
-  shin: { kanji: '心', subtitle: 'メンタル' },
+  gi: { kanji: '技', subtitle: '技術', text: 'text-blue-600', bar: 'bg-blue-500' },
+  tai: { kanji: '体', subtitle: 'フィジカル', text: 'text-emerald-600', bar: 'bg-emerald-500' },
+  shin: { kanji: '心', subtitle: 'メンタル', text: 'text-violet-600', bar: 'bg-violet-500' },
 };
-
-function getScoreColor(score) {
-  if (score >= 80) return 'text-emerald-600';
-  if (score >= 60) return 'text-amber-500';
-  return 'text-red-500';
-}
-
-function getBarColor(score) {
-  if (score >= 80) return 'bg-emerald-500';
-  if (score >= 60) return 'bg-amber-500';
-  return 'bg-red-500';
-}
 
 export default function AnalysisDetail() {
   const { id } = useParams();
@@ -123,11 +111,11 @@ export default function AnalysisDetail() {
                 <p className="text-xs text-gray-400 mb-3">{meta.subtitle}</p>
                 <div className="w-full bg-gray-200 rounded-full h-2 mb-2">
                   <div
-                    className={`h-2 rounded-full transition-all duration-700 ${getBarColor(cat.score)}`}
+                    className={`h-2 rounded-full transition-all duration-700 ${meta.bar}`}
                     style={{ width: `${cat.score}%` }}
                   />
                 </div>
-                <p className={`text-2xl sm:text-3xl font-bold ${getScoreColor(cat.score)}`}>
+                <p className={`text-2xl sm:text-3xl font-bold ${meta.text}`}>
                   {cat.score}<span className="text-xs text-gray-400 ml-0.5">/100</span>
                 </p>
               </div>
