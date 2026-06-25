@@ -73,11 +73,6 @@ export default function VideoUpload() {
   };
 
   const startAnalysis = async () => {
-    if (!selectedRef) {
-      toast({ title: 'お手本動画を選択してください', variant: 'destructive' });
-      return;
-    }
-
     setAnalyzing(true);
     try {
       const selectedPlayerData = players.find(p => p.id === selectedPlayer);
@@ -92,10 +87,10 @@ export default function VideoUpload() {
         }
 
         const analysis = await base44.entities.Analysis.create({
-          user_video_id: video.id,
-          reference_video_id: selectedRef,
-          player_id: selectedPlayer,
-          status: 'pending',
+        user_video_id: video.id,
+        reference_video_id: selectedRef || undefined,
+        player_id: selectedPlayer || undefined,
+        status: 'pending',
         });
 
         // Run profile-aware AI analysis with 心技体 + practice menu
@@ -156,10 +151,10 @@ export default function VideoUpload() {
               </Select>
             </div>
             <div className="sm:col-span-2">
-              <label className="text-sm text-gray-600 mb-1 block">お手本動画</label>
+              <label className="text-sm text-gray-600 mb-1 block">お手本動画（任意）</label>
               <Select value={selectedRef} onValueChange={setSelectedRef}>
                 <SelectTrigger>
-                  <SelectValue placeholder="選択してください" />
+                  <SelectValue placeholder="選択しない場合は未選択" />
                 </SelectTrigger>
                 <SelectContent>
                   {referenceVideos.map(ref => (
@@ -177,7 +172,7 @@ export default function VideoUpload() {
             <Upload className="h-8 w-8 text-gray-300" />
             <div className="text-center">
               <span className="text-sm font-medium text-gray-600">クリックしてMP4ファイルを選択</span>
-              <p className="text-xs text-gray-400 mt-1">複数ファイル選択可・30秒以内推奨</p>
+              <p className="text-xs text-gray-400 mt-1">複数ファイル選択可・60秒以内推奨</p>
             </div>
             <input
               type="file"
@@ -250,7 +245,7 @@ export default function VideoUpload() {
           </p>
           <Button
             onClick={startAnalysis}
-            disabled={analyzing || !selectedRef}
+            disabled={analyzing}
             className="w-full gap-2 bg-blue-600 hover:bg-blue-700"
             size="lg"
           >
