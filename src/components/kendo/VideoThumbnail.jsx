@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Youtube, ExternalLink } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Youtube, ExternalLink, ListVideo } from 'lucide-react';
 
 export function getYouTubeId(url) {
   if (!url) return null;
@@ -30,10 +30,31 @@ export async function checkYouTubeVideo(url) {
   }
 }
 
+export function getYouTubePlaylistId(url) {
+  if (!url) return null;
+  const m = url.match(/[?&]list=([\w-]+)/);
+  return m ? m[1] : null;
+}
+
 export default function VideoThumbnail({ url, title }) {
   const [hidden, setHidden] = useState(false);
+  const [playlistThumb, setPlaylistThumb] = useState(null);
   const videoId = getYouTubeId(url);
   const isPlaylist = isYouTubePlaylist(url);
+
+  React.useEffect(() => {
+    if (!isPlaylist || videoId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data.thumbnail_url) setPlaylistThumb(data.thumbnail_url);
+      } catch { /* keep fallback */ }
+    })();
+    return () => { cancelled = true; };
+  }, [url, isPlaylist, videoId]);
 
   if (hidden) return null;
 
@@ -70,15 +91,32 @@ export default function VideoThumbnail({ url, title }) {
         rel="noopener noreferrer"
         className="block relative group w-full aspect-video rounded-lg overflow-hidden bg-gradient-to-br from-red-500 to-red-700 flex-shrink-0"
       >
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-white">
-          <div className="flex gap-0.5 mb-1">
-            <div className="w-8 h-6 bg-white/30 rounded-sm" />
-            <div className="w-8 h-6 bg-white/50 rounded-sm" />
-            <div className="w-8 h-6 bg-white/30 rounded-sm" />
+        {playlistThumb ? (
+          <>
+            <img
+              src={playlistThumb}
+              alt={title}
+              className="w-full h-full object-cover group-hover:opacity-80 transition-opacity"
+              loading="lazy"
+              onError={() => setPlaylistThumb(null)}
+            />
+            <div className="absolute inset-0 flex items-center justify-center group-hover:bg-black/30 transition-colors pointer-events-none">
+              <div className="w-10 h-10 rounded-full bg-red-600/90 flex items-center justify-center shadow-lg">
+                <ListVideo className="h-5 w-5 text-white" />
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-white">
+            <div className="flex gap-0.5 mb-1">
+              <div className="w-8 h-6 bg-white/30 rounded-sm" />
+              <div className="w-8 h-6 bg-white/50 rounded-sm" />
+              <div className="w-8 h-6 bg-white/30 rounded-sm" />
+            </div>
+            <Youtube className="h-7 w-7" />
+            <span className="text-xs font-medium mt-1">再生リスト</span>
           </div>
-          <Youtube className="h-7 w-7" />
-          <span className="text-xs font-medium mt-1">再生リスト</span>
-        </div>
+        )}
         <ExternalLink className="absolute top-1.5 right-1.5 h-3.5 w-3.5 text-white/80" />
       </a>
     );
