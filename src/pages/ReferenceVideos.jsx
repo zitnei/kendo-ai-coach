@@ -21,7 +21,6 @@ export default function ReferenceVideos() {
   const [description, setDescription] = useState('');
   const [masterName, setMasterName] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
-  const [category, setCategory] = useState('training');
   const [file, setFile] = useState(null);
 
   const checkVideoValidity = async (v) => {
@@ -69,7 +68,6 @@ export default function ReferenceVideos() {
         technique_type: technique,
         grade,
         master_name: masterName,
-        category,
         source_url: sourceUrl,
         status: 'uploaded'
       });
@@ -79,7 +77,6 @@ export default function ReferenceVideos() {
       setDescription('');
       setMasterName('');
       setSourceUrl('');
-      setCategory('training');
       setFile(null);
       loadVideos();
     } catch (err) {
@@ -113,16 +110,17 @@ export default function ReferenceVideos() {
 
   const TECHNIQUE_LABELS = { men: '面', kote: '小手', do: '胴', tsuki: '突き' };
 
-  const CATEGORY_TABS = [
-    { key: 'match', label: '試合' },
-    { key: 'training', label: 'トレーニング' },
-  ];
-
+  // Filter to valid videos only, then group: playlist URLs go into 再生リスト, others by master_name
   const groupedVideos = useMemo(() => {
     const groups = {};
     const filtered = validIds ? videos.filter(v => validIds[v.id]) : [];
     filtered.forEach((v) => {
-      const key = v.category || 'training';
+      let key;
+      if (isYouTubePlaylist(v.source_url) || isYouTubePlaylist(v.video_url)) {
+        key = '再生リスト';
+      } else {
+        key = v.master_name || 'その他';
+      }
       if (!groups[key]) groups[key] = [];
       groups[key].push(v);
     });
@@ -130,8 +128,8 @@ export default function ReferenceVideos() {
   }, [videos, validIds]);
 
   const masterNames = Object.keys(groupedVideos).sort((a, b) => {
-    if (a === 'match') return -1;
-    if (b === 'match') return 1;
+    if (a === '再生リスト') return 1;
+    if (b === '再生リスト') return -1;
     return 0;
   });
   const [activeMaster, setActiveMaster] = useState('');
@@ -139,8 +137,6 @@ export default function ReferenceVideos() {
 
   useEffect(() => {
     if (masterNames.length > 0 && !activeMaster) {
-      setActiveMaster('match');
-    } else if (masterNames.length > 0 && !masterNames.includes(activeMaster)) {
       setActiveMaster(masterNames[0]);
     }
   }, [masterNames]);
@@ -209,18 +205,6 @@ export default function ReferenceVideos() {
             
           </div>
           <div>
-            <label className="text-sm text-gray-600 mb-1 block">カテゴリー</label>
-            <Select value={category} onValueChange={setCategory}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="match">試合</SelectItem>
-                <SelectItem value="training">トレーニング</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
             <label className="text-sm text-gray-600 mb-1 block">先生のお名前</label>
             <Input
               value={masterName}
@@ -262,24 +246,22 @@ export default function ReferenceVideos() {
       {/* Master Tabs */}
       {!loading && masterNames.length > 0 &&
       <div className="flex flex-wrap gap-2">
-          {CATEGORY_TABS.map((tab) => {
-          const count = groupedVideos[tab.key]?.length || 0;
-          return (
+          {masterNames.map((name) =>
         <button
-          key={tab.key}
-          onClick={() => setActiveMaster(tab.key)}
+          key={name}
+          onClick={() => setActiveMaster(name)}
           className={`px-4 py-2 text-sm font-medium transition-all rounded-lg ${
-          activeMaster === tab.key ?
+          activeMaster === name ?
           'bg-gray-900 text-white shadow-sm' :
           'bg-white text-gray-500 border border-gray-100 hover:border-gray-300'}`
           }>
-              {tab.label}
-              <span className={`ml-1.5 text-xs ${activeMaster === tab.key ? 'text-gray-300' : 'text-gray-400'}`}>
-                ({count})
+          
+              {name}
+              <span className={`ml-1.5 text-xs ${activeMaster === name ? 'text-gray-300' : 'text-gray-400'}`}>
+                ({groupedVideos[name].length})
               </span>
             </button>
-          );
-        })}
+        )}
         </div>
       }
 
