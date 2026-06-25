@@ -143,8 +143,11 @@ export default function ReferenceVideos() {
     if (masterNames.length > 0 && !activeMaster) {
       setActiveMaster(masterNames[0]);
     }
-    setActiveCategory('all');
   }, [masterNames]);
+
+  useEffect(() => {
+    setActiveCategory('all');
+  }, [activeMaster]);
 
   const activeMasterVideos = groupedVideos[activeMaster] || [];
   const isPlaylistTab = activeMaster === '再生リスト';
