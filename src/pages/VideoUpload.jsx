@@ -79,15 +79,22 @@ export default function VideoUpload() {
       const selectedPlayerData = players.find(p => p.id === selectedPlayer);
 
       for (const video of uploadedVideos) {
-        // Save skeleton data on video if available
+        // Save skeleton data on video if available (non-blocking — analysis doesn't require it)
         if (skeletonData[video.id]) {
-          const skeletonBlob = new Blob([JSON.stringify(skeletonData[video.id])], { type: 'application/json' });
-          const skeletonFile = new File([skeletonBlob], `${video.id}_skeleton.json`, { type: 'application/json' });
-          const { file_url: skeletonUrl } = await base44.integrations.Core.UploadFile({ file: skeletonFile });
-          await base44.entities.UserVideo.update(video.id, {
-            skeleton_data: skeletonUrl,
-            status: 'ready',
-          });
+          try {
+            const skeletonBlob = new Blob([JSON.stringify(skeletonData[video.id])], { type: 'application/json' });
+            const skeletonFile = new File([skeletonBlob], `${video.id}_skeleton.json`, { type: 'application/json' });
+            const uploadRes = await base44.integrations.Core.UploadFile({ file: skeletonFile });
+            const skeletonUrl = uploadRes?.file_url || uploadRes?.data?.file_url;
+            if (skeletonUrl) {
+              await base44.entities.UserVideo.update(video.id, {
+                skeleton_data: skeletonUrl,
+                status: 'ready',
+              });
+            }
+          } catch (skeletonErr) {
+            console.warn('Skeleton data upload skipped:', skeletonErr.message);
+          }
         }
 
         const analysis = await base44.entities.Analysis.create({
