@@ -101,11 +101,24 @@ export default function ReferenceVideos() {
 
   const handleSkeletonReady = async (videoId, skeletonData) => {
     try {
-      const skeletonBlob = new Blob([JSON.stringify(skeletonData)], { type: 'application/json' });
-      const skeletonFile = new File([skeletonBlob], `${videoId}_skeleton.json`, { type: 'application/json' });
-      const { file_url: skeletonUrl } = await base44.integrations.Core.UploadFile({ file: skeletonFile });
+      // Downsample to max 15 frames and drop z coordinate to fit entity field limit
+      const step = Math.max(1, Math.ceil(skeletonData.length / 15));
+      const compacted = skeletonData
+        .filter((_, i) => i % step === 0)
+        .slice(0, 15)
+        .map(frame => {
+          const compact = {};
+          for (const [k, v] of Object.entries(frame)) {
+            compact[k] = {
+              x: Math.round(v.x * 1000) / 1000,
+              y: Math.round(v.y * 1000) / 1000,
+              visibility: v.visibility,
+            };
+          }
+          return compact;
+        });
       await base44.entities.ReferenceVideo.update(videoId, {
-        skeleton_data: skeletonUrl,
+        skeleton_data: JSON.stringify(compacted),
         status: 'ready'
       });
       toast({ title: '骨格データを保存しました' });
