@@ -41,6 +41,15 @@ export default function VideoUpload() {
     setFiles(prev => prev.filter((_, i) => i !== idx));
   };
 
+  const removeUploadedVideo = (videoId) => {
+    setUploadedVideos(prev => prev.filter(v => v.id !== videoId));
+    setSkeletonData(prev => {
+      const next = { ...prev };
+      delete next[videoId];
+      return next;
+    });
+  };
+
   const handleUpload = async () => {
     if (files.length === 0) {
       toast({ title: 'ファイルを選択してください', variant: 'destructive' });
@@ -220,16 +229,21 @@ export default function VideoUpload() {
           <p className="text-xs text-gray-400 mb-4">骨格データは比較表示に使用します。省略してもAI分析は可能です。</p>
           <div className="space-y-3">
             {uploadedVideos.map(video => (
-              <div key={video.id} className="flex items-center justify-between bg-gray-50 rounded-lg px-4 py-3">
-                <div className="flex items-center gap-3">
-                  <Play className="h-4 w-4 text-gray-400" />
-                  <span className="text-sm font-medium text-gray-700">{video.title}</span>
+              <div key={video.id} className="flex items-center justify-between bg-gray-50 rounded-lg px-4 py-3 gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Play className="h-4 w-4 text-gray-400 flex-shrink-0" />
+                  <span className="text-sm font-medium text-gray-700 truncate">{video.title}</span>
                 </div>
-                <PoseExtractor
-                  videoUrl={video.video_url}
-                  onComplete={(data) => handleSkeletonExtracted(video.id, data)}
-                  buttonLabel="骨格抽出"
-                />
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <PoseExtractor
+                    videoUrl={video.video_url}
+                    onComplete={(data) => handleSkeletonExtracted(video.id, data)}
+                    buttonLabel="骨格抽出"
+                  />
+                  <button onClick={() => removeUploadedVideo(video.id)} className="text-gray-400 hover:text-red-500">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
