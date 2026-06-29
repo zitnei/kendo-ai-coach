@@ -16,7 +16,10 @@ export function getYouTubeId(url) {
 }
 
 export function isYouTubePlaylist(url) {
-  return url && url.includes('list=');
+  if (!url) return false;
+  // A URL with a video ID + list param is a video in a playlist context, not a pure playlist
+  if (getYouTubeId(url)) return false;
+  return url.includes('list=');
 }
 
 export async function checkYouTubeVideo(url) {
