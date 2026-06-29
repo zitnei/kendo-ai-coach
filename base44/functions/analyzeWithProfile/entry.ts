@@ -24,6 +24,16 @@ Deno.serve(async (req) => {
         }
       } catch { /* reference video not found — proceed without it */ }
     }
+    // If no reference video selected, auto-pick a random training video
+    if (!referenceVideoUrl) {
+      try {
+        const trainingVideos = await base44.asServiceRole.entities.ReferenceVideo.filter({ category: 'training' });
+        if (trainingVideos && trainingVideos.length > 0) {
+          const randomIdx = Math.floor(Math.random() * trainingVideos.length);
+          referenceVideoUrl = trainingVideos[randomIdx].video_url;
+        }
+      } catch { /* proceed without reference video */ }
+    }
 
     const giItems = ['構え', '足さばき', '打突フォーム', '間合い', '攻め', '残心', '技の選択'];
     const taiItems = ['持久力', '瞬発力', '移動速度', '疲労度', '姿勢維持能力', '反応速度'];

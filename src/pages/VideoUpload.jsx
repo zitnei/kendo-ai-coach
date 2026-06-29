@@ -153,19 +153,20 @@ export default function VideoUpload() {
               </Select>
             </div>
             <div className="sm:col-span-2">
-              <label className="text-sm text-gray-600 mb-1 block">お手本動画（任意）</label>
-              <Select value={selectedRef} onValueChange={setSelectedRef}>
-                <SelectTrigger>
-                  <SelectValue placeholder="選択しない場合は未選択" />
-                </SelectTrigger>
-                <SelectContent>
-                  {referenceVideos.map(ref => (
-                    <SelectItem key={ref.id} value={ref.id}>
-                      {ref.title} ({ref.grade || ref.technique_type})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <label className="text-sm text-gray-600 mb-1 block">お手本動画（任意）</label>
+            <Select value={selectedRef} onValueChange={setSelectedRef}>
+              <SelectTrigger>
+                <SelectValue placeholder="選択しない場合はAIが自動でお手本を選定" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={null}>選択しない（AI自動選定）</SelectItem>
+                {referenceVideos.map(ref => (
+                  <SelectItem key={ref.id} value={ref.id}>
+                    {ref.title} ({ref.grade || ref.technique_type})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             </div>
           </div>
 
