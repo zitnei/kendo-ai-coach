@@ -113,59 +113,49 @@ export default function VideoUpload() {
   };
 
   return (
-    <div className="max-w-3xl mx-auto space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900 mb-1">動画アップロード</h1>
-        <p className="text-gray-500 text-sm">練習動画をアップロードし、お手本と比較分析します</p>
+    <div className="max-w-5xl mx-auto h-full flex flex-col">
+      <div className="mb-3">
+        <h1 className="text-xl font-bold text-gray-900">動画アップロード</h1>
+        <p className="text-gray-500 text-xs">動画をアップロードしてAI分析を開始</p>
       </div>
 
-      {/* Step 1: File Selection */}
-      <section className="bg-white rounded-2xl border border-gray-100 p-6">
-        <h2 className="font-semibold text-gray-900 mb-4 flex items-center gap-2">
-          <span className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 text-xs font-bold flex items-center justify-center">1</span>
-          動画ファイルを選択
-        </h2>
-
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="sm:col-span-2">
-              <label className="text-sm text-gray-600 mb-1 block">選手</label>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 min-h-0">
+        {/* Left: Upload & Settings */}
+        <section className="bg-white rounded-xl border border-gray-100 p-4 flex flex-col gap-3">
+          {/* Settings row */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs text-gray-600 mb-1 block">選手</label>
               <Select value={selectedPlayer} onValueChange={setSelectedPlayer}>
-                <SelectTrigger><SelectValue placeholder="選択しない" /></SelectTrigger>
+                <SelectTrigger className="h-8 text-sm"><SelectValue placeholder="選択しない" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value={null}>選択しない</SelectItem>
                   {players.map((p) =>
-                  <SelectItem key={p.id} value={p.id}>{p.name}{p.kendo_grade ? ` (${p.kendo_grade})` : ''}</SelectItem>
+                    <SelectItem key={p.id} value={p.id}>{p.name}{p.kendo_grade ? ` (${p.kendo_grade})` : ''}</SelectItem>
                   )}
                 </SelectContent>
               </Select>
-              <div className="mt-2">
-                <PlayerQuickCreate onCreated={(player) => {
-                  setPlayers((prev) => [player, ...prev]);
-                  setSelectedPlayer(player.id);
-                }} />
-              </div>
             </div>
             <div>
-              <label className="text-sm text-gray-600 mb-1 block">技の種類</label>
+              <label className="text-xs text-gray-600 mb-1 block">技</label>
               <Select value={technique} onValueChange={setTechnique}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
+                <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">選択しない</SelectItem>
-                  <SelectItem value="men">面打ち</SelectItem>
-                  <SelectItem value="kote">小手打ち</SelectItem>
-                  <SelectItem value="do">胴打ち</SelectItem>
+                  <SelectItem value="men">面</SelectItem>
+                  <SelectItem value="kote">小手</SelectItem>
+                  <SelectItem value="do">胴</SelectItem>
                   <SelectItem value="tsuki">突き</SelectItem>
                 </SelectContent>
               </Select>
             </div>
-            <div className="sm:col-span-2">
-            <label className="text-sm text-gray-600 mb-1 block">お手本動画（任意）</label>
+          </div>
+
+          <div>
+            <label className="text-xs text-gray-600 mb-1 block">お手本動画（任意・未選択でAI自動選定）</label>
             <Select value={selectedRef} onValueChange={setSelectedRef}>
-              <SelectTrigger>
-                <SelectValue placeholder="選択しない場合はAIが自動でお手本を選定" />
+              <SelectTrigger className="h-8 text-sm">
+                <SelectValue placeholder="AIが自動で選定" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={null}>選択しない（AI自動選定）</SelectItem>
@@ -173,18 +163,24 @@ export default function VideoUpload() {
                   <SelectItem key={ref.id} value={ref.id}>
                     {ref.title} ({ref.grade || ref.technique_type})
                   </SelectItem>
-                  )}
+                )}
               </SelectContent>
             </Select>
-            </div>
           </div>
 
-          {/* Drop zone */}
-          <label className="border-2 border-dashed border-gray-200 rounded-xl flex flex-col items-center gap-3 cursor-pointer hover:border-blue-300 hover:bg-blue-50/30 transition-all">
-            <Upload className="h-8 w-8 text-gray-300" />
-            <div className="text-center">
-              <span className="text-sm font-medium text-gray-600">クリックしてMP4ファイルを選択</span>
-              <p className="text-xs text-gray-400 mt-1">複数ファイル選択可・60秒以内推奨</p>
+          <div>
+            <PlayerQuickCreate onCreated={(player) => {
+              setPlayers((prev) => [player, ...prev]);
+              setSelectedPlayer(player.id);
+            }} />
+          </div>
+
+          {/* Drop zone - compact */}
+          <label className="border-2 border-dashed border-gray-200 rounded-xl flex items-center justify-center gap-3 cursor-pointer hover:border-blue-300 hover:bg-blue-50/30 transition-all py-6 flex-shrink-0">
+            <Upload className="h-6 w-6 text-gray-300" />
+            <div>
+              <span className="text-sm font-medium text-gray-600">クリックしてMP4を選択</span>
+              <p className="text-xs text-gray-400">複数可・60秒以内推奨</p>
             </div>
             <input
               type="file"
@@ -192,85 +188,81 @@ export default function VideoUpload() {
               multiple
               onChange={handleFileSelect}
               className="hidden" />
-            
           </label>
 
-          {/* File list */}
-          {files.length > 0 &&
-          <div className="space-y-2">
-              {files.map((file, idx) =>
-            <div key={idx} className="flex items-center justify-between bg-gray-50 rounded-lg px-3 py-2">
-                  <div className="flex items-center gap-2">
-                    <Film className="h-4 w-4 text-gray-400" />
-                    <span className="text-sm text-gray-700">{file.name}</span>
-                    <span className="text-xs text-gray-400">{(file.size / 1024 / 1024).toFixed(1)}MB</span>
+          {/* File list + upload button */}
+          {files.length > 0 && (
+            <div className="space-y-1.5">
+              {files.map((file, idx) => (
+                <div key={idx} className="flex items-center justify-between bg-gray-50 rounded-lg px-3 py-1.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Film className="h-3.5 w-3.5 text-gray-400 flex-shrink-0" />
+                    <span className="text-xs text-gray-700 truncate">{file.name}</span>
+                    <span className="text-xs text-gray-400 flex-shrink-0">{(file.size / 1024 / 1024).toFixed(1)}MB</span>
                   </div>
-                  <button onClick={() => removeFile(idx)} className="text-gray-400 hover:text-red-500">
-                    <X className="h-4 w-4" />
+                  <button onClick={() => removeFile(idx)} className="text-gray-400 hover:text-red-500 flex-shrink-0">
+                    <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
-            )}
-              <Button onClick={handleUpload} disabled={uploading} className="w-full gap-2">
-                {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+              ))}
+              <Button onClick={handleUpload} disabled={uploading} className="w-full gap-2 h-8" size="sm">
+                {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
                 {uploading ? 'アップロード中...' : `${files.length}件をアップロード`}
               </Button>
             </div>
-          }
-        </div>
-      </section>
-
-      {/* Step 2: Skeleton Extraction (optional) */}
-      {uploadedVideos.length > 0 &&
-      <section className="bg-white rounded-2xl border border-gray-100 p-6">
-          <h2 className="font-semibold text-gray-900 mb-1 flex items-center gap-2">
-            <span className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 text-xs font-bold flex items-center justify-center">2</span>
-            骨格抽出（任意）
-          </h2>
-          <p className="text-xs text-gray-400 mb-4">骨格データは比較表示に使用します。省略してもAI分析は可能です。</p>
-          <div className="space-y-3">
-            {uploadedVideos.map((video) =>
-          <div key={video.id} className="flex items-center justify-between bg-gray-50 rounded-lg px-4 py-3 gap-2">
-                <div className="flex items-center gap-3 min-w-0">
-                  <Play className="h-4 w-4 text-gray-400 flex-shrink-0" />
-                  <span className="text-sm font-medium text-gray-700 truncate">{video.title}</span>
-                </div>
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  <PoseExtractor
-                videoUrl={video.video_url}
-                onComplete={(data) => handleSkeletonExtracted(video.id, data)}
-                buttonLabel="骨格抽出" />
-              
-                  <button onClick={() => removeUploadedVideo(video.id)} className="text-gray-400 hover:text-red-500">
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
           )}
+        </section>
+
+        {/* Right: Uploaded Videos & Analyze */}
+        <section className="bg-white rounded-xl border border-gray-100 p-4 flex flex-col gap-3 min-h-0">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-gray-900">アップロード済み動画</h2>
+            {uploadedVideos.length > 0 && (
+              <span className="text-xs text-gray-400">{uploadedVideos.length}件</span>
+            )}
           </div>
-        </section>
-      }
 
-      {/* Step 3: Start Analysis */}
-      {uploadedVideos.length > 0 &&
-      <section className="bg-white rounded-2xl border border-gray-100 p-6">
-          <h2 className="font-semibold text-gray-900 mb-4 flex items-center gap-2">
-            <span className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 text-xs font-bold flex items-center justify-center">3</span>
-            分析開始
-          </h2>
-          <p className="text-sm text-gray-500 mb-4">
-            アップロード済み: {uploadedVideos.length}件{Object.keys(skeletonData).length > 0 && `（骨格抽出済み: ${Object.keys(skeletonData).length}件）`}
-          </p>
-          <Button
-          onClick={startAnalysis}
-          disabled={analyzing}
-          className="w-full gap-2 bg-blue-600 hover:bg-blue-700"
-          size="lg">
-          
-            {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            {analyzing ? '分析中...' : '分析を開始する'}
-          </Button>
-        </section>
-      }
-    </div>);
+          {uploadedVideos.length === 0 ? (
+            <div className="flex-1 flex items-center justify-center">
+              <div className="text-center text-gray-300">
+                <Film className="h-10 w-10 mx-auto mb-2" />
+                <p className="text-xs">アップロード済み動画がここに表示されます</p>
+              </div>
+            </div>
+          ) : (
+            <div className="flex-1 space-y-2 overflow-y-auto min-h-0">
+              {uploadedVideos.map((video) => (
+                <div key={video.id} className="flex items-center justify-between bg-gray-50 rounded-lg px-3 py-2 gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Play className="h-3.5 w-3.5 text-gray-400 flex-shrink-0" />
+                    <span className="text-xs font-medium text-gray-700 truncate">{video.title}</span>
+                  </div>
+                  <div className="flex items-center gap-1 flex-shrink-0">
+                    <PoseExtractor
+                      videoUrl={video.video_url}
+                      onComplete={(data) => handleSkeletonExtracted(video.id, data)}
+                      buttonLabel="骨格" />
+                    <button onClick={() => removeUploadedVideo(video.id)} className="text-gray-400 hover:text-red-500 p-1">
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
+          {uploadedVideos.length > 0 && (
+            <Button
+              onClick={startAnalysis}
+              disabled={analyzing}
+              className="w-full gap-2 bg-blue-600 hover:bg-blue-700 flex-shrink-0"
+              size="lg">
+              {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {analyzing ? '分析中...' : '分析を開始する'}
+            </Button>
+          )}
+        </section>
+      </div>
+    </div>
+  );
 }
