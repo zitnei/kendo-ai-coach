@@ -16,6 +16,7 @@ Deno.serve(async (req) => {
 
     // Only use training-category reference videos in the analysis
     let referenceVideoUrl = null;
+    let usedReferenceVideoId = reference_video_id || null;
     if (reference_video_id) {
       try {
         const refVideo = await base44.asServiceRole.entities.ReferenceVideo.get(reference_video_id);
@@ -31,8 +32,16 @@ Deno.serve(async (req) => {
         if (trainingVideos && trainingVideos.length > 0) {
           const randomIdx = Math.floor(Math.random() * trainingVideos.length);
           referenceVideoUrl = trainingVideos[randomIdx].video_url;
+          usedReferenceVideoId = trainingVideos[randomIdx].id;
         }
       } catch { /* proceed without reference video */ }
+    }
+
+    // Save the used reference video ID so the detail page can display it
+    if (usedReferenceVideoId) {
+      try {
+        await base44.asServiceRole.entities.Analysis.update(analysis_id, { reference_video_id: usedReferenceVideoId });
+      } catch { /* ignore update failure */ }
     }
 
     const giItems = ['構え', '足さばき', '打突フォーム', '間合い', '攻め', '残心', '技の選択'];
