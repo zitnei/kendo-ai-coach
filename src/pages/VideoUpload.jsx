@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import PoseExtractor from '@/components/kendo/PoseExtractor';
+import PlayerQuickCreate from '@/components/kendo/PlayerQuickCreate';
 
 export default function VideoUpload() {
   const navigate = useNavigate();
@@ -128,7 +129,7 @@ export default function VideoUpload() {
 
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
+            <div className="sm:col-span-2">
               <label className="text-sm text-gray-600 mb-1 block">選手</label>
               <Select value={selectedPlayer} onValueChange={setSelectedPlayer}>
                 <SelectTrigger><SelectValue placeholder="選択しない" /></SelectTrigger>
@@ -139,6 +140,12 @@ export default function VideoUpload() {
                   ))}
                 </SelectContent>
               </Select>
+              <div className="mt-2">
+                <PlayerQuickCreate onCreated={(player) => {
+                  setPlayers(prev => [player, ...prev]);
+                  setSelectedPlayer(player.id);
+                }} />
+              </div>
             </div>
             <div>
               <label className="text-sm text-gray-600 mb-1 block">技の種類</label>
