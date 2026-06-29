@@ -12,7 +12,7 @@ Deno.serve(async (req) => {
       return Response.json({ error: 'Missing required fields' }, { status: 400 });
     }
 
-    await base44.entities.Analysis.update(analysis_id, { status: 'processing' });
+    await base44.asServiceRole.entities.Analysis.update(analysis_id, { status: 'processing' });
 
     const giItems = ['構え', '足さばき', '打突フォーム', '間合い', '攻め', '残心', '技の選択'];
     const taiItems = ['持久力', '瞬発力', '移動速度', '疲労度', '姿勢維持能力', '反応速度'];
@@ -53,7 +53,7 @@ ${profileText}
 各カテゴリの総合スコアも算出してください。
 全体的な評価と練習アドバイスを日本語で書いてください。`;
 
-    const analysisResult = await base44.integrations.Core.InvokeLLM({
+    const analysisResult = await base44.asServiceRole.integrations.Core.InvokeLLM({
       prompt: analysisPrompt,
       file_urls: [video_url],
       model: 'gemini_3_1_pro',
@@ -131,7 +131,7 @@ ${JSON.stringify(scoreDetails, null, 2)}
 
 選手の体格・年齢・経験に合わせて現実的なメニューにしてください。`;
 
-    const menuResult = await base44.integrations.Core.InvokeLLM({
+    const menuResult = await base44.asServiceRole.integrations.Core.InvokeLLM({
       prompt: menuPrompt,
       model: 'gemini_3_1_pro',
       response_json_schema: {
@@ -157,7 +157,7 @@ ${JSON.stringify(scoreDetails, null, 2)}
 
     const aiComment = `【総合評価】\n${analysisResult.overall || ''}\n\n【練習アドバイス】\n${analysisResult.advice || ''}`;
 
-    await base44.entities.Analysis.update(analysis_id, {
+    await base44.asServiceRole.entities.Analysis.update(analysis_id, {
       status: 'completed',
       total_score: totalScore,
       shin_score: shinScore,
@@ -180,7 +180,7 @@ ${JSON.stringify(scoreDetails, null, 2)}
   } catch (error) {
     if (analysisId && base44) {
       try {
-        await base44.entities.Analysis.update(analysisId, {
+        await base44.asServiceRole.entities.Analysis.update(analysisId, {
           status: 'error',
           error_message: error.message,
         });
