@@ -5,8 +5,6 @@ Deno.serve(async (req) => {
   let base44;
   try {
     base44 = createClientFromRequest(req);
-    const user = await base44.auth.me();
-    if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
     const { analysis_id, video_url, player_profile } = await req.json();
     analysisId = analysis_id;

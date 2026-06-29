@@ -79,35 +79,6 @@ export default function VideoUpload() {
       const selectedPlayerData = players.find(p => p.id === selectedPlayer);
 
       for (const video of uploadedVideos) {
-        // Save skeleton data on video if available (compacted to fit entity field limit)
-        if (skeletonData[video.id]) {
-          try {
-            const fullData = skeletonData[video.id];
-            // Downsample to max 15 frames and drop z coordinate to keep size under ~8KB
-            const step = Math.max(1, Math.ceil(fullData.length / 15));
-            const compacted = fullData
-              .filter((_, i) => i % step === 0)
-              .slice(0, 15)
-              .map(frame => {
-                const compact = {};
-                for (const [k, v] of Object.entries(frame)) {
-                  compact[k] = {
-                    x: Math.round(v.x * 1000) / 1000,
-                    y: Math.round(v.y * 1000) / 1000,
-                    visibility: v.visibility,
-                  };
-                }
-                return compact;
-              });
-            await base44.entities.UserVideo.update(video.id, {
-              skeleton_data: JSON.stringify(compacted),
-              status: 'ready',
-            });
-          } catch (skeletonErr) {
-            console.warn('Skeleton data save skipped:', skeletonErr.message);
-          }
-        }
-
         const analysis = await base44.entities.Analysis.create({
         user_video_id: video.id,
         reference_video_id: selectedRef || undefined,
