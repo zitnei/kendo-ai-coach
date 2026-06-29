@@ -11,11 +11,12 @@ export default function ReferenceVideoPlayer({ videoUrl, label }) {
       <div className="bg-black rounded-xl overflow-hidden">
         <div className="relative">
           <iframe
-            src={`https://www.youtube.com/embed/${ytId}?rel=0`}
+            src={`https://www.youtube-nocookie.com/embed/${ytId}?rel=0&modestbranding=1`}
             className="w-full aspect-video"
             title={label || 'お手本動画'}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
             frameBorder="0"
           />
         </div>
