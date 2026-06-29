@@ -180,7 +180,7 @@ export default function VideoUpload() {
           </div>
 
           {/* Drop zone */}
-          <label className="border-2 border-dashed border-gray-200 rounded-xl p-8 flex flex-col items-center gap-3 cursor-pointer hover:border-blue-300 hover:bg-blue-50/30 transition-all my-24">
+          <label className="border-2 border-dashed border-gray-200 rounded-xl flex flex-col items-center gap-3 cursor-pointer hover:border-blue-300 hover:bg-blue-50/30 transition-all py-6">
             <Upload className="h-8 w-8 text-gray-300" />
             <div className="text-center">
               <span className="text-sm font-medium text-gray-600">クリックしてMP4ファイルを選択</span>
