@@ -2,6 +2,10 @@
   "name": "Analysis",
   "type": "object",
   "properties": {
+    "title": {
+      "type": "string",
+      "description": "\u5206\u6790\u306e\u8868\u793a\u540d\uff08\u5909\u66f4\u53ef\u80fd\uff09"
+    },
     "user_video_id": {
       "type": "string",
       "description": "\u9078\u624b\u52d5\u753b\u306eID"

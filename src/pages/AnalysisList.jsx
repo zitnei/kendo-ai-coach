@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
-import { Loader2, CheckCircle, Clock, AlertCircle, ArrowRight, BarChart3 } from 'lucide-react';
+import { Loader2, CheckCircle, Clock, AlertCircle, ArrowRight, BarChart3, Trash2, Pencil, RotateCcw, Check, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useToast } from '@/components/ui/use-toast';
 
 const STATUS_CONFIG = {
   completed: { icon: CheckCircle, label: '完了', color: 'text-emerald-600 bg-emerald-50' },
@@ -21,8 +24,12 @@ export default function AnalysisList() {
   const [videos, setVideos] = useState({});
   const [refVideos, setRefVideos] = useState({});
   const [players, setPlayers] = useState({});
+  const { toast } = useToast();
   const [loading, setLoading] = useState(true);
   const [ageFilter, setAgeFilter] = useState('all');
+  const [editingId, setEditingId] = useState(null);
+  const [editName, setEditName] = useState('');
+  const [resetting, setResetting] = useState(false);
 
   useEffect(() => {
     const load = async () => {
@@ -63,11 +70,80 @@ export default function AnalysisList() {
     ? analyses
     : analyses.filter(a => a.age_category === ageFilter);
 
+  const handleDelete = async (e, analysisId) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!confirm('この分析を削除しますか？')) return;
+    try {
+      await base44.entities.Analysis.delete(analysisId);
+      setAnalyses(prev => prev.filter(a => a.id !== analysisId));
+      toast({ title: '削除しました' });
+    } catch (err) {
+      toast({ title: '削除に失敗しました', variant: 'destructive' });
+    }
+  };
+
+  const handleStartRename = (e, analysis) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const currentName = analysis.title || videos[analysis.user_video_id]?.title || '動画';
+    setEditingId(analysis.id);
+    setEditName(currentName);
+  };
+
+  const handleSaveRename = async (e, analysisId) => {
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      await base44.entities.Analysis.update(analysisId, { title: editName });
+      setAnalyses(prev => prev.map(a => a.id === analysisId ? { ...a, title: editName } : a));
+      toast({ title: '名前を変更しました' });
+    } catch (err) {
+      toast({ title: '変更に失敗しました', variant: 'destructive' });
+    }
+    setEditingId(null);
+    setEditName('');
+  };
+
+  const handleCancelRename = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setEditingId(null);
+    setEditName('');
+  };
+
+  const handleReset = async () => {
+    if (!confirm('すべての分析結果を削除しますか？この操作は取り消せません。')) return;
+    setResetting(true);
+    try {
+      await base44.entities.Analysis.deleteMany({});
+      setAnalyses([]);
+      toast({ title: 'すべての分析結果を削除しました' });
+    } catch (err) {
+      toast({ title: 'リセットに失敗しました', description: err.message, variant: 'destructive' });
+    }
+    setResetting(false);
+  };
+
   return (
     <div className="max-w-4xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900 mb-1">分析一覧</h1>
-        <p className="text-gray-500 text-sm">すべての分析結果を確認できます</p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 mb-1">分析一覧</h1>
+          <p className="text-gray-500 text-sm">すべての分析結果を確認できます</p>
+        </div>
+        {analyses.length > 0 && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleReset}
+            disabled={resetting}
+            className="gap-1.5 text-red-600 border-red-200 hover:bg-red-50 hover:border-red-300"
+          >
+            {resetting ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+            リセット
+          </Button>
+        )}
       </div>
 
       {/* Age category tabs */}
@@ -128,13 +204,36 @@ export default function AnalysisList() {
                         {analysis.age_category === 'child' ? '子供' : '大人'}
                       </span>
                     )}
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-gray-900 truncate">
-                        {userVideo?.title || '動画'}
-                      </p>
-                      <p className="text-xs text-gray-400">
-                        {players[analysis.player_id]?.name ? `${players[analysis.player_id].name} · ` : ''}vs {refVideo?.title || 'お手本'} · {new Date(analysis.created_date).toLocaleDateString('ja-JP')}
-                      </p>
+                    <div className="min-w-0 flex-1">
+                      {editingId === analysis.id ? (
+                        <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                          <Input
+                            value={editName}
+                            onChange={(e) => setEditName(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleSaveRename(e, analysis.id);
+                              if (e.key === 'Escape') handleCancelRename(e);
+                            }}
+                            className="h-7 text-sm"
+                            autoFocus
+                          />
+                          <button onClick={(e) => handleSaveRename(e, analysis.id)} className="text-emerald-600 hover:bg-emerald-50 p-1 rounded">
+                            <Check className="h-4 w-4" />
+                          </button>
+                          <button onClick={handleCancelRename} className="text-gray-400 hover:bg-gray-100 p-1 rounded">
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <p className="text-sm font-medium text-gray-900 truncate">
+                            {analysis.title || userVideo?.title || '動画'}
+                          </p>
+                          <p className="text-xs text-gray-400">
+                            {players[analysis.player_id]?.name ? `${players[analysis.player_id].name} · ` : ''}vs {refVideo?.title || 'お手本'} · {new Date(analysis.created_date).toLocaleDateString('ja-JP')}
+                          </p>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -145,7 +244,17 @@ export default function AnalysisList() {
                         <span className="text-xs text-gray-400 ml-0.5">/100</span>
                       </div>
                     )}
-                    {analysis.status === 'completed' && (
+                    {editingId !== analysis.id && (
+                      <div className="flex items-center gap-1">
+                        <button onClick={(e) => handleStartRename(e, analysis)} className="text-gray-300 hover:text-blue-600 p-1 rounded hover:bg-blue-50 transition-colors">
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button onClick={(e) => handleDelete(e, analysis.id)} className="text-gray-300 hover:text-red-600 p-1 rounded hover:bg-red-50 transition-colors">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+                    {analysis.status === 'completed' && editingId !== analysis.id && (
                       <ArrowRight className="h-4 w-4 text-gray-300" />
                     )}
                     {analysis.status === 'error' && analysis.error_message && (
