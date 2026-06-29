@@ -91,6 +91,7 @@ export default function VideoUpload() {
           analysis_id: analysis.id,
           video_url: video.video_url,
           player_profile: selectedPlayerData || null,
+          reference_video_id: selectedRef || undefined,
         });
       }
 

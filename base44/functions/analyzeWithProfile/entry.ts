@@ -6,13 +6,24 @@ Deno.serve(async (req) => {
   try {
     base44 = createClientFromRequest(req);
 
-    const { analysis_id, video_url, player_profile } = await req.json();
+    const { analysis_id, video_url, player_profile, reference_video_id } = await req.json();
     analysisId = analysis_id;
     if (!analysis_id || !video_url) {
       return Response.json({ error: 'Missing required fields' }, { status: 400 });
     }
 
     await base44.asServiceRole.entities.Analysis.update(analysis_id, { status: 'processing' });
+
+    // Only use training-category reference videos in the analysis
+    let referenceVideoUrl = null;
+    if (reference_video_id) {
+      try {
+        const refVideo = await base44.asServiceRole.entities.ReferenceVideo.get(reference_video_id);
+        if (refVideo && refVideo.category === 'training') {
+          referenceVideoUrl = refVideo.video_url;
+        }
+      } catch { /* reference video not found — proceed without it */ }
+    }
 
     const giItems = ['構え', '足さばき', '打突フォーム', '間合い', '攻め', '残心', '技の選択'];
     const taiItems = ['持久力', '瞬発力', '移動速度', '疲労度', '姿勢維持能力', '反応速度'];
@@ -34,8 +45,12 @@ BMI: ${player_profile.bmi || '不明'}
 怪我の履歴: ${player_profile.injury_history || 'なし'}`
       : '【選手プロフィール】登録なし';
 
+    const referenceInstruction = referenceVideoUrl
+      ? `添付された動画のうち、最初の動画が選手の動画、2番目の動画がお手本（トレーニング）動画です。お手本動画と比較しながら、選手の動きを「心技体」の3カテゴリで分析し、各項目を0-100点でスコア化してください。お手本との違いを具体的に指摘してください。`
+      : `添付された動画の剣道の動きを「心技体」の3カテゴリで分析し、各項目を0-100点でスコア化してください。`;
+
     const analysisPrompt = `あなたは剣道の専門コーチであり、スポーツ科学（野球・サッカーのデータ分析手法を含む）に精通しています。
-添付された動画の剣道の動きを「心技体」の3カテゴリで分析し、各項目を0-100点でスコア化してください。
+${referenceInstruction}
 
 ${profileText}
 
@@ -53,9 +68,11 @@ ${profileText}
 各カテゴリの総合スコアも算出してください。
 全体的な評価と練習アドバイスを日本語で書いてください。`;
 
+    const fileList = referenceVideoUrl ? [video_url, referenceVideoUrl] : [video_url];
+
     const analysisResult = await base44.asServiceRole.integrations.Core.InvokeLLM({
       prompt: analysisPrompt,
-      file_urls: [video_url],
+      file_urls: fileList,
       model: 'gemini_3_1_pro',
       response_json_schema: {
         type: 'object',
