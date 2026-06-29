@@ -4,6 +4,7 @@ import { base44 } from '@/api/base44Client';
 import { Loader2, ArrowLeft, MessageSquare, ExternalLink, User, Award } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import VideoPlayer from '@/components/kendo/VideoPlayer';
+import ReferenceVideoPlayer from '@/components/kendo/ReferenceVideoPlayer';
 import ShinGiTaiSection from '@/components/kendo/ShinGiTaiSection';
 import PlayerProfileSection from '@/components/kendo/PlayerProfileSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
@@ -128,7 +129,7 @@ export default function AnalysisDetail() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-3">
           {refVideo?.video_url && (
-            <VideoPlayer videoUrl={refVideo.video_url} label="お手本動画" />
+            <ReferenceVideoPlayer videoUrl={refVideo.video_url} label="お手本動画" />
           )}
           {refVideo && (refVideo.master_name || refVideo.grade || refVideo.source_url) && (
             <div className="bg-white rounded-xl border border-gray-100 p-4 space-y-2">
