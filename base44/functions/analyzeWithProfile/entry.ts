@@ -25,14 +25,53 @@ Deno.serve(async (req) => {
         }
       } catch { /* reference video not found — proceed without it */ }
     }
-    // If no reference video selected, auto-pick a random training video
+    // If no reference video selected, use LLM to find the best matching training video
     if (!referenceVideoUrl) {
       try {
         const trainingVideos = await base44.asServiceRole.entities.ReferenceVideo.filter({ category: 'training' });
         if (trainingVideos && trainingVideos.length > 0) {
-          const randomIdx = Math.floor(Math.random() * trainingVideos.length);
-          referenceVideoUrl = trainingVideos[randomIdx].video_url;
-          usedReferenceVideoId = trainingVideos[randomIdx].id;
+          // Build a list of training videos with their metadata for the LLM to choose from
+          const videoOptions = trainingVideos.map((v, i) => ({
+            index: i,
+            id: v.id,
+            title: v.title || '',
+            description: v.description || '',
+            master_name: v.master_name || '',
+            technique_type: v.technique_type || '',
+            grade: v.grade || ''
+          }));
+
+          const matchResult = await base44.asServiceRole.integrations.Core.InvokeLLM({
+            prompt: `添付された動画の剣道の動きを観察し、以下のトレーニング動画リストの中から最も適したお手本動画を1つ選んでください。
+
+【選手の動画の内容】
+動画を観察して、どのような技（面・小手・胴・突き）を打っているか、どのような場面（試合・練習）かを判断してください。
+
+【トレーニング動画リスト】
+${JSON.stringify(videoOptions, null, 2)}
+
+選手の動画の内容（打っている技、場面）に最も近いお手本動画のindex番号を選んでください。
+必ずリストの中から1つ選んでください。`,
+            file_urls: [video_url],
+            model: 'gemini_3_1_pro',
+            response_json_schema: {
+              type: 'object',
+              properties: {
+                selected_index: { type: 'number' },
+                reason: { type: 'string' }
+              }
+            }
+          });
+
+          const selectedIndex = matchResult?.selected_index;
+          if (selectedIndex != null && selectedIndex >= 0 && selectedIndex < trainingVideos.length) {
+            referenceVideoUrl = trainingVideos[selectedIndex].video_url;
+            usedReferenceVideoId = trainingVideos[selectedIndex].id;
+          } else {
+            // Fallback: pick first training video
+            referenceVideoUrl = trainingVideos[0].video_url;
+            usedReferenceVideoId = trainingVideos[0].id;
+          }
         }
       } catch { /* proceed without reference video */ }
     }
