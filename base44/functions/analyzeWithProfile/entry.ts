@@ -64,9 +64,15 @@ BMI: ${player_profile.bmi || '不明'}
 怪我の履歴: ${player_profile.injury_history || 'なし'}`
       : '【選手プロフィール】登録なし';
 
-    // Step 1: Detect age category from the video
+    // Step 1: Detect age category from the original uploaded MP4 video
     const ageDetectionResult = await base44.asServiceRole.integrations.Core.InvokeLLM({
-      prompt: `添付された動画の剣道選手を観察し、この選手が「大人」か「子供（小学生以下）」かを判定してください。
+      prompt: `添付された動画から、剣道をしている人（防具を着けている、または竹刀を持って剣道の動きをしている人）を特定し、その人が「大人」か「子供（小学生以下）」かを判定してください。
+
+【重要】
+- 剣道をしている人のみを対象としてください。防具（面・小手・胴）を着けている、または竹刀を持って剣道の動作（素振り、打突、構えなど）をしている人物のみを判定対象とします。
+- 動画に複数人が映っている場合でも、剣道をしている人物のみを考慮してください。
+- 剣道をしている人が映っていない場合は「大人」として判定してください。
+
 骨格の大きさ、体格、身長の割合、全体的な体つきから総合的に判断してください。
 判定結果とその理由を日本語で答えてください。`,
       file_urls: [video_url],
