@@ -10,12 +10,19 @@ const STATUS_CONFIG = {
   error: { icon: AlertCircle, label: 'エラー', color: 'text-red-600 bg-red-50' },
 };
 
+const AGE_TABS = [
+  { key: 'all', label: 'すべて' },
+  { key: 'adult', label: '大人' },
+  { key: 'child', label: '子供' },
+];
+
 export default function AnalysisList() {
   const [analyses, setAnalyses] = useState([]);
   const [videos, setVideos] = useState({});
   const [refVideos, setRefVideos] = useState({});
   const [players, setPlayers] = useState({});
   const [loading, setLoading] = useState(true);
+  const [ageFilter, setAgeFilter] = useState('all');
 
   useEffect(() => {
     const load = async () => {
@@ -52,6 +59,10 @@ export default function AnalysisList() {
     );
   }
 
+  const filteredAnalyses = ageFilter === 'all'
+    ? analyses
+    : analyses.filter(a => a.age_category === ageFilter);
+
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div>
@@ -59,17 +70,37 @@ export default function AnalysisList() {
         <p className="text-gray-500 text-sm">すべての分析結果を確認できます</p>
       </div>
 
-      {analyses.length === 0 ? (
+      {/* Age category tabs */}
+      <div className="flex gap-2">
+        {AGE_TABS.map(tab => (
+          <button
+            key={tab.key}
+            onClick={() => setAgeFilter(tab.key)}
+            className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+              ageFilter === tab.key
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-blue-300'
+            }`}
+          >
+            {tab.label}
+            <span className={`ml-1.5 text-xs ${ageFilter === tab.key ? 'opacity-80' : 'text-gray-400'}`}>
+              {tab.key === 'all' ? analyses.length : analyses.filter(a => a.age_category === tab.key).length}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {filteredAnalyses.length === 0 ? (
         <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
           <BarChart3 className="h-10 w-10 text-gray-200 mx-auto mb-3" />
-          <p className="text-gray-400 mb-4">まだ分析結果はありません</p>
+          <p className="text-gray-400 mb-4">このカテゴリーの分析結果はありません</p>
           <Link to="/upload" className="text-blue-600 text-sm font-medium hover:underline">
             動画をアップロードして分析を始める →
           </Link>
         </div>
       ) : (
         <div className="space-y-3">
-          {analyses.map(analysis => {
+          {filteredAnalyses.map(analysis => {
             const statusConf = STATUS_CONFIG[analysis.status] || STATUS_CONFIG.pending;
             const StatusIcon = statusConf.icon;
             const userVideo = videos[analysis.user_video_id];
@@ -88,6 +119,15 @@ export default function AnalysisList() {
                       <StatusIcon className={`h-3.5 w-3.5 ${statusConf.spin ? 'animate-spin' : ''}`} />
                       {statusConf.label}
                     </div>
+                    {analysis.age_category && (
+                      <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${
+                        analysis.age_category === 'child'
+                          ? 'text-orange-600 bg-orange-50'
+                          : 'text-indigo-600 bg-indigo-50'
+                      }`}>
+                        {analysis.age_category === 'child' ? '子供' : '大人'}
+                      </span>
+                    )}
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-gray-900 truncate">
                         {userVideo?.title || '動画'}

@@ -64,6 +64,39 @@ BMI: ${player_profile.bmi || '不明'}
 怪我の履歴: ${player_profile.injury_history || 'なし'}`
       : '【選手プロフィール】登録なし';
 
+    // Step 1: Detect age category from the video
+    const ageDetectionResult = await base44.asServiceRole.integrations.Core.InvokeLLM({
+      prompt: `添付された動画の剣道選手を観察し、この選手が「大人」か「子供（小学生以下）」かを判定してください。
+骨格の大きさ、体格、身長の割合、全体的な体つきから総合的に判断してください。
+判定結果とその理由を日本語で答えてください。`,
+      file_urls: [video_url],
+      model: 'gemini_3_1_pro',
+      response_json_schema: {
+        type: 'object',
+        properties: {
+          age_category: { type: 'string', enum: ['adult', 'child'] },
+          reason: { type: 'string' }
+        }
+      }
+    });
+
+    const ageCategory = ageDetectionResult?.age_category === 'child' ? 'child' : 'adult';
+    const ageCategoryLabel = ageCategory === 'child' ? '子供（小学生以下）' : '大人';
+    const ageDetectionReason = ageDetectionResult?.reason || '';
+
+    // Save age category early so it's visible even if analysis fails later
+    try {
+      await base44.asServiceRole.entities.Analysis.update(analysis_id, { age_category: ageCategory });
+    } catch { /* ignore */ }
+
+    const strictnessInstruction = ageCategory === 'child'
+      ? `【重要：厳しい評価モード】
+この選手は子供（小学生以下）と判定されました。子供の選手に対しては特に厳しい基準で評価してください。
+小学生の剣道指導では、基本的な構え、足さばき、礼儀作法、安全意識を徹底的に指導することが重要です。
+甘い評価はせず、技術的な課題を率直に指摘し、基礎固めの必要性を強調してください。
+スコアは厳しめにつけてください（例：完璧でない限り70点を超えないように）。`
+      : `この選手は大人と判定されました。大人の選手として期待されるレベルを基準に評価してください。`;
+
     const referenceInstruction = referenceVideoUrl
       ? `添付された動画のうち、最初の動画が選手の動画、2番目の動画がお手本（トレーニング）動画です。お手本動画と比較しながら、選手の動きを「心技体」の3カテゴリで分析し、各項目を0-100点でスコア化してください。お手本との違いを具体的に指摘してください。`
       : `添付された動画の剣道の動きを「心技体」の3カテゴリで分析し、各項目を0-100点でスコア化してください。`;
@@ -73,15 +106,20 @@ ${referenceInstruction}
 
 ${profileText}
 
-上記プロフィールを考慮して、選手の体格・年齢・経験に応じた現実的な評価を行ってください。
-例えば、年齢や経験年数に対して期待されるレベルを基準に評価し、BMIや体格に応じてフィジカル面の評価を調整してください。
+【年齢カテゴリー判定結果】${ageCategoryLabel}
+判定理由: ${ageDetectionReason}
+
+${strictnessInstruction}
+
+上記プロフィールと年齢カテゴリーを考慮して、選手の体格・年齢・経験に応じた現実的な評価を行ってください。
+動画の内容をしっかり観察し、動画から読み取れる具体的な根拠に基づいて評価してください。
 
 【技（フォーム・技術）】${giItems.join('、')}
 【体（フィジカル）】${taiItems.join('、')}
 【心（メンタル）】${shinItems.join('、')}
 
 各項目について：
-- 0-100点のスコア
+- 0-100点のスコア（動画の実際の動きに基づくこと）
 - 動画から読み取れる具体的な根拠を含めたコメント
 
 各カテゴリの総合スコアも算出してください。
@@ -149,6 +187,8 @@ ${profileText}
 
 ${profileText}
 
+【年齢カテゴリー】${ageCategoryLabel}
+
 【分析結果サマリー】
 総合スコア: ${totalScore}/100
 技: ${giScore}/100、体: ${taiScore}/100、心: ${shinScore}/100
@@ -195,6 +235,7 @@ ${JSON.stringify(scoreDetails, null, 2)}
 
     await base44.asServiceRole.entities.Analysis.update(analysis_id, {
       status: 'completed',
+      age_category: ageCategory,
       total_score: totalScore,
       shin_score: shinScore,
       gi_score: giScore,

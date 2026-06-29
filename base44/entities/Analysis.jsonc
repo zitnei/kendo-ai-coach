@@ -14,6 +14,14 @@
       "type": "string",
       "description": "\u9078\u624bID"
     },
+    "age_category": {
+      "type": "string",
+      "enum": [
+        "adult",
+        "child"
+      ],
+      "description": "\u5e74\u9f62\u30ab\u30c6\u30b4\u30ea\u30fc\uff08\u5927\u4eba/\u5b50\u4f9b\uff09"
+    },
     "status": {
       "type": "string",
       "enum": [
