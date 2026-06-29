@@ -128,8 +128,8 @@ export default function AnalysisDetail() {
       {/* Video Players */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-3">
-          {refVideo?.video_url && (
-            <ReferenceVideoPlayer videoUrl={refVideo.video_url} label="お手本動画" />
+          {(refVideo?.source_url || refVideo?.video_url) && (
+            <ReferenceVideoPlayer videoUrl={refVideo.source_url || refVideo.video_url} label="お手本動画" />
           )}
           {refVideo && (refVideo.master_name || refVideo.grade || refVideo.source_url) && (
             <div className="bg-white rounded-xl border border-gray-100 p-4 space-y-2">
