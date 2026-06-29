@@ -130,9 +130,12 @@ export default function ReferenceVideos() {
 
   const TECHNIQUE_LABELS = { men: '面', kote: '小手', do: '胴', tsuki: '突き' };
 
+  const PREDEFINED_MASTERS = ['東良美 範士八段'];
+
   // Filter to valid videos only, then group: playlist URLs go into 再生リスト, others by master_name
   const groupedVideos = useMemo(() => {
     const groups = {};
+    PREDEFINED_MASTERS.forEach(m => { groups[m] = []; });
     const filtered = validIds ? videos.filter(v => validIds[v.id]) : [];
     filtered.forEach((v) => {
       let key;
@@ -147,7 +150,10 @@ export default function ReferenceVideos() {
     return groups;
   }, [videos, validIds]);
 
-  const masterNames = Object.keys(groupedVideos).sort((a, b) => {
+  const masterNames = Array.from(new Set([
+    ...PREDEFINED_MASTERS,
+    ...Object.keys(groupedVideos)
+  ])).sort((a, b) => {
     if (a === '再生リスト') return 1;
     if (b === '再生リスト') return -1;
     return 0;
