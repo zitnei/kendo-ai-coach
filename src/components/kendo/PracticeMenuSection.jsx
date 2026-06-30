@@ -34,8 +34,8 @@ export default function PracticeMenuSection({ menu }) {
   const advice = data.advice || '';
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
-      <div className="bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-4">
+    <div className="bg-white rounded-2xl border border-stone-100 overflow-hidden">
+      <div className="bg-gradient-to-r from-brand-600 to-brand-700 px-5 py-4">
         <div className="flex items-center gap-2 text-white">
           <ClipboardList className="h-5 w-5" />
           <h3 className="font-bold text-lg">パーソナライズ練習メニュー</h3>
@@ -44,12 +44,12 @@ export default function PracticeMenuSection({ menu }) {
       <div className="p-5 space-y-5">
         {focusAreas.length > 0 && (
           <div>
-            <h4 className="text-sm font-semibold text-gray-900 mb-2 flex items-center gap-1.5">
-              <Target className="h-4 w-4 text-blue-500" /> 重点改善エリア
+            <h4 className="text-sm font-semibold text-stone-900 mb-2 flex items-center gap-1.5">
+              <Target className="h-4 w-4 text-brand-500" /> 重点改善エリア
             </h4>
             <div className="flex flex-wrap gap-2">
               {focusAreas.map((area, i) => (
-                <span key={i} className="text-xs font-medium bg-blue-50 text-blue-700 px-3 py-1 rounded-full">{area}</span>
+                <span key={i} className="text-xs font-medium bg-brand-50 text-brand-700 px-3 py-1 rounded-full">{area}</span>
               ))}
             </div>
           </div>
@@ -57,21 +57,21 @@ export default function PracticeMenuSection({ menu }) {
 
         {drills.length > 0 && (
           <div>
-            <h4 className="text-sm font-semibold text-gray-900 mb-3 flex items-center gap-1.5">
-              <Dumbbell className="h-4 w-4 text-emerald-500" /> おすすめ練習ドリル
+            <h4 className="text-sm font-semibold text-stone-900 mb-3 flex items-center gap-1.5">
+              <Dumbbell className="h-4 w-4 text-brand-500" /> おすすめ練習ドリル
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {drills.map((drill, i) => (
                 <div key={i} className={`rounded-xl border p-4 ${getPriorityColor(drill.priority)}`}>
                   <div className="flex items-start justify-between mb-1">
-                    <h5 className="text-sm font-semibold text-gray-800">{drill.name}</h5>
-                    <span className="text-xs font-medium text-gray-500 ml-2 shrink-0">{getPriorityLabel(drill.priority)}</span>
+                    <h5 className="text-sm font-semibold text-stone-800">{drill.name}</h5>
+                    <span className="text-xs font-medium text-stone-500 ml-2 shrink-0">{getPriorityLabel(drill.priority)}</span>
                   </div>
                   {drill.category && (
-                    <span className="inline-block text-xs text-gray-400 mb-1">{drill.category}</span>
+                    <span className="inline-block text-xs text-stone-400 mb-1">{drill.category}</span>
                   )}
-                  <p className="text-xs text-gray-600 leading-relaxed mb-2">{drill.description}</p>
-                  <div className="flex items-center gap-3 text-xs text-gray-400">
+                  <p className="text-xs text-stone-600 leading-relaxed mb-2">{drill.description}</p>
+                  <div className="flex items-center gap-3 text-xs text-stone-400">
                     {drill.sets && <span>セット: {drill.sets}</span>}
                     {drill.frequency && <span>頻度: {getFrequencyLabel(drill.frequency)}</span>}
                   </div>
@@ -83,14 +83,14 @@ export default function PracticeMenuSection({ menu }) {
 
         {weeklySchedule.length > 0 && (
           <div>
-            <h4 className="text-sm font-semibold text-gray-900 mb-3 flex items-center gap-1.5">
-              <Calendar className="h-4 w-4 text-indigo-500" /> 週間スケジュール提案
+            <h4 className="text-sm font-semibold text-stone-900 mb-3 flex items-center gap-1.5">
+              <Calendar className="h-4 w-4 text-brand-500" /> 週間スケジュール提案
             </h4>
             <div className="space-y-1.5">
               {weeklySchedule.map((day, i) => (
-                <div key={i} className="flex items-start gap-3 bg-gray-50 rounded-lg px-3 py-2">
-                  <span className="text-xs font-bold text-indigo-600 min-w-[60px]">{day.day}</span>
-                  <span className="text-xs text-gray-600">{day.activity}</span>
+                <div key={i} className="flex items-start gap-3 bg-stone-50 rounded-lg px-3 py-2">
+                  <span className="text-xs font-bold text-brand-600 min-w-[60px]">{day.day}</span>
+                  <span className="text-xs text-stone-600">{day.activity}</span>
                 </div>
               ))}
             </div>
@@ -98,11 +98,11 @@ export default function PracticeMenuSection({ menu }) {
         )}
 
         {advice && (
-          <div className="bg-gradient-to-br from-indigo-50 to-blue-50 rounded-xl p-4">
-            <h4 className="text-sm font-semibold text-indigo-900 mb-2 flex items-center gap-1.5">
-              <Lightbulb className="h-4 w-4 text-indigo-500" /> コーチからのアドバイス
+          <div className="bg-gradient-to-br from-brand-50 to-brand-50 rounded-xl p-4">
+            <h4 className="text-sm font-semibold text-brand-900 mb-2 flex items-center gap-1.5">
+              <Lightbulb className="h-4 w-4 text-brand-500" /> コーチからのアドバイス
             </h4>
-            <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">{advice}</p>
+            <p className="text-sm text-stone-700 leading-relaxed whitespace-pre-wrap">{advice}</p>
           </div>
         )}
       </div>

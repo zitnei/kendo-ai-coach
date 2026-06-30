@@ -10,7 +10,7 @@ import PlayerProfileSection from '@/components/kendo/PlayerProfileSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
 
 const CATEGORY_META = {
-  gi: { kanji: '技', subtitle: '技術', text: 'text-blue-600', bar: 'bg-blue-500' },
+  gi: { kanji: '技', subtitle: '技術', text: 'text-brand-600', bar: 'bg-brand-500' },
   tai: { kanji: '体', subtitle: 'フィジカル', text: 'text-emerald-600', bar: 'bg-emerald-500' },
   shin: { kanji: '心', subtitle: 'メンタル', text: 'text-violet-600', bar: 'bg-violet-500' },
 };
@@ -53,7 +53,7 @@ export default function AnalysisDetail() {
   if (loading) {
     return (
       <div className="flex justify-center py-20">
-        <Loader2 className="h-6 w-6 animate-spin text-gray-300" />
+        <Loader2 className="h-6 w-6 animate-spin text-stone-300" />
       </div>
     );
   }
@@ -61,8 +61,8 @@ export default function AnalysisDetail() {
   if (!analysis) {
     return (
       <div className="text-center py-20">
-        <p className="text-gray-400">分析結果が見つかりません</p>
-        <Link to="/analyses" className="text-blue-600 text-sm mt-2 inline-block">一覧に戻る</Link>
+        <p className="text-stone-400">分析結果が見つかりません</p>
+        <Link to="/analyses" className="text-brand-600 text-sm mt-2 inline-block">一覧に戻る</Link>
       </div>
     );
   }
@@ -77,7 +77,7 @@ export default function AnalysisDetail() {
     <div className="space-y-8">
       <div className="flex items-center gap-3">
         <Link to="/analyses">
-          <Button variant="ghost" size="sm" className="gap-1 text-gray-500">
+          <Button variant="ghost" size="sm" className="gap-1 text-stone-500">
             <ArrowLeft className="h-4 w-4" /> 一覧に戻る
           </Button>
         </Link>
@@ -86,12 +86,12 @@ export default function AnalysisDetail() {
       {/* Title + Total Score */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">分析結果</h1>
-          <p className="text-sm text-gray-500 mt-0.5">
+          <h1 className="text-2xl font-bold text-stone-900">分析結果</h1>
+          <p className="text-sm text-stone-500 mt-0.5">
             {userVideo?.title || '選手動画'} vs {refVideo?.title || 'お手本'}
           </p>
         </div>
-        <div className="flex items-center gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl px-5 py-3">
+        <div className="flex items-center gap-2 bg-gradient-to-r from-brand-600 to-brand-600 text-white rounded-xl px-5 py-3">
           <span className="text-sm font-medium opacity-80">総合スコア</span>
           <span className="text-3xl font-bold">{analysis.total_score}</span>
           <span className="text-sm opacity-60">/100</span>
@@ -107,17 +107,17 @@ export default function AnalysisDetail() {
           {categories.map((cat) => {
             const meta = CATEGORY_META[cat.key] || {};
             return (
-              <div key={cat.key} className="bg-white rounded-2xl border border-gray-100 p-4 sm:p-5 text-center">
-                <p className="text-4xl sm:text-5xl font-bold font-heading text-gray-900 mb-1">{meta.kanji}</p>
-                <p className="text-xs text-gray-400 mb-3">{meta.subtitle}</p>
-                <div className="w-full bg-gray-200 rounded-full h-2 mb-2">
+              <div key={cat.key} className="bg-white rounded-2xl border border-stone-100 p-4 sm:p-5 text-center">
+                <p className="text-4xl sm:text-5xl font-bold font-heading text-stone-900 mb-1">{meta.kanji}</p>
+                <p className="text-xs text-stone-400 mb-3">{meta.subtitle}</p>
+                <div className="w-full bg-stone-200 rounded-full h-2 mb-2">
                   <div
                     className={`h-2 rounded-full transition-all duration-700 ${meta.bar}`}
                     style={{ width: `${cat.score}%` }}
                   />
                 </div>
                 <p className={`text-2xl sm:text-3xl font-bold ${meta.text}`}>
-                  {cat.score}<span className="text-xs text-gray-400 ml-0.5">/100</span>
+                  {cat.score}<span className="text-xs text-stone-400 ml-0.5">/100</span>
                 </p>
               </div>
             );
@@ -132,17 +132,17 @@ export default function AnalysisDetail() {
             <ReferenceVideoPlayer videoUrl={refVideo.source_url || refVideo.video_url} label="お手本動画" />
           )}
           {refVideo && (refVideo.master_name || refVideo.grade || refVideo.source_url) && (
-            <div className="bg-white rounded-xl border border-gray-100 p-4 space-y-2">
-              <h4 className="text-sm font-semibold text-gray-900">お手本動画情報</h4>
+            <div className="bg-white rounded-xl border border-stone-100 p-4 space-y-2">
+              <h4 className="text-sm font-semibold text-stone-900">お手本動画情報</h4>
               {refVideo.master_name && (
-                <div className="flex items-center gap-2 text-sm text-gray-600">
-                  <User className="h-4 w-4 text-gray-400" />
+                <div className="flex items-center gap-2 text-sm text-stone-600">
+                  <User className="h-4 w-4 text-stone-400" />
                   <span>先生: {refVideo.master_name}</span>
                 </div>
               )}
               {refVideo.grade && (
-                <div className="flex items-center gap-2 text-sm text-gray-600">
-                  <Award className="h-4 w-4 text-gray-400" />
+                <div className="flex items-center gap-2 text-sm text-stone-600">
+                  <Award className="h-4 w-4 text-stone-400" />
                   <span>段位: {refVideo.grade}</span>
                 </div>
               )}
@@ -151,7 +151,7 @@ export default function AnalysisDetail() {
                   href={refVideo.source_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-2 text-sm text-blue-600 hover:underline"
+                  className="flex items-center gap-2 text-sm text-brand-600 hover:underline"
                 >
                   <ExternalLink className="h-4 w-4" />
                   <span>参照元URL</span>
@@ -181,12 +181,12 @@ export default function AnalysisDetail() {
 
       {/* AI Comment */}
       {analysis.ai_comment && (
-        <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-2xl border border-blue-100 p-6">
+        <div className="bg-gradient-to-br from-brand-50 to-brand-50 rounded-2xl border border-brand-100 p-6">
           <div className="flex items-center gap-2 mb-3">
-            <MessageSquare className="h-5 w-5 text-blue-600" />
-            <h3 className="font-semibold text-blue-900">AIコーチコメント</h3>
+            <MessageSquare className="h-5 w-5 text-brand-600" />
+            <h3 className="font-semibold text-brand-900">AIコーチコメント</h3>
           </div>
-          <p className="text-gray-700 leading-relaxed whitespace-pre-wrap">{analysis.ai_comment}</p>
+          <p className="text-stone-700 leading-relaxed whitespace-pre-wrap">{analysis.ai_comment}</p>
         </div>
       )}
     </div>

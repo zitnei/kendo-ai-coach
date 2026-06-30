@@ -23,14 +23,14 @@ export default function PhaseCard({ phaseNum, name, score, items, good, improve 
     <div className={`rounded-xl border p-4 ${getScoreBg(score)} transition-all hover:shadow-md`}>
       <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-2">
-          <span className="flex items-center justify-center w-6 h-6 rounded-full bg-gray-900 text-white text-xs font-bold">
+          <span className="flex items-center justify-center w-6 h-6 rounded-full bg-stone-900 text-white text-xs font-bold">
             {phaseNum}
           </span>
-          <span className="text-sm font-medium text-gray-700">{name}</span>
+          <span className="text-sm font-medium text-stone-700">{name}</span>
         </div>
         <span className={`text-2xl font-bold ${getScoreColor(score)}`}>{score}</span>
       </div>
-      <div className="w-full bg-gray-200 rounded-full h-2 mb-3">
+      <div className="w-full bg-stone-200 rounded-full h-2 mb-3">
         <div
           className={`h-2 rounded-full transition-all duration-700 ${getBarColor(score)}`}
           style={{ width: `${score}%` }}
@@ -39,22 +39,22 @@ export default function PhaseCard({ phaseNum, name, score, items, good, improve 
       {good && (
         <div className="mb-2">
           <p className="text-xs font-semibold text-emerald-700 mb-0.5">良い点</p>
-          <p className="text-xs text-gray-600 leading-relaxed">{good}</p>
+          <p className="text-xs text-stone-600 leading-relaxed">{good}</p>
         </div>
       )}
       {improve && (
         <div>
           <p className="text-xs font-semibold text-amber-700 mb-0.5">改善点</p>
-          <p className="text-xs text-gray-600 leading-relaxed">{improve}</p>
+          <p className="text-xs text-stone-600 leading-relaxed">{improve}</p>
         </div>
       )}
       {items && Object.keys(items).length > 0 && (
         <div className="space-y-1.5 mt-2">
           {Object.entries(items).map(([label, val]) => (
             <div key={label} className="flex items-center justify-between text-xs">
-              <span className="text-gray-500">{label}</span>
+              <span className="text-stone-500">{label}</span>
               <div className="flex items-center gap-2">
-                <div className="w-16 bg-gray-200 rounded-full h-1.5">
+                <div className="w-16 bg-stone-200 rounded-full h-1.5">
                   <div
                     className={`h-1.5 rounded-full ${getBarColor(val)}`}
                     style={{ width: `${val}%` }}

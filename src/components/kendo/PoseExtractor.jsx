@@ -84,11 +84,11 @@ export default function PoseExtractor({ videoUrl, onComplete, buttonLabel = '骨
         </Button>
       )}
       {status === 'loading' && (
-        <div className="flex items-center gap-2 text-sm text-blue-600">
+        <div className="flex items-center gap-2 text-sm text-brand-600">
           <Loader2 className="h-4 w-4 animate-spin" />
           <span>解析中... {progress}%</span>
-          <div className="w-24 bg-gray-200 rounded-full h-1.5">
-            <div className="bg-blue-500 h-1.5 rounded-full transition-all" style={{ width: `${progress}%` }} />
+          <div className="w-24 bg-stone-200 rounded-full h-1.5">
+            <div className="bg-brand-500 h-1.5 rounded-full transition-all" style={{ width: `${progress}%` }} />
           </div>
         </div>
       )}

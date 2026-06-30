@@ -24,18 +24,18 @@ export default function ScoreCard({ label, score, icon, description }) {
       <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-2">
           <span className="text-lg">{icon}</span>
-          <span className="text-sm font-medium text-gray-700">{label}</span>
+          <span className="text-sm font-medium text-stone-700">{label}</span>
         </div>
         <span className={`text-2xl font-bold ${getScoreColor(score)}`}>{score}</span>
       </div>
-      <div className="w-full bg-gray-200 rounded-full h-2 mb-2">
+      <div className="w-full bg-stone-200 rounded-full h-2 mb-2">
         <div
           className={`h-2 rounded-full transition-all duration-700 ${getBarColor(score)}`}
           style={{ width: `${score}%` }}
         />
       </div>
       {description && (
-        <p className="text-xs text-gray-500 mt-1">{description}</p>
+        <p className="text-xs text-stone-500 mt-1">{description}</p>
       )}
     </div>
   );

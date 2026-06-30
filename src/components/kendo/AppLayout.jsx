@@ -22,16 +22,16 @@ export default function AppLayout() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50/30">
+    <div className="min-h-screen bg-gradient-to-b from-[#f7f2e8] via-[#f4efe4] to-[#efe6d4]">
       {/* Header */}
-      <header className="sticky top-0 z-50 bg-white/80 backdrop-blur-lg border-b border-gray-100">
+      <header className="sticky top-0 z-50 bg-[#f6f1e6]/85 backdrop-blur-lg border-b border-[#e3dac7]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="flex items-center justify-between h-14">
             <Link to="/" className="flex items-center gap-2.5">
               <img src={logo} alt="剣道AIコーチ" className="h-9 w-auto" />
-              <span className="font-bold text-lg tracking-tight bg-gradient-to-r from-gray-900 to-gray-600 bg-clip-text text-transparent">
+              <span className="font-display font-bold text-lg tracking-wide text-stone-800">
                 剣道AIコーチ
-                <span className="ml-0.5 text-xs font-normal text-gray-400 align-middle">(仮)</span>
+                <span className="ml-0.5 text-xs font-normal text-brand-600/70 align-middle">(仮)</span>
               </span>
             </Link>
 
@@ -45,8 +45,8 @@ export default function AppLayout() {
                     to={item.path}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all
                       ${active 
-                        ? 'bg-blue-50 text-blue-700' 
-                        : 'text-gray-500 hover:text-gray-900 hover:bg-gray-50'
+                        ? 'bg-brand-50 text-brand-700' 
+                        : 'text-stone-500 hover:text-stone-900 hover:bg-stone-50'
                       }`}
                   >
                     <Icon className="h-4 w-4" />
@@ -56,7 +56,7 @@ export default function AppLayout() {
               })}
             </nav>
 
-            <Button variant="ghost" size="sm" onClick={handleLogout} className="text-gray-400 hover:text-gray-600">
+            <Button variant="ghost" size="sm" onClick={handleLogout} className="text-stone-400 hover:text-stone-600">
               <LogOut className="h-4 w-4" />
             </Button>
           </div>
@@ -72,8 +72,8 @@ export default function AppLayout() {
                   to={item.path}
                   className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-all
                     ${active 
-                      ? 'bg-blue-50 text-blue-700' 
-                      : 'text-gray-400 hover:text-gray-600'
+                      ? 'bg-brand-50 text-brand-700' 
+                      : 'text-stone-400 hover:text-stone-600'
                     }`}
                 >
                   <Icon className="h-3 w-3" />

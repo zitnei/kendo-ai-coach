@@ -83,8 +83,8 @@ export default function Players() {
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="flex items-end justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 mb-1">選手管理</h1>
-          <p className="text-gray-500 text-sm">身長・体重などのプロフィールを登録し、パーソナライズ分析に活用します</p>
+          <h1 className="text-2xl font-bold text-stone-900 mb-1">選手管理</h1>
+          <p className="text-stone-500 text-sm">身長・体重などのプロフィールを登録し、パーソナライズ分析に活用します</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => showForm ? setShowForm(false) : openCreate()} className="gap-1.5">
           {showForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
@@ -93,31 +93,31 @@ export default function Players() {
       </div>
 
       {showForm && (
-        <section className="bg-white rounded-2xl border border-gray-100 p-6">
-          <h2 className="font-semibold text-gray-900 mb-4">{editingId ? '編集' : '新規登録'}</h2>
+        <section className="bg-white rounded-2xl border border-stone-100 p-6">
+          <h2 className="font-semibold text-stone-900 mb-4">{editingId ? '編集' : '新規登録'}</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="text-sm text-gray-600 mb-1 block">名前 *</label>
+              <label className="text-sm text-stone-600 mb-1 block">名前 *</label>
               <Input value={form.name} onChange={e => set('name', e.target.value)} placeholder="選手名" />
             </div>
             <div>
-              <label className="text-sm text-gray-600 mb-1 block">段位</label>
+              <label className="text-sm text-stone-600 mb-1 block">段位</label>
               <Input value={form.kendo_grade} onChange={e => set('kendo_grade', e.target.value)} placeholder="例: 三段" />
             </div>
             <div>
-              <label className="text-sm text-gray-600 mb-1 block">身長（cm）</label>
+              <label className="text-sm text-stone-600 mb-1 block">身長（cm）</label>
               <Input type="number" value={form.height_cm} onChange={e => set('height_cm', e.target.value)} placeholder="例: 170" />
             </div>
             <div>
-              <label className="text-sm text-gray-600 mb-1 block">体重（kg）</label>
+              <label className="text-sm text-stone-600 mb-1 block">体重（kg）</label>
               <Input type="number" value={form.weight_kg} onChange={e => set('weight_kg', e.target.value)} placeholder="例: 65" />
             </div>
             <div>
-              <label className="text-sm text-gray-600 mb-1 block">年齢</label>
+              <label className="text-sm text-stone-600 mb-1 block">年齢</label>
               <Input type="number" value={form.age} onChange={e => set('age', e.target.value)} placeholder="例: 18" />
             </div>
             <div>
-              <label className="text-sm text-gray-600 mb-1 block">性別</label>
+              <label className="text-sm text-stone-600 mb-1 block">性別</label>
               <Select value={form.gender} onValueChange={v => set('gender', v)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -127,11 +127,11 @@ export default function Players() {
               </Select>
             </div>
             <div>
-              <label className="text-sm text-gray-600 mb-1 block">剣道経験年数</label>
+              <label className="text-sm text-stone-600 mb-1 block">剣道経験年数</label>
               <Input type="number" value={form.experience_years} onChange={e => set('experience_years', e.target.value)} placeholder="例: 10" />
             </div>
             <div>
-              <label className="text-sm text-gray-600 mb-1 block">利き手</label>
+              <label className="text-sm text-stone-600 mb-1 block">利き手</label>
               <Select value={form.dominant_hand} onValueChange={v => set('dominant_hand', v)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -141,15 +141,15 @@ export default function Players() {
               </Select>
             </div>
             <div className="sm:col-span-2">
-              <label className="text-sm text-gray-600 mb-1 block">得意な技・強み</label>
+              <label className="text-sm text-stone-600 mb-1 block">得意な技・強み</label>
               <Input value={form.strengths} onChange={e => set('strengths', e.target.value)} placeholder="例: 面打ちが得意、踏み込みが速い" />
             </div>
             <div className="sm:col-span-2">
-              <label className="text-sm text-gray-600 mb-1 block">課題・弱み</label>
+              <label className="text-sm text-stone-600 mb-1 block">課題・弱み</label>
               <Input value={form.weaknesses} onChange={e => set('weaknesses', e.target.value)} placeholder="例: 左足の引き付けが遅い、小手が苦手" />
             </div>
             <div className="sm:col-span-2">
-              <label className="text-sm text-gray-600 mb-1 block">怪我の履歴</label>
+              <label className="text-sm text-stone-600 mb-1 block">怪我の履歴</label>
               <Input value={form.injury_history} onChange={e => set('injury_history', e.target.value)} placeholder="例: 右足首捻挫（半年前）" />
             </div>
           </div>
@@ -162,54 +162,54 @@ export default function Players() {
       )}
 
       {loading ? (
-        <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-gray-300" /></div>
+        <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-stone-300" /></div>
       ) : players.length === 0 ? (
-        <div className="text-center py-12 bg-white rounded-2xl border border-gray-100">
-          <User className="h-10 w-10 text-gray-200 mx-auto mb-3" />
-          <p className="text-gray-400">選手がまだ登録されていません</p>
+        <div className="text-center py-12 bg-white rounded-2xl border border-stone-100">
+          <User className="h-10 w-10 text-stone-200 mx-auto mb-3" />
+          <p className="text-stone-400">選手がまだ登録されていません</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {players.map(p => (
-            <div key={p.id} className="bg-white rounded-xl border border-gray-100 p-4">
+            <div key={p.id} className="bg-white rounded-xl border border-stone-100 p-4">
               <div className="flex items-start justify-between mb-3">
                 <div>
-                  <h3 className="font-semibold text-gray-900">{p.name}</h3>
-                  <p className="text-xs text-gray-400">{p.kendo_grade || '段位未登録'}</p>
+                  <h3 className="font-semibold text-stone-900">{p.name}</h3>
+                  <p className="text-xs text-stone-400">{p.kendo_grade || '段位未登録'}</p>
                 </div>
                 <div className="flex gap-1">
-                  <button onClick={() => openEdit(p)} className="text-gray-300 hover:text-blue-500 p-1"><Pencil className="h-4 w-4" /></button>
-                  <button onClick={() => handleDelete(p.id)} className="text-gray-300 hover:text-red-500 p-1"><Trash2 className="h-4 w-4" /></button>
+                  <button onClick={() => openEdit(p)} className="text-stone-300 hover:text-brand-500 p-1"><Pencil className="h-4 w-4" /></button>
+                  <button onClick={() => handleDelete(p.id)} className="text-stone-300 hover:text-red-500 p-1"><Trash2 className="h-4 w-4" /></button>
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-2 text-center">
                 {p.height_cm && (
-                  <div className="bg-gray-50 rounded-lg py-2">
-                    <Ruler className="h-3 w-3 text-gray-400 mx-auto mb-0.5" />
-                    <p className="text-xs text-gray-400">身長</p>
-                    <p className="text-sm font-semibold text-gray-700">{p.height_cm}cm</p>
+                  <div className="bg-stone-50 rounded-lg py-2">
+                    <Ruler className="h-3 w-3 text-stone-400 mx-auto mb-0.5" />
+                    <p className="text-xs text-stone-400">身長</p>
+                    <p className="text-sm font-semibold text-stone-700">{p.height_cm}cm</p>
                   </div>
                 )}
                 {p.weight_kg && (
-                  <div className="bg-gray-50 rounded-lg py-2">
-                    <Weight className="h-3 w-3 text-gray-400 mx-auto mb-0.5" />
-                    <p className="text-xs text-gray-400">体重</p>
-                    <p className="text-sm font-semibold text-gray-700">{p.weight_kg}kg</p>
+                  <div className="bg-stone-50 rounded-lg py-2">
+                    <Weight className="h-3 w-3 text-stone-400 mx-auto mb-0.5" />
+                    <p className="text-xs text-stone-400">体重</p>
+                    <p className="text-sm font-semibold text-stone-700">{p.weight_kg}kg</p>
                   </div>
                 )}
                 {p.age && (
-                  <div className="bg-gray-50 rounded-lg py-2">
-                    <Calendar className="h-3 w-3 text-gray-400 mx-auto mb-0.5" />
-                    <p className="text-xs text-gray-400">年齢</p>
-                    <p className="text-sm font-semibold text-gray-700">{p.age}歳</p>
+                  <div className="bg-stone-50 rounded-lg py-2">
+                    <Calendar className="h-3 w-3 text-stone-400 mx-auto mb-0.5" />
+                    <p className="text-xs text-stone-400">年齢</p>
+                    <p className="text-sm font-semibold text-stone-700">{p.age}歳</p>
                   </div>
                 )}
               </div>
               {p.bmi && (
-                <p className="text-xs text-gray-400 mt-2 text-center">BMI: {p.bmi}</p>
+                <p className="text-xs text-stone-400 mt-2 text-center">BMI: {p.bmi}</p>
               )}
               {(p.strengths || p.weaknesses) && (
-                <div className="mt-2 pt-2 border-t border-gray-50 space-y-1">
+                <div className="mt-2 pt-2 border-t border-stone-50 space-y-1">
                   {p.strengths && <p className="text-xs text-emerald-600">強み: {p.strengths}</p>}
                   {p.weaknesses && <p className="text-xs text-amber-600">課題: {p.weaknesses}</p>}
                 </div>

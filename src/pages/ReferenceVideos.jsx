@@ -188,8 +188,8 @@ export default function ReferenceVideos() {
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="flex items-end justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 mb-1">お手本動画管理</h1>
-          <p className="text-gray-500 text-sm">権利確認済みのお手本動画を登録・管理します</p>
+          <h1 className="text-2xl font-bold text-stone-900 mb-1">お手本動画管理</h1>
+          <p className="text-stone-500 text-sm">権利確認済みのお手本動画を登録・管理します</p>
         </div>
         <Button
           variant="outline"
@@ -204,11 +204,11 @@ export default function ReferenceVideos() {
 
       {/* Upload Form — collapsible */}
       {showUploadForm &&
-      <section className="bg-white rounded-2xl border border-gray-100 p-6">
-        <h2 className="font-semibold text-gray-900 mb-4">新規登録</h2>
+      <section className="bg-white rounded-2xl border border-stone-100 p-6">
+        <h2 className="font-semibold text-stone-900 mb-4">新規登録</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
           <div>
-            <label className="text-sm text-gray-600 mb-1 block">タイトル *</label>
+            <label className="text-sm text-stone-600 mb-1 block">タイトル *</label>
             <Input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -216,7 +216,7 @@ export default function ReferenceVideos() {
             
           </div>
           <div>
-            <label className="text-sm text-gray-600 mb-1 block">段位</label>
+            <label className="text-sm text-stone-600 mb-1 block">段位</label>
             <Input
               value={grade}
               onChange={(e) => setGrade(e.target.value)}
@@ -224,7 +224,7 @@ export default function ReferenceVideos() {
             
           </div>
           <div>
-            <label className="text-sm text-gray-600 mb-1 block">技の種類</label>
+            <label className="text-sm text-stone-600 mb-1 block">技の種類</label>
             <Select value={technique} onValueChange={setTechnique}>
               <SelectTrigger>
                 <SelectValue />
@@ -238,7 +238,7 @@ export default function ReferenceVideos() {
             </Select>
           </div>
           <div>
-            <label className="text-sm text-gray-600 mb-1 block">説明</label>
+            <label className="text-sm text-stone-600 mb-1 block">説明</label>
             <Input
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -246,7 +246,7 @@ export default function ReferenceVideos() {
             
           </div>
           <div>
-            <label className="text-sm text-gray-600 mb-1 block">先生のお名前</label>
+            <label className="text-sm text-stone-600 mb-1 block">先生のお名前</label>
             <Input
               value={masterName}
               onChange={(e) => setMasterName(e.target.value)}
@@ -254,7 +254,7 @@ export default function ReferenceVideos() {
             
           </div>
           <div>
-            <label className="text-sm text-gray-600 mb-1 block">カテゴリー</label>
+            <label className="text-sm text-stone-600 mb-1 block">カテゴリー</label>
             <Select value={category} onValueChange={setCategory}>
               <SelectTrigger>
                 <SelectValue />
@@ -266,7 +266,7 @@ export default function ReferenceVideos() {
             </Select>
           </div>
           <div>
-            <label className="text-sm text-gray-600 mb-1 block">参照元URL（YouTube再生リスト等）</label>
+            <label className="text-sm text-stone-600 mb-1 block">参照元URL（YouTube再生リスト等）</label>
             <Input
               value={sourceUrl}
               onChange={(e) => setSourceUrl(e.target.value)}
@@ -276,9 +276,9 @@ export default function ReferenceVideos() {
         </div>
 
         <div className="flex items-center gap-4">
-          <label className="flex-1 border-2 border-dashed border-gray-200 rounded-lg px-4 py-3 cursor-pointer hover:border-blue-300 transition-all flex items-center gap-2">
-            <Video className="h-4 w-4 text-gray-400" />
-            <span className="text-sm text-gray-500">
+          <label className="flex-1 border-2 border-dashed border-stone-200 rounded-lg px-4 py-3 cursor-pointer hover:border-brand-300 transition-all flex items-center gap-2">
+            <Video className="h-4 w-4 text-stone-400" />
+            <span className="text-sm text-stone-500">
               {file ? file.name : 'MP4ファイルを選択'}
             </span>
             <input
@@ -305,12 +305,12 @@ export default function ReferenceVideos() {
           onClick={() => setActiveMaster(name)}
           className={`px-4 py-2 text-sm font-medium transition-all rounded-lg ${
           activeMaster === name ?
-          'bg-gray-900 text-white shadow-sm' :
-          'bg-white text-gray-500 border border-gray-100 hover:border-gray-300'}`
+          'bg-stone-900 text-white shadow-sm' :
+          'bg-white text-stone-500 border border-stone-100 hover:border-stone-300'}`
           }>
           
               {name}
-              <span className={`ml-1.5 text-xs ${activeMaster === name ? 'text-gray-300' : 'text-gray-400'}`}>
+              <span className={`ml-1.5 text-xs ${activeMaster === name ? 'text-stone-300' : 'text-stone-400'}`}>
                 ({groupedVideos[name].length})
               </span>
             </button>
@@ -331,12 +331,12 @@ export default function ReferenceVideos() {
                 onClick={() => setActiveCategory(tab.key)}
                 className={`px-3 py-1.5 text-xs font-medium transition-all rounded-md ${
                   activeCategory === tab.key
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'bg-white text-gray-500 border border-gray-100 hover:border-gray-300'
+                    ? 'bg-brand-600 text-white shadow-sm'
+                    : 'bg-white text-stone-500 border border-stone-100 hover:border-stone-300'
                 }`}
               >
                 {tab.label}
-                <span className={`ml-1 text-xs ${activeCategory === tab.key ? 'text-blue-100' : 'text-gray-400'}`}>
+                <span className={`ml-1 text-xs ${activeCategory === tab.key ? 'text-brand-100' : 'text-stone-400'}`}>
                   ({count})
                 </span>
               </button>
@@ -349,12 +349,12 @@ export default function ReferenceVideos() {
       <section>
         {loading ?
         <div className="flex justify-center py-12">
-            <Loader2 className="h-6 w-6 animate-spin text-gray-300" />
+            <Loader2 className="h-6 w-6 animate-spin text-stone-300" />
           </div> :
         categoryFilteredVideos.length === 0 ?
-        <div className="text-center py-12 bg-white rounded-2xl border border-gray-100">
-            <Video className="h-10 w-10 text-gray-200 mx-auto mb-3" />
-            <p className="text-gray-400">お手本動画はまだ登録されていません</p>
+        <div className="text-center py-12 bg-white rounded-2xl border border-stone-100">
+            <Video className="h-10 w-10 text-stone-200 mx-auto mb-3" />
+            <p className="text-stone-400">お手本動画はまだ登録されていません</p>
           </div> :
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

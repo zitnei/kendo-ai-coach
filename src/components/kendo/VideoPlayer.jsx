@@ -55,10 +55,10 @@ export default function VideoPlayer({ videoUrl, label, onTimeUpdate, skeletonOve
         />
         {skeletonOverlay}
       </div>
-      <div className="bg-gray-900 px-3 py-2">
+      <div className="bg-stone-900 px-3 py-2">
         <div className="flex items-center justify-between mb-1">
-          <span className="text-xs text-gray-300 font-medium">{label}</span>
-          <span className="text-xs text-gray-400">
+          <span className="text-xs text-stone-300 font-medium">{label}</span>
+          <span className="text-xs text-stone-400">
             {Math.floor(currentTime)}s / {Math.floor(duration)}s
           </span>
         </div>
@@ -67,7 +67,7 @@ export default function VideoPlayer({ videoUrl, label, onTimeUpdate, skeletonOve
             size="sm"
             variant="ghost"
             onClick={togglePlay}
-            className="text-white hover:text-blue-400 hover:bg-gray-800 h-7 w-7 p-0"
+            className="text-white hover:text-brand-400 hover:bg-stone-800 h-7 w-7 p-0"
           >
             {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
           </Button>
@@ -75,18 +75,18 @@ export default function VideoPlayer({ videoUrl, label, onTimeUpdate, skeletonOve
             size="sm"
             variant="ghost"
             onClick={restart}
-            className="text-white hover:text-blue-400 hover:bg-gray-800 h-7 w-7 p-0"
+            className="text-white hover:text-brand-400 hover:bg-stone-800 h-7 w-7 p-0"
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </Button>
-          <div className="flex-1 bg-gray-700 rounded-full h-1.5 cursor-pointer" onClick={(e) => {
+          <div className="flex-1 bg-stone-700 rounded-full h-1.5 cursor-pointer" onClick={(e) => {
             if (!videoRef.current) return;
             const rect = e.currentTarget.getBoundingClientRect();
             const pct = (e.clientX - rect.left) / rect.width;
             videoRef.current.currentTime = pct * duration;
           }}>
             <div
-              className="bg-blue-500 h-1.5 rounded-full transition-all"
+              className="bg-brand-500 h-1.5 rounded-full transition-all"
               style={{ width: `${duration ? (currentTime / duration) * 100 : 0}%` }}
             />
           </div>

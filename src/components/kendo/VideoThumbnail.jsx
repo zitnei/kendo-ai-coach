@@ -67,7 +67,7 @@ export default function VideoThumbnail({ url, title }) {
         href={url}
         target="_blank"
         rel="noopener noreferrer"
-        className="block relative group w-full aspect-video rounded-lg overflow-hidden bg-gradient-to-br from-gray-800 to-gray-900 flex-shrink-0"
+        className="block relative group w-full aspect-video rounded-lg overflow-hidden bg-gradient-to-br from-stone-800 to-stone-900 flex-shrink-0"
       >
         <img
           src={`https://img.youtube.com/vi/${videoId}/hqdefault.jpg`}
@@ -126,8 +126,8 @@ export default function VideoThumbnail({ url, title }) {
   }
 
   return (
-    <div className="w-full aspect-video rounded-lg bg-gray-100 flex items-center justify-center flex-shrink-0">
-      <Youtube className="h-8 w-8 text-gray-300" />
+    <div className="w-full aspect-video rounded-lg bg-stone-100 flex items-center justify-center flex-shrink-0">
+      <Youtube className="h-8 w-8 text-stone-300" />
     </div>
   );
 }

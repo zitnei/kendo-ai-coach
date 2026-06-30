@@ -115,17 +115,17 @@ export default function VideoUpload() {
   return (
     <div className="max-w-5xl mx-auto h-full flex flex-col">
       <div className="mb-3">
-        <h1 className="text-xl font-bold text-gray-900">動画アップロード</h1>
-        <p className="text-gray-500 text-xs">動画をアップロードしてAI分析を開始</p>
+        <h1 className="text-xl font-bold text-stone-900">動画アップロード</h1>
+        <p className="text-stone-500 text-xs">動画をアップロードしてAI分析を開始</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 min-h-0">
         {/* Left: Upload & Settings */}
-        <section className="bg-white rounded-xl border border-gray-100 p-4 flex flex-col gap-3">
+        <section className="bg-white rounded-xl border border-stone-100 p-4 flex flex-col gap-3">
           {/* Settings row */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs text-gray-600 mb-1 block">選手</label>
+              <label className="text-xs text-stone-600 mb-1 block">選手</label>
               <Select value={selectedPlayer} onValueChange={setSelectedPlayer}>
                 <SelectTrigger className="h-8 text-sm"><SelectValue placeholder="選択しない" /></SelectTrigger>
                 <SelectContent>
@@ -137,7 +137,7 @@ export default function VideoUpload() {
               </Select>
             </div>
             <div>
-              <label className="text-xs text-gray-600 mb-1 block">技</label>
+              <label className="text-xs text-stone-600 mb-1 block">技</label>
               <Select value={technique} onValueChange={setTechnique}>
                 <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -152,7 +152,7 @@ export default function VideoUpload() {
           </div>
 
           <div>
-            <label className="text-xs text-gray-600 mb-1 block">お手本動画（任意・未選択でAI自動選定）</label>
+            <label className="text-xs text-stone-600 mb-1 block">お手本動画（任意・未選択でAI自動選定）</label>
             <Select value={selectedRef} onValueChange={setSelectedRef}>
               <SelectTrigger className="h-8 text-sm">
                 <SelectValue placeholder="AIが自動で選定" />
@@ -176,11 +176,11 @@ export default function VideoUpload() {
           </div>
 
           {/* Drop zone - compact */}
-          <label className="border-2 border-dashed border-gray-200 rounded-xl flex items-center justify-center gap-3 cursor-pointer hover:border-blue-300 hover:bg-blue-50/30 transition-all py-6 flex-shrink-0">
-            <Upload className="h-6 w-6 text-gray-300" />
+          <label className="border-2 border-dashed border-stone-200 rounded-xl flex items-center justify-center gap-3 cursor-pointer hover:border-brand-300 hover:bg-brand-50/30 transition-all py-6 flex-shrink-0">
+            <Upload className="h-6 w-6 text-stone-300" />
             <div>
-              <span className="text-sm font-medium text-gray-600">クリックしてMP4を選択</span>
-              <p className="text-xs text-gray-400">複数可・60秒以内推奨</p>
+              <span className="text-sm font-medium text-stone-600">クリックしてMP4を選択</span>
+              <p className="text-xs text-stone-400">複数可・60秒以内推奨</p>
             </div>
             <input
               type="file"
@@ -194,13 +194,13 @@ export default function VideoUpload() {
           {files.length > 0 && (
             <div className="space-y-1.5">
               {files.map((file, idx) => (
-                <div key={idx} className="flex items-center justify-between bg-gray-50 rounded-lg px-3 py-1.5">
+                <div key={idx} className="flex items-center justify-between bg-stone-50 rounded-lg px-3 py-1.5">
                   <div className="flex items-center gap-2 min-w-0">
-                    <Film className="h-3.5 w-3.5 text-gray-400 flex-shrink-0" />
-                    <span className="text-xs text-gray-700 truncate">{file.name}</span>
-                    <span className="text-xs text-gray-400 flex-shrink-0">{(file.size / 1024 / 1024).toFixed(1)}MB</span>
+                    <Film className="h-3.5 w-3.5 text-stone-400 flex-shrink-0" />
+                    <span className="text-xs text-stone-700 truncate">{file.name}</span>
+                    <span className="text-xs text-stone-400 flex-shrink-0">{(file.size / 1024 / 1024).toFixed(1)}MB</span>
                   </div>
-                  <button onClick={() => removeFile(idx)} className="text-gray-400 hover:text-red-500 flex-shrink-0">
+                  <button onClick={() => removeFile(idx)} className="text-stone-400 hover:text-red-500 flex-shrink-0">
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -214,17 +214,17 @@ export default function VideoUpload() {
         </section>
 
         {/* Right: Uploaded Videos & Analyze */}
-        <section className="bg-white rounded-xl border border-gray-100 p-4 flex flex-col gap-3 min-h-0">
+        <section className="bg-white rounded-xl border border-stone-100 p-4 flex flex-col gap-3 min-h-0">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-gray-900">アップロード済み動画</h2>
+            <h2 className="text-sm font-semibold text-stone-900">アップロード済み動画</h2>
             {uploadedVideos.length > 0 && (
-              <span className="text-xs text-gray-400">{uploadedVideos.length}件</span>
+              <span className="text-xs text-stone-400">{uploadedVideos.length}件</span>
             )}
           </div>
 
           {uploadedVideos.length === 0 ? (
             <div className="flex-1 flex items-center justify-center">
-              <div className="text-center text-gray-300">
+              <div className="text-center text-stone-300">
                 <Film className="h-10 w-10 mx-auto mb-2" />
                 <p className="text-xs">アップロード済み動画がここに表示されます</p>
               </div>
@@ -232,17 +232,17 @@ export default function VideoUpload() {
           ) : (
             <div className="flex-1 space-y-2 overflow-y-auto min-h-0">
               {uploadedVideos.map((video) => (
-                <div key={video.id} className="flex items-center justify-between bg-gray-50 rounded-lg px-3 py-2 gap-2">
+                <div key={video.id} className="flex items-center justify-between bg-stone-50 rounded-lg px-3 py-2 gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <Play className="h-3.5 w-3.5 text-gray-400 flex-shrink-0" />
-                    <span className="text-xs font-medium text-gray-700 truncate">{video.title}</span>
+                    <Play className="h-3.5 w-3.5 text-stone-400 flex-shrink-0" />
+                    <span className="text-xs font-medium text-stone-700 truncate">{video.title}</span>
                   </div>
                   <div className="flex items-center gap-1 flex-shrink-0">
                     <PoseExtractor
                       videoUrl={video.video_url}
                       onComplete={(data) => handleSkeletonExtracted(video.id, data)}
                       buttonLabel="骨格" />
-                    <button onClick={() => removeUploadedVideo(video.id)} className="text-gray-400 hover:text-red-500 p-1">
+                    <button onClick={() => removeUploadedVideo(video.id)} className="text-stone-400 hover:text-red-500 p-1">
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
@@ -255,7 +255,7 @@ export default function VideoUpload() {
             <Button
               onClick={startAnalysis}
               disabled={analyzing}
-              className="w-full gap-2 bg-blue-600 hover:bg-blue-700 flex-shrink-0"
+              className="w-full gap-2 bg-brand-600 hover:bg-brand-700 flex-shrink-0"
               size="lg">
               {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {analyzing ? '分析中...' : '分析を開始する'}

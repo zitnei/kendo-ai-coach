@@ -54,7 +54,7 @@ export default function PlayerQuickCreate({ onCreated }) {
       <button
         type="button"
         onClick={() => setExpanded(true)}
-        className="w-full flex items-center justify-center gap-1.5 text-sm text-blue-600 font-medium py-2 border border-dashed border-blue-200 rounded-lg hover:bg-blue-50/50 transition-colors"
+        className="w-full flex items-center justify-center gap-1.5 text-sm text-brand-600 font-medium py-2 border border-dashed border-brand-200 rounded-lg hover:bg-brand-50/50 transition-colors"
       >
         <Plus className="h-4 w-4" />
         新しい選手を登録
@@ -63,34 +63,34 @@ export default function PlayerQuickCreate({ onCreated }) {
   }
 
   return (
-    <div className="bg-blue-50/40 border border-blue-100 rounded-xl p-4 space-y-3">
-      <div className="flex items-center gap-2 text-blue-700 font-medium text-sm">
+    <div className="bg-brand-50/40 border border-brand-100 rounded-xl p-4 space-y-3">
+      <div className="flex items-center gap-2 text-brand-700 font-medium text-sm">
         <User className="h-4 w-4" />
         新しい選手を登録
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="sm:col-span-2">
-          <label className="text-xs text-gray-600 mb-1 block">名前 *</label>
+          <label className="text-xs text-stone-600 mb-1 block">名前 *</label>
           <Input value={form.name} onChange={e => set('name', e.target.value)} placeholder="選手名" autoFocus />
         </div>
         <div>
-          <label className="text-xs text-gray-600 mb-1 block">段位</label>
+          <label className="text-xs text-stone-600 mb-1 block">段位</label>
           <Input value={form.kendo_grade} onChange={e => set('kendo_grade', e.target.value)} placeholder="例: 三段" />
         </div>
         <div>
-          <label className="text-xs text-gray-600 mb-1 block">年齢</label>
+          <label className="text-xs text-stone-600 mb-1 block">年齢</label>
           <Input type="number" value={form.age} onChange={e => set('age', e.target.value)} placeholder="例: 18" />
         </div>
         <div>
-          <label className="text-xs text-gray-600 mb-1 block">身長（cm）</label>
+          <label className="text-xs text-stone-600 mb-1 block">身長（cm）</label>
           <Input type="number" value={form.height_cm} onChange={e => set('height_cm', e.target.value)} placeholder="例: 170" />
         </div>
         <div>
-          <label className="text-xs text-gray-600 mb-1 block">体重（kg）</label>
+          <label className="text-xs text-stone-600 mb-1 block">体重（kg）</label>
           <Input type="number" value={form.weight_kg} onChange={e => set('weight_kg', e.target.value)} placeholder="例: 65" />
         </div>
         <div>
-          <label className="text-xs text-gray-600 mb-1 block">性別</label>
+          <label className="text-xs text-stone-600 mb-1 block">性別</label>
           <Select value={form.gender} onValueChange={v => set('gender', v)}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -100,7 +100,7 @@ export default function PlayerQuickCreate({ onCreated }) {
           </Select>
         </div>
         <div>
-          <label className="text-xs text-gray-600 mb-1 block">利き手</label>
+          <label className="text-xs text-stone-600 mb-1 block">利き手</label>
           <Select value={form.dominant_hand} onValueChange={v => set('dominant_hand', v)}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -110,11 +110,11 @@ export default function PlayerQuickCreate({ onCreated }) {
           </Select>
         </div>
         <div className="sm:col-span-2">
-          <label className="text-xs text-gray-600 mb-1 block">得意な技・強み</label>
+          <label className="text-xs text-stone-600 mb-1 block">得意な技・強み</label>
           <Input value={form.strengths} onChange={e => set('strengths', e.target.value)} placeholder="例: 面打ちが得意" />
         </div>
         <div className="sm:col-span-2">
-          <label className="text-xs text-gray-600 mb-1 block">課題・弱み</label>
+          <label className="text-xs text-stone-600 mb-1 block">課題・弱み</label>
           <Input value={form.weaknesses} onChange={e => set('weaknesses', e.target.value)} placeholder="例: 小手が苦手" />
         </div>
       </div>

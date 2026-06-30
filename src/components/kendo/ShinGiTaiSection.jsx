@@ -2,27 +2,27 @@ import React from 'react';
 
 const CATEGORY_COLORS = {
   gi: {
-    headerBg: 'from-blue-500 to-indigo-600',
-    bar: 'bg-blue-500',
-    text: 'text-blue-600',
+    headerBg: 'from-brand-500 to-brand-600',
+    bar: 'bg-brand-500',
+    text: 'text-brand-600',
   },
   tai: {
-    headerBg: 'from-emerald-500 to-teal-600',
-    bar: 'bg-emerald-500',
-    text: 'text-emerald-600',
+    headerBg: 'from-[#9aa06a] to-[#6f7d4a]',
+    bar: 'bg-[#7d8a52]',
+    text: 'text-[#5f6a3c]',
   },
   shin: {
-    headerBg: 'from-violet-500 to-purple-600',
-    bar: 'bg-violet-500',
-    text: 'text-violet-600',
+    headerBg: 'from-[#c08552] to-[#9c5a33]',
+    bar: 'bg-[#a86a3c]',
+    text: 'text-[#8a5430]',
   },
 };
 
 function getColor(categoryKey) {
   return CATEGORY_COLORS[categoryKey] || {
-    headerBg: 'from-gray-500 to-gray-600',
-    bar: 'bg-gray-500',
-    text: 'text-gray-600',
+    headerBg: 'from-stone-500 to-stone-600',
+    bar: 'bg-stone-500',
+    text: 'text-stone-600',
   };
 }
 
@@ -37,7 +37,7 @@ export default function ShinGiTaiSection({ categoryKey, categoryName, score, ite
   const color = getColor(categoryKey);
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
+    <div className="bg-white rounded-2xl border border-stone-100 overflow-hidden">
       <div className={`bg-gradient-to-r ${color.headerBg} px-5 py-4`}>
         <div className="flex items-center justify-between text-white">
           <div className="flex items-center gap-4">
@@ -58,22 +58,22 @@ export default function ShinGiTaiSection({ categoryKey, categoryName, score, ite
           items.map((item, idx) => (
             <div key={idx}>
               <div className="flex items-center justify-between mb-1">
-                <span className="text-sm font-medium text-gray-700">{item.name}</span>
-                <span className={`text-sm font-bold ${color.text}`}>{item.score}<span className="text-xs text-gray-400 ml-0.5">/100</span></span>
+                <span className="text-sm font-medium text-stone-700">{item.name}</span>
+                <span className={`text-sm font-bold ${color.text}`}>{item.score}<span className="text-xs text-stone-400 ml-0.5">/100</span></span>
               </div>
-              <div className="w-full bg-gray-200 rounded-full h-2 mb-1.5">
+              <div className="w-full bg-stone-200 rounded-full h-2 mb-1.5">
                 <div
                   className={`h-2 rounded-full transition-all duration-700 ${color.bar}`}
                   style={{ width: `${item.score}%` }}
                 />
               </div>
               {item.comment && (
-                <p className="text-xs text-gray-500 leading-relaxed">{item.comment}</p>
+                <p className="text-xs text-stone-500 leading-relaxed">{item.comment}</p>
               )}
             </div>
           ))
         ) : (
-          <p className="text-sm text-gray-400">データがありません</p>
+          <p className="text-sm text-stone-400">データがありません</p>
         )}
       </div>
     </div>

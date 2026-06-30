@@ -5,10 +5,10 @@ import { Button } from '@/components/ui/button';
 import logo from '@/assets/logo1.png';
 
 const ACTIONS = [
-{ path: '/upload', label: '動画アップロード', desc: '練習動画を分析', icon: Upload, color: 'from-blue-500 to-blue-600' },
-{ path: '/players', label: '選手管理', desc: 'プロフィール登録', icon: Users, color: 'from-purple-500 to-purple-600' },
-{ path: '/analyses', label: '分析一覧', desc: '結果を確認', icon: ListChecks, color: 'from-emerald-500 to-emerald-600' },
-{ path: '/progress', label: '成長推移', desc: 'スコア変化を比較', icon: TrendingUp, color: 'from-orange-500 to-orange-600' }];
+{ path: '/upload', label: '動画アップロード', desc: '練習動画を分析', icon: Upload, color: 'from-[#c8a259] to-[#a87c38]' },
+{ path: '/players', label: '選手管理', desc: 'プロフィール登録', icon: Users, color: 'from-[#9aa06a] to-[#6f7d4a]' },
+{ path: '/analyses', label: '分析一覧', desc: '結果を確認', icon: ListChecks, color: 'from-[#c48f5f] to-[#a8693c]' },
+{ path: '/progress', label: '成長推移', desc: 'スコア変化を比較', icon: TrendingUp, color: 'from-[#b3906e] to-[#856044]' }];
 
 
 const FEATURES = [
@@ -23,19 +23,20 @@ export default function Home() {
     <div className="flex flex-col" style={{ minHeight: 'calc(100vh - 120px)' }}>
       {/* Hero — compact */}
       <div className="flex-1 flex flex-col items-center justify-center text-center py-8 gap-4 sm:gap-5 md:gap-0 md:py-8">
-        <div className="inline-flex items-center gap-2 bg-blue-50 text-blue-700 text-xs font-medium py-1 rounded-full px-4">
-          <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
+        <div className="inline-flex items-center gap-2 border border-brand-300/70 text-brand-700 text-xs font-medium tracking-[0.18em] py-1 rounded-full px-4 bg-brand-50/40">
+          <span className="w-1.5 h-1.5 rounded-full bg-brand-500 animate-pulse" />
           AI剣道フォーム分析
         </div>
-        <h1 className="md:mb-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+        <h1 className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
           <img src={logo} alt="剣道AIコーチ" className="h-16 sm:h-20 w-auto" />
-          <span className="text-3xl sm:text-4xl font-bold tracking-tight text-gray-900">
+          <span className="font-display text-3xl sm:text-4xl font-bold tracking-wide text-stone-800">
             剣道AIコーチ
-            <span className="ml-1 text-base font-normal text-gray-400 align-middle">(仮)</span>
+            <span className="ml-1 text-base font-normal text-brand-600/70 align-middle">(仮)</span>
           </span>
         </h1>
-        <p className="text-sm text-gray-500 max-w-md mx-auto">練習動画をアップロードするだけで、AIが心技体を多角的に分析。</p>
-        <p className="text-sm text-gray-500 max-w-md mx-auto md:mb-6">
+        <span className="block h-px w-12 bg-brand-400/70 md:mb-4" />
+        <p className="text-sm text-stone-500 max-w-md mx-auto">練習動画をアップロードするだけで、AIが心技体を多角的に分析。</p>
+        <p className="text-sm text-stone-500 max-w-md mx-auto md:mb-6">
           選手のプロフィールを踏まえ、技術・体力・メンタル12項目を評価し、パーソナライズされた練習メニューを提案します。
         </p>
 
@@ -60,7 +61,7 @@ export default function Home() {
           {FEATURES.map((f) => {
             const Icon = f.icon;
             return (
-              <span key={f.label} className="inline-flex items-center gap-1.5 text-xs text-gray-400 bg-white border border-gray-100 px-2.5 py-1 rounded-full">
+              <span key={f.label} className="inline-flex items-center gap-1.5 text-xs text-stone-400 bg-white border border-stone-100 px-2.5 py-1 rounded-full">
                 <Icon className="h-3 w-3" />
                 {f.label}
               </span>);

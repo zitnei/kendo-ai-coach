@@ -8,7 +8,7 @@ import { useToast } from '@/components/ui/use-toast';
 
 const STATUS_CONFIG = {
   completed: { icon: CheckCircle, label: '完了', color: 'text-emerald-600 bg-emerald-50' },
-  processing: { icon: Loader2, label: '処理中', color: 'text-blue-600 bg-blue-50', spin: true },
+  processing: { icon: Loader2, label: '処理中', color: 'text-brand-600 bg-brand-50', spin: true },
   pending: { icon: Clock, label: '待機中', color: 'text-amber-600 bg-amber-50' },
   error: { icon: AlertCircle, label: 'エラー', color: 'text-red-600 bg-red-50' },
 };
@@ -61,7 +61,7 @@ export default function AnalysisList() {
   if (loading) {
     return (
       <div className="flex justify-center py-20">
-        <Loader2 className="h-6 w-6 animate-spin text-gray-300" />
+        <Loader2 className="h-6 w-6 animate-spin text-stone-300" />
       </div>
     );
   }
@@ -129,8 +129,8 @@ export default function AnalysisList() {
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 mb-1">分析一覧</h1>
-          <p className="text-gray-500 text-sm">すべての分析結果を確認できます</p>
+          <h1 className="text-2xl font-bold text-stone-900 mb-1">分析一覧</h1>
+          <p className="text-stone-500 text-sm">すべての分析結果を確認できます</p>
         </div>
         {analyses.length > 0 && (
           <Button
@@ -154,12 +154,12 @@ export default function AnalysisList() {
             onClick={() => setAgeFilter(tab.key)}
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
               ageFilter === tab.key
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'bg-white text-gray-600 border border-gray-200 hover:border-blue-300'
+                ? 'bg-brand-600 text-white shadow-sm'
+                : 'bg-white text-stone-600 border border-stone-200 hover:border-brand-300'
             }`}
           >
             {tab.label}
-            <span className={`ml-1.5 text-xs ${ageFilter === tab.key ? 'opacity-80' : 'text-gray-400'}`}>
+            <span className={`ml-1.5 text-xs ${ageFilter === tab.key ? 'opacity-80' : 'text-stone-400'}`}>
               {tab.key === 'all' ? analyses.length : analyses.filter(a => a.age_category === tab.key).length}
             </span>
           </button>
@@ -167,10 +167,10 @@ export default function AnalysisList() {
       </div>
 
       {filteredAnalyses.length === 0 ? (
-        <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
-          <BarChart3 className="h-10 w-10 text-gray-200 mx-auto mb-3" />
-          <p className="text-gray-400 mb-4">このカテゴリーの分析結果はありません</p>
-          <Link to="/upload" className="text-blue-600 text-sm font-medium hover:underline">
+        <div className="text-center py-16 bg-white rounded-2xl border border-stone-100">
+          <BarChart3 className="h-10 w-10 text-stone-200 mx-auto mb-3" />
+          <p className="text-stone-400 mb-4">このカテゴリーの分析結果はありません</p>
+          <Link to="/upload" className="text-brand-600 text-sm font-medium hover:underline">
             動画をアップロードして分析を始める →
           </Link>
         </div>
@@ -186,8 +186,8 @@ export default function AnalysisList() {
               <Link
                 key={analysis.id}
                 to={analysis.status === 'completed' ? `/analysis/${analysis.id}` : '#'}
-                className={`block bg-white rounded-xl border border-gray-100 p-4 transition-all
-                  ${analysis.status === 'completed' ? 'hover:shadow-md hover:border-blue-100 cursor-pointer' : 'opacity-80'}`}
+                className={`block bg-white rounded-xl border border-stone-100 p-4 transition-all
+                  ${analysis.status === 'completed' ? 'hover:shadow-md hover:border-brand-100 cursor-pointer' : 'opacity-80'}`}
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3 min-w-0">
@@ -199,7 +199,7 @@ export default function AnalysisList() {
                       <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${
                         analysis.age_category === 'child'
                           ? 'text-orange-600 bg-orange-50'
-                          : 'text-indigo-600 bg-indigo-50'
+                          : 'text-brand-600 bg-brand-50'
                       }`}>
                         {analysis.age_category === 'child' ? '子供' : '大人'}
                       </span>
@@ -220,16 +220,16 @@ export default function AnalysisList() {
                           <button onClick={(e) => handleSaveRename(e, analysis.id)} className="text-emerald-600 hover:bg-emerald-50 p-1 rounded">
                             <Check className="h-4 w-4" />
                           </button>
-                          <button onClick={handleCancelRename} className="text-gray-400 hover:bg-gray-100 p-1 rounded">
+                          <button onClick={handleCancelRename} className="text-stone-400 hover:bg-stone-100 p-1 rounded">
                             <X className="h-4 w-4" />
                           </button>
                         </div>
                       ) : (
                         <>
-                          <p className="text-sm font-medium text-gray-900 truncate">
+                          <p className="text-sm font-medium text-stone-900 truncate">
                             {analysis.title || userVideo?.title || '動画'}
                           </p>
-                          <p className="text-xs text-gray-400">
+                          <p className="text-xs text-stone-400">
                             {players[analysis.player_id]?.name ? `${players[analysis.player_id].name} · ` : ''}vs {refVideo?.title || 'お手本'} · {new Date(analysis.created_date).toLocaleDateString('ja-JP')}
                           </p>
                         </>
@@ -240,22 +240,22 @@ export default function AnalysisList() {
                   <div className="flex items-center gap-3">
                     {analysis.status === 'completed' && analysis.total_score != null && (
                       <div className="text-right">
-                        <span className="text-2xl font-bold text-gray-900">{analysis.total_score}</span>
-                        <span className="text-xs text-gray-400 ml-0.5">/100</span>
+                        <span className="text-2xl font-bold text-stone-900">{analysis.total_score}</span>
+                        <span className="text-xs text-stone-400 ml-0.5">/100</span>
                       </div>
                     )}
                     {editingId !== analysis.id && (
                       <div className="flex items-center gap-1">
-                        <button onClick={(e) => handleStartRename(e, analysis)} className="text-gray-300 hover:text-blue-600 p-1 rounded hover:bg-blue-50 transition-colors">
+                        <button onClick={(e) => handleStartRename(e, analysis)} className="text-stone-300 hover:text-brand-600 p-1 rounded hover:bg-brand-50 transition-colors">
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
-                        <button onClick={(e) => handleDelete(e, analysis.id)} className="text-gray-300 hover:text-red-600 p-1 rounded hover:bg-red-50 transition-colors">
+                        <button onClick={(e) => handleDelete(e, analysis.id)} className="text-stone-300 hover:text-red-600 p-1 rounded hover:bg-red-50 transition-colors">
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     )}
                     {analysis.status === 'completed' && editingId !== analysis.id && (
-                      <ArrowRight className="h-4 w-4 text-gray-300" />
+                      <ArrowRight className="h-4 w-4 text-stone-300" />
                     )}
                     {analysis.status === 'error' && analysis.error_message && (
                       <span className="text-xs text-red-400 max-w-[200px] truncate">{analysis.error_message}</span>

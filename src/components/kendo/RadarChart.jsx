@@ -15,10 +15,10 @@ export default function RadarChart({ scores }) {
   return (
     <ResponsiveContainer width="100%" height={320}>
       <ReRadarChart cx="50%" cy="50%" outerRadius="65%" data={data}>
-        <PolarGrid stroke="#e5e7eb" />
-        <PolarAngleAxis dataKey="subject" tick={{ fill: '#6b7280', fontSize: 11 }} />
-        <PolarRadiusAxis angle={90} domain={[0, 100]} tick={{ fill: '#9ca3af', fontSize: 10 }} />
-        <Radar name="スコア" dataKey="score" stroke="#3b82f6" fill="#3b82f6" fillOpacity={0.25} strokeWidth={2} />
+        <PolarGrid stroke="#e3dac7" />
+        <PolarAngleAxis dataKey="subject" tick={{ fill: '#6f6757', fontSize: 11 }} />
+        <PolarRadiusAxis angle={90} domain={[0, 100]} tick={{ fill: '#a89f8c', fontSize: 10 }} />
+        <Radar name="スコア" dataKey="score" stroke="#a87c38" fill="#b98f42" fillOpacity={0.28} strokeWidth={2} />
       </ReRadarChart>
     </ResponsiveContainer>
   );

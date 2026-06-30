@@ -20,9 +20,9 @@ export default function ReferenceVideoPlayer({ videoUrl, label }) {
             frameBorder="0"
           />
         </div>
-        <div className="bg-gray-900 px-3 py-2 flex items-center gap-2">
+        <div className="bg-stone-900 px-3 py-2 flex items-center gap-2">
           <Youtube className="h-4 w-4 text-red-600" />
-          <span className="text-xs text-gray-300 font-medium">{label || 'お手本動画'}</span>
+          <span className="text-xs text-stone-300 font-medium">{label || 'お手本動画'}</span>
         </div>
       </div>
     );
