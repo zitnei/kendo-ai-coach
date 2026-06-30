@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { base44 } from '@/api/base44Client';
-import { Upload, Video, Loader2, Trash2, CheckCircle, ExternalLink, ChevronDown, Youtube, ListVideo } from 'lucide-react';
+import { Upload, Video, Loader2, Trash2, CheckCircle, ExternalLink, ChevronDown, Youtube } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -9,13 +9,24 @@ import PoseExtractor from '@/components/kendo/PoseExtractor';
 import VideoThumbnail, { isYouTubePlaylist, getYouTubeId } from '@/components/kendo/VideoThumbnail';
 import VideoCard from '@/components/kendo/VideoCard';
 
-// 一括登録用のお手本動画データ（先生ごとのYouTube動画ID）
-const SEED_MASTERS = [
+// 固定のお手本動画（バックエンド登録不要で常に表示）
+const STATIC_REF_VIDEOS = [
   { master: '東良美 範士八段', grade: '範士八段', ids: ['9ECDr9m7BgI'] },
   { master: '中村孝則八段', grade: '八段', ids: ['hVMBmRoVfUY', 'X1khQT_lepo', 'UDO6rQWaGrY', '7D09AqXxTsE', 'QESrNzoNLFk'] },
   { master: '古川和男八段', grade: '八段', ids: ['ZDMp9Ew2qTo', 'BB_SgTAbOhw', 'WgcpyIIXGkE'] },
   { master: '鍋山隆弘八段', grade: '八段', ids: ['gWwCV4ZxDVo', 'Mw2DoAAqs9I', '1tLePV6fnYk'] },
-];
+].flatMap(g => g.ids.map((id, i) => ({
+  id: `static-${id}`,
+  _static: true,
+  title: `${g.master} お手本${i + 1}`,
+  master_name: g.master,
+  grade: g.grade,
+  video_url: `https://www.youtube.com/watch?v=${id}`,
+  source_url: `https://www.youtube.com/watch?v=${id}`,
+  technique_type: 'men',
+  category: 'training',
+  status: 'uploaded',
+})));
 
 export default function ReferenceVideos() {
   const { toast } = useToast();
@@ -32,7 +43,6 @@ export default function ReferenceVideos() {
   const [category, setCategory] = useState('training');
   const [activeCategory, setActiveCategory] = useState('all');
   const [file, setFile] = useState(null);
-  const [seeding, setSeeding] = useState(false);
 
   const checkVideoValidity = async (v) => {
     const url = v.source_url || v.video_url;
@@ -63,21 +73,7 @@ export default function ReferenceVideos() {
     setLoading(false);
   };
 
-  useEffect(() => {
-    (async () => {
-      try {
-        if (!localStorage.getItem('ref_videos_seeded')) {
-          const created = await seedMissingVideos();
-          localStorage.setItem('ref_videos_seeded', '1');
-          if (created > 0) toast({ title: `${created}件のお手本動画を登録しました` });
-        }
-      } catch (err) {
-        console.error('お手本動画の自動登録に失敗', err);
-      }
-      loadVideos();
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  useEffect(() => { loadVideos(); }, []);
 
   const handleUpload = async () => {
     if (!file || !title) {
@@ -111,49 +107,6 @@ export default function ReferenceVideos() {
       toast({ title: '登録に失敗しました', description: err.message, variant: 'destructive' });
     }
     setUploading(false);
-  };
-
-  // 未登録のお手本動画だけを作成し、作成件数を返す（動画IDで重複チェック）
-  const seedMissingVideos = async () => {
-    const existing = await base44.entities.ReferenceVideo.list();
-    const existingIds = new Set();
-    existing.forEach(v => {
-      [getYouTubeId(v.video_url), getYouTubeId(v.source_url)].forEach(id => { if (id) existingIds.add(id); });
-    });
-    let created = 0;
-    for (const group of SEED_MASTERS) {
-      let n = 0;
-      for (const id of group.ids) {
-        n++;
-        if (existingIds.has(id)) continue;
-        const url = `https://www.youtube.com/watch?v=${id}`;
-        await base44.entities.ReferenceVideo.create({
-          title: `${group.master} お手本${n}`,
-          master_name: group.master,
-          grade: group.grade,
-          video_url: url,
-          source_url: url,
-          technique_type: 'men',
-          category: 'training',
-          status: 'uploaded',
-        });
-        existingIds.add(id);
-        created++;
-      }
-    }
-    return created;
-  };
-
-  const handleSeed = async () => {
-    setSeeding(true);
-    try {
-      const created = await seedMissingVideos();
-      toast({ title: created > 0 ? `${created}件のお手本動画を登録しました` : 'すべて登録済みです' });
-      loadVideos();
-    } catch (err) {
-      toast({ title: '一括登録に失敗しました', description: err.message, variant: 'destructive' });
-    }
-    setSeeding(false);
   };
 
   const handleDelete = async (id) => {
@@ -205,12 +158,22 @@ export default function ReferenceVideos() {
     '鍋山隆弘八段',
   ];
 
-  // Filter to valid videos only, then group: playlist URLs go into 再生リスト, others by master_name
+  // 固定動画を常に表示しつつ、バックエンド動画を追加（再生リストは playlist へ）
   const groupedVideos = useMemo(() => {
     const groups = {};
     PREDEFINED_MASTERS.forEach(m => { groups[m] = []; });
+    const staticIds = new Set();
+    STATIC_REF_VIDEOS.forEach((v) => {
+      const key = v.master_name || 'その他';
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(v);
+      const yid = getYouTubeId(v.video_url);
+      if (yid) staticIds.add(yid);
+    });
     const filtered = validIds ? videos.filter(v => validIds[v.id]) : [];
     filtered.forEach((v) => {
+      const yid = getYouTubeId(v.video_url) || getYouTubeId(v.source_url);
+      if (yid && staticIds.has(yid)) return; // 固定動画と重複する分はスキップ
       let key;
       if (isYouTubePlaylist(v.source_url) || isYouTubePlaylist(v.video_url)) {
         key = '再生リスト';
@@ -264,27 +227,15 @@ export default function ReferenceVideos() {
           <h1 className="text-2xl font-bold text-stone-900 mb-1">お手本動画管理</h1>
           <p className="text-stone-500 text-sm">権利確認済みのお手本動画を登録・管理します</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleSeed}
-            disabled={seeding}
-            className="gap-1.5">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setShowUploadForm(!showUploadForm)}
+          className="gap-1.5">
 
-            {seeding ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListVideo className="h-4 w-4" />}
-            一括登録
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setShowUploadForm(!showUploadForm)}
-            className="gap-1.5">
-
-            <Upload className="h-4 w-4" />
-            {showUploadForm ? '閉じる' : '新規登録'}
-          </Button>
-        </div>
+          <Upload className="h-4 w-4" />
+          {showUploadForm ? '閉じる' : '新規登録'}
+        </Button>
       </div>
 
       {/* Upload Form — collapsible */}
@@ -448,7 +399,7 @@ export default function ReferenceVideos() {
                 key={video.id}
                 video={video}
                 techniqueLabel={TECHNIQUE_LABELS[video.technique_type] || video.technique_type}
-                onDelete={handleDelete}
+                onDelete={video._static ? undefined : handleDelete}
               />
             ))}
           </div>

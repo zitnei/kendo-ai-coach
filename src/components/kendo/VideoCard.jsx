@@ -12,14 +12,16 @@ export default function VideoCard({ video, techniqueLabel, onDelete }) {
       <div className="p-3 flex-1">
         <div className="flex items-start justify-between gap-1">
           <h3 className="font-medium text-stone-900 text-sm leading-tight">{video.title}</h3>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => onDelete(video.id)}
-            className="h-6 w-6 text-stone-300 hover:text-red-500 flex-shrink-0"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
+          {onDelete && (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => onDelete(video.id)}
+              className="h-6 w-6 text-stone-300 hover:text-red-500 flex-shrink-0"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          )}
         </div>
         <div className="flex items-center flex-wrap gap-1.5 mt-1.5">
           <span className="text-xs bg-brand-50 text-brand-700 px-1.5 py-0.5 rounded">
