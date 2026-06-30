@@ -48,10 +48,10 @@ export default function AppLayout() {
 
       {/* 左サイドバー — 固定。普段はアイコンだけの細い状態で、ホバー/タップで横に広がる */}
       <aside
-        className={`group fixed left-0 top-14 bottom-0 z-40 flex flex-col px-2 pt-3 pb-4 bg-[#f3eee3]/95 backdrop-blur-md border-r border-[#e3dac7] overflow-hidden transition-[width] duration-300 ease-out
+        className={`group fixed left-0 top-14 bottom-0 z-40 flex flex-col px-2 pt-3 pb-4 bg-[#2b2926]/95 backdrop-blur-md border-r border-black/30 overflow-hidden transition-[width] duration-300 ease-out
           ${pinned
-            ? 'w-60 shadow-xl shadow-black/5'
-            : 'w-16 hover:w-60 hover:shadow-xl hover:shadow-black/5'}`}
+            ? 'w-60 shadow-xl shadow-black/30'
+            : 'w-16 hover:w-60 hover:shadow-xl hover:shadow-black/30'}`}
       >
         {/* 開閉トグル（タッチ操作用） */}
         <button
@@ -59,7 +59,7 @@ export default function AppLayout() {
           onClick={() => setPinned(v => !v)}
           aria-label={pinned ? 'メニューを閉じる' : 'メニューを開く'}
           aria-pressed={pinned}
-          className="flex items-center gap-3 h-10 px-3 mb-2 rounded-lg border border-[#ddd2bf] bg-white/60 text-stone-500 shadow-sm transition-all hover:bg-white hover:text-stone-800 hover:border-brand-300 active:translate-y-px"
+          className="flex items-center gap-3 h-10 px-3 mb-2 rounded-lg border border-white/10 bg-white/5 text-stone-300 shadow-sm transition-all hover:bg-white/10 hover:text-white hover:border-white/20 active:translate-y-px"
         >
           {pinned
             ? <ChevronLeft className="h-5 w-5 shrink-0" />
@@ -78,8 +78,8 @@ export default function AppLayout() {
                 title={item.label}
                 className={`flex items-center gap-3 h-11 rounded-lg px-3 text-sm font-semibold border shadow-sm transition-all active:translate-y-px
                   ${active
-                    ? 'bg-brand-600 border-brand-700 text-white shadow-brand-700/20'
-                    : 'bg-white/80 border-[#ddd2bf] text-stone-700 hover:bg-white hover:border-brand-400 hover:text-brand-700 hover:shadow'}`}
+                    ? 'bg-brand-600 border-brand-500 text-white shadow-black/20'
+                    : 'bg-white/10 border-white/10 text-stone-100 hover:bg-white/20 hover:border-brand-400/60 hover:text-white hover:shadow'}`}
               >
                 <Icon className="h-5 w-5 shrink-0" />
                 <span className={labelCls}>{item.label}</span>
