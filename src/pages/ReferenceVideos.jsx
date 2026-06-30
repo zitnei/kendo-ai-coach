@@ -333,7 +333,7 @@ export default function ReferenceVideos() {
       }
 
       {/* Master Tabs */}
-      {!loading && masterNames.length > 0 &&
+      {masterNames.length > 0 &&
       <div className="flex flex-wrap gap-2">
           {masterNames.map((name) =>
         <button
@@ -355,7 +355,7 @@ export default function ReferenceVideos() {
       }
 
       {/* Sub Tabs — 試合 / トレーニング (only for non-playlist masters) */}
-      {!loading && !isPlaylistTab && activeMasterVideos.length > 0 && (
+      {!isPlaylistTab && activeMasterVideos.length > 0 && (
         <div className="flex gap-2">
           {CATEGORY_TABS.map((tab) => {
             const count = tab.key === 'all'
@@ -381,18 +381,9 @@ export default function ReferenceVideos() {
         </div>
       )}
 
-      {/* Video List — grouped by active master + category */}
+      {/* Video List — grouped by active master + category（固定動画は読み込みを待たず即表示） */}
       <section>
-        {loading ?
-        <div className="flex justify-center py-12">
-            <Loader2 className="h-6 w-6 animate-spin text-stone-300" />
-          </div> :
-        categoryFilteredVideos.length === 0 ?
-        <div className="text-center py-12 bg-white rounded-2xl border border-stone-100">
-            <Video className="h-10 w-10 text-stone-200 mx-auto mb-3" />
-            <p className="text-stone-400">お手本動画はまだ登録されていません</p>
-          </div> :
-
+        {categoryFilteredVideos.length > 0 ?
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {categoryFilteredVideos.map((video) => (
               <VideoCard
@@ -402,6 +393,14 @@ export default function ReferenceVideos() {
                 onDelete={video._static ? undefined : handleDelete}
               />
             ))}
+          </div> :
+        loading ?
+        <div className="flex justify-center py-12">
+            <Loader2 className="h-6 w-6 animate-spin text-stone-300" />
+          </div> :
+        <div className="text-center py-12 bg-white rounded-2xl border border-stone-100">
+            <Video className="h-10 w-10 text-stone-200 mx-auto mb-3" />
+            <p className="text-stone-400">お手本動画はまだ登録されていません</p>
           </div>
         }
       </section>
