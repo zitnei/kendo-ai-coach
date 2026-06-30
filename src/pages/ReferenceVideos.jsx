@@ -41,7 +41,8 @@ export default function ReferenceVideos() {
     if (!vid) return { id: v.id, valid: true };
     try {
       const res = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${vid}&format=json`);
-      return { id: v.id, valid: res.ok };
+      // 404（削除済み）のみ非表示。埋め込み制限(401)等は表示する
+      return { id: v.id, valid: res.status !== 404 };
     } catch {
       return { id: v.id, valid: true };
     }
@@ -62,7 +63,21 @@ export default function ReferenceVideos() {
     setLoading(false);
   };
 
-  useEffect(() => {loadVideos();}, []);
+  useEffect(() => {
+    (async () => {
+      try {
+        if (!localStorage.getItem('ref_videos_seeded')) {
+          const created = await seedMissingVideos();
+          localStorage.setItem('ref_videos_seeded', '1');
+          if (created > 0) toast({ title: `${created}件のお手本動画を登録しました` });
+        }
+      } catch (err) {
+        console.error('お手本動画の自動登録に失敗', err);
+      }
+      loadVideos();
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleUpload = async () => {
     if (!file || !title) {
@@ -98,35 +113,41 @@ export default function ReferenceVideos() {
     setUploading(false);
   };
 
+  // 未登録のお手本動画だけを作成し、作成件数を返す（動画IDで重複チェック）
+  const seedMissingVideos = async () => {
+    const existing = await base44.entities.ReferenceVideo.list();
+    const existingIds = new Set();
+    existing.forEach(v => {
+      [getYouTubeId(v.video_url), getYouTubeId(v.source_url)].forEach(id => { if (id) existingIds.add(id); });
+    });
+    let created = 0;
+    for (const group of SEED_MASTERS) {
+      let n = 0;
+      for (const id of group.ids) {
+        n++;
+        if (existingIds.has(id)) continue;
+        const url = `https://www.youtube.com/watch?v=${id}`;
+        await base44.entities.ReferenceVideo.create({
+          title: `${group.master} お手本${n}`,
+          master_name: group.master,
+          grade: group.grade,
+          video_url: url,
+          source_url: url,
+          technique_type: 'men',
+          category: 'training',
+          status: 'uploaded',
+        });
+        existingIds.add(id);
+        created++;
+      }
+    }
+    return created;
+  };
+
   const handleSeed = async () => {
     setSeeding(true);
     try {
-      const existing = await base44.entities.ReferenceVideo.list();
-      const existingIds = new Set();
-      existing.forEach(v => {
-        [getYouTubeId(v.video_url), getYouTubeId(v.source_url)].forEach(id => { if (id) existingIds.add(id); });
-      });
-      let created = 0;
-      for (const group of SEED_MASTERS) {
-        let n = 0;
-        for (const id of group.ids) {
-          n++;
-          if (existingIds.has(id)) continue;
-          const url = `https://www.youtube.com/watch?v=${id}`;
-          await base44.entities.ReferenceVideo.create({
-            title: `${group.master} お手本${n}`,
-            master_name: group.master,
-            grade: group.grade,
-            video_url: url,
-            source_url: url,
-            technique_type: 'men',
-            category: 'training',
-            status: 'uploaded',
-          });
-          existingIds.add(id);
-          created++;
-        }
-      }
+      const created = await seedMissingVideos();
       toast({ title: created > 0 ? `${created}件のお手本動画を登録しました` : 'すべて登録済みです' });
       loadVideos();
     } catch (err) {
