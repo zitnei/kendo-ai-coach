@@ -130,7 +130,13 @@ export default function ReferenceVideos() {
 
   const TECHNIQUE_LABELS = { men: '面', kote: '小手', do: '胴', tsuki: '突き' };
 
-  const PREDEFINED_MASTERS = ['東良美 範士八段', '剣道新八段 中村孝則先生'];
+  const PREDEFINED_MASTERS = [
+    '東良美 範士八段',
+    '中村孝則八段',
+    '栗田和一郎八段',
+    '古川和男八段',
+    '鍋山隆弘八段',
+  ];
 
   // Filter to valid videos only, then group: playlist URLs go into 再生リスト, others by master_name
   const groupedVideos = useMemo(() => {
