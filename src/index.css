@@ -29,7 +29,7 @@
     --chart-4: 205 20% 44%;
     --chart-5: 45 32% 60%;
     --radius: 0.5rem;
-    --font-mincho: "Hiragino Mincho ProN", "Hiragino Mincho Pro", "ヒラギノ明朝 ProN", "HiraMinProN-W3", "Hiragino Mincho", 'Shippori Mincho', 'Noto Serif JP', serif;
+    --font-mincho: 'Zen Old Mincho', "Hiragino Mincho ProN", "ヒラギノ明朝 ProN", 'Shippori Mincho', 'Noto Serif JP', serif;
     --font-heading: var(--font-mincho);
     --font-body: var(--font-mincho);
     --font-display: var(--font-mincho);
