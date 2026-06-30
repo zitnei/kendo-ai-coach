@@ -22,9 +22,9 @@ export default function AppLayout() {
     base44.auth.logout('/login');
   };
 
-  // ラベルの表示制御（固定時は常に表示、それ以外はホバー/フォーカスで「ひょっこり」表示）
+  // ラベルの表示制御（固定時は常に表示、それ以外はホバー中だけ「ひょっこり」表示）
   const labelCls = `whitespace-nowrap transition-opacity duration-200 ${
-    pinned ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+    pinned ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
   }`;
 
   return (
@@ -51,7 +51,7 @@ export default function AppLayout() {
         className={`group fixed left-0 top-14 bottom-0 z-40 flex flex-col px-2 pt-3 pb-4 bg-[#f3eee3]/95 backdrop-blur-md border-r border-[#e3dac7] overflow-hidden transition-[width] duration-300 ease-out
           ${pinned
             ? 'w-60 shadow-xl shadow-black/5'
-            : 'w-16 hover:w-60 focus-within:w-60 hover:shadow-xl hover:shadow-black/5'}`}
+            : 'w-16 hover:w-60 hover:shadow-xl hover:shadow-black/5'}`}
       >
         {/* 開閉トグル（タッチ操作用） */}
         <button
