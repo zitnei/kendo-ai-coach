@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { base44 } from '@/api/base44Client';
-import { Upload, Video, Loader2, Trash2, CheckCircle, ExternalLink, ChevronDown, Youtube } from 'lucide-react';
+import { Upload, Video, Loader2, Trash2, CheckCircle, ExternalLink, ChevronDown, Youtube, ListVideo } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -8,6 +8,14 @@ import { useToast } from '@/components/ui/use-toast';
 import PoseExtractor from '@/components/kendo/PoseExtractor';
 import VideoThumbnail, { isYouTubePlaylist, getYouTubeId } from '@/components/kendo/VideoThumbnail';
 import VideoCard from '@/components/kendo/VideoCard';
+
+// 一括登録用のお手本動画データ（先生ごとのYouTube動画ID）
+const SEED_MASTERS = [
+  { master: '東良美 範士八段', grade: '範士八段', ids: ['9ECDr9m7BgI'] },
+  { master: '中村孝則八段', grade: '八段', ids: ['hVMBmRoVfUY', 'X1khQT_lepo', 'UDO6rQWaGrY', '7D09AqXxTsE', 'QESrNzoNLFk'] },
+  { master: '古川和男八段', grade: '八段', ids: ['ZDMp9Ew2qTo', 'BB_SgTAbOhw', 'WgcpyIIXGkE'] },
+  { master: '鍋山隆弘八段', grade: '八段', ids: ['gWwCV4ZxDVo', 'Mw2DoAAqs9I', '1tLePV6fnYk'] },
+];
 
 export default function ReferenceVideos() {
   const { toast } = useToast();
@@ -24,6 +32,7 @@ export default function ReferenceVideos() {
   const [category, setCategory] = useState('training');
   const [activeCategory, setActiveCategory] = useState('all');
   const [file, setFile] = useState(null);
+  const [seeding, setSeeding] = useState(false);
 
   const checkVideoValidity = async (v) => {
     const url = v.source_url || v.video_url;
@@ -87,6 +96,43 @@ export default function ReferenceVideos() {
       toast({ title: '登録に失敗しました', description: err.message, variant: 'destructive' });
     }
     setUploading(false);
+  };
+
+  const handleSeed = async () => {
+    setSeeding(true);
+    try {
+      const existing = await base44.entities.ReferenceVideo.list();
+      const existingIds = new Set();
+      existing.forEach(v => {
+        [getYouTubeId(v.video_url), getYouTubeId(v.source_url)].forEach(id => { if (id) existingIds.add(id); });
+      });
+      let created = 0;
+      for (const group of SEED_MASTERS) {
+        let n = 0;
+        for (const id of group.ids) {
+          n++;
+          if (existingIds.has(id)) continue;
+          const url = `https://www.youtube.com/watch?v=${id}`;
+          await base44.entities.ReferenceVideo.create({
+            title: `${group.master} お手本${n}`,
+            master_name: group.master,
+            grade: group.grade,
+            video_url: url,
+            source_url: url,
+            technique_type: 'men',
+            category: 'training',
+            status: 'uploaded',
+          });
+          existingIds.add(id);
+          created++;
+        }
+      }
+      toast({ title: created > 0 ? `${created}件のお手本動画を登録しました` : 'すべて登録済みです' });
+      loadVideos();
+    } catch (err) {
+      toast({ title: '一括登録に失敗しました', description: err.message, variant: 'destructive' });
+    }
+    setSeeding(false);
   };
 
   const handleDelete = async (id) => {
@@ -197,15 +243,27 @@ export default function ReferenceVideos() {
           <h1 className="text-2xl font-bold text-stone-900 mb-1">お手本動画管理</h1>
           <p className="text-stone-500 text-sm">権利確認済みのお手本動画を登録・管理します</p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setShowUploadForm(!showUploadForm)}
-          className="gap-1.5">
-          
-          <Upload className="h-4 w-4" />
-          {showUploadForm ? '閉じる' : '新規登録'}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleSeed}
+            disabled={seeding}
+            className="gap-1.5">
+
+            {seeding ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListVideo className="h-4 w-4" />}
+            一括登録
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowUploadForm(!showUploadForm)}
+            className="gap-1.5">
+
+            <Upload className="h-4 w-4" />
+            {showUploadForm ? '閉じる' : '新規登録'}
+          </Button>
+        </div>
       </div>
 
       {/* Upload Form — collapsible */}
