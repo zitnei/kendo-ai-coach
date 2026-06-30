@@ -29,9 +29,10 @@
     --chart-4: 205 20% 44%;
     --chart-5: 45 32% 60%;
     --radius: 0.5rem;
-    --font-heading: 'Shippori Mincho', 'Noto Serif JP', 'Noto Sans JP', serif;
-    --font-body: 'Noto Sans JP', 'Inter', ui-sans-serif, system-ui, sans-serif;
-    --font-display: 'Shippori Mincho', 'Noto Serif JP', 'Noto Sans JP', serif;
+    --font-mincho: "Hiragino Mincho ProN", "Hiragino Mincho Pro", "ヒラギノ明朝 ProN", "HiraMinProN-W3", "Hiragino Mincho", 'Shippori Mincho', 'Noto Serif JP', serif;
+    --font-heading: var(--font-mincho);
+    --font-body: var(--font-mincho);
+    --font-display: var(--font-mincho);
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
     --sidebar-background: 0 0% 98%;
     --sidebar-foreground: 240 5.3% 26.1%;
