@@ -59,7 +59,7 @@ export default function AppLayout() {
           onClick={() => setPinned(v => !v)}
           aria-label={pinned ? 'メニューを閉じる' : 'メニューを開く'}
           aria-pressed={pinned}
-          className="flex items-center gap-3 h-10 px-3 mb-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100/60"
+          className="flex items-center gap-3 h-10 px-3 mb-2 rounded-lg border border-[#ddd2bf] bg-white/60 text-stone-500 shadow-sm transition-all hover:bg-white hover:text-stone-800 hover:border-brand-300 active:translate-y-px"
         >
           {pinned
             ? <ChevronLeft className="h-5 w-5 shrink-0" />
@@ -67,7 +67,7 @@ export default function AppLayout() {
           <span className={`text-xs font-medium tracking-wide ${labelCls}`}>メニュー</span>
         </button>
 
-        <nav className="flex-1 space-y-1">
+        <nav className="flex-1 space-y-2">
           {NAV_ITEMS.map(item => {
             const Icon = item.icon;
             const active = location.pathname === item.path;
@@ -76,10 +76,10 @@ export default function AppLayout() {
                 key={item.path}
                 to={item.path}
                 title={item.label}
-                className={`flex items-center gap-3 h-11 rounded-lg px-3 text-sm font-medium transition-colors
+                className={`flex items-center gap-3 h-11 rounded-lg px-3 text-sm font-semibold border shadow-sm transition-all active:translate-y-px
                   ${active
-                    ? 'bg-brand-50 text-brand-700'
-                    : 'text-stone-500 hover:text-stone-900 hover:bg-stone-100/60'}`}
+                    ? 'bg-brand-600 border-brand-700 text-white shadow-brand-700/20'
+                    : 'bg-white/80 border-[#ddd2bf] text-stone-700 hover:bg-white hover:border-brand-400 hover:text-brand-700 hover:shadow'}`}
               >
                 <Icon className="h-5 w-5 shrink-0" />
                 <span className={labelCls}>{item.label}</span>
