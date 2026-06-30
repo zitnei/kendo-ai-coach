@@ -4,6 +4,7 @@ import { base44 } from '@/api/base44Client';
 import { Loader2, ArrowLeft, MessageSquare, ExternalLink, User, Award } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import VideoPlayer from '@/components/kendo/VideoPlayer';
+import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
 import ReferenceVideoPlayer from '@/components/kendo/ReferenceVideoPlayer';
 import ShinGiTaiSection from '@/components/kendo/ShinGiTaiSection';
 import PlayerProfileSection from '@/components/kendo/PlayerProfileSection';
@@ -72,6 +73,11 @@ export default function AnalysisDetail() {
     try { scoreDetails = JSON.parse(analysis.score_details); } catch { /* malformed */ }
   }
   const categories = scoreDetails?.categories || [];
+
+  let userSkeleton = null;
+  if (userVideo?.skeleton_data) {
+    try { userSkeleton = JSON.parse(userVideo.skeleton_data); } catch { /* malformed */ }
+  }
 
   return (
     <div className="space-y-8">
@@ -161,7 +167,11 @@ export default function AnalysisDetail() {
           )}
         </div>
         {userVideo?.video_url && (
-          <VideoPlayer videoUrl={userVideo.video_url} label="選手動画" />
+          <SkeletonVideoPlayer
+            videoUrl={userVideo.video_url}
+            label={userSkeleton ? '選手動画（骨格表示）' : '選手動画'}
+            skeletonData={userSkeleton}
+          />
         )}
       </div>
 

@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import PoseExtractor from '@/components/kendo/PoseExtractor';
 import PlayerQuickCreate from '@/components/kendo/PlayerQuickCreate';
+import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
 
 export default function VideoUpload() {
   const navigate = useNavigate();
@@ -230,18 +231,19 @@ export default function VideoUpload() {
               </div>
             </div>
           ) : (
-            <div className="flex-1 space-y-2 overflow-y-auto min-h-0">
+            <div className="flex-1 space-y-3 overflow-y-auto min-h-0">
               {uploadedVideos.map((video) => (
-                <div key={video.id} className="flex items-center justify-between bg-stone-50 rounded-lg px-3 py-2 gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Play className="h-3.5 w-3.5 text-stone-400 flex-shrink-0" />
-                    <span className="text-xs font-medium text-stone-700 truncate">{video.title}</span>
-                  </div>
-                  <div className="flex items-center gap-1 flex-shrink-0">
+                <div key={video.id} className="bg-stone-50 rounded-lg p-2 space-y-2">
+                  {/* 動画を再生して確認・骨格を重ねて表示 */}
+                  <SkeletonVideoPlayer
+                    videoUrl={video.video_url}
+                    label={skeletonData[video.id] ? `${video.title}（骨格表示）` : video.title}
+                    skeletonData={skeletonData[video.id]} />
+                  <div className="flex items-center justify-between gap-2 px-1">
                     <PoseExtractor
                       videoUrl={video.video_url}
                       onComplete={(data) => handleSkeletonExtracted(video.id, data)}
-                      buttonLabel="骨格" />
+                      buttonLabel={skeletonData[video.id] ? '骨格を再抽出' : '骨格を抽出'} />
                     <button onClick={() => removeUploadedVideo(video.id)} className="text-stone-400 hover:text-red-500 p-1">
                       <X className="h-3.5 w-3.5" />
                     </button>
