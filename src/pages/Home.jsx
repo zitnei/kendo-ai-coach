@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3, Users, TrendingUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import logo from '@/assets/logo1.png';
 
 const ACTIONS = [
 { path: '/upload', label: '動画アップロード', desc: '練習動画を分析', icon: Upload, color: 'from-blue-500 to-blue-600' },
@@ -26,7 +27,9 @@ export default function Home() {
           <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
           AI剣道フォーム分析
         </div>
-        <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-gray-900 md:mb-4">Kendo AI Coach</h1>
+        <h1 className="md:mb-4">
+          <img src={logo} alt="剣道AIコーチ" className="h-16 sm:h-20 w-auto mx-auto" />
+        </h1>
         <p className="text-sm text-gray-500 max-w-md mx-auto">練習動画をアップロードするだけで、AIが心技体を多角的に分析。</p>
         <p className="text-sm text-gray-500 max-w-md mx-auto md:mb-6">
           選手のプロフィールを踏まえ、技術・体力・メンタル12項目を評価し、パーソナライズされた練習メニューを提案します。

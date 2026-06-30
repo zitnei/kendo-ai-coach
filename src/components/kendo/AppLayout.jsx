@@ -1,8 +1,9 @@
 import React from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
-import { Home, Upload, ListChecks, Video, LogOut, Shield, Users, TrendingUp } from 'lucide-react';
+import { Home, Upload, ListChecks, Video, LogOut, Users, TrendingUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import logo from '@/assets/logo1.png';
 
 const NAV_ITEMS = [
   { path: '/', label: 'ホーム', icon: Home },
@@ -26,13 +27,8 @@ export default function AppLayout() {
       <header className="sticky top-0 z-50 bg-white/80 backdrop-blur-lg border-b border-gray-100">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="flex items-center justify-between h-14">
-            <Link to="/" className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center">
-                <Shield className="h-4.5 w-4.5 text-white" />
-              </div>
-              <span className="font-bold text-lg tracking-tight bg-gradient-to-r from-gray-900 to-gray-600 bg-clip-text text-transparent">
-                Kendo AI Coach
-              </span>
+            <Link to="/" className="flex items-center">
+              <img src={logo} alt="剣道AIコーチ" className="h-9 w-auto" />
             </Link>
 
             <nav className="hidden md:flex items-center gap-1">
