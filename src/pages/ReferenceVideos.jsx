@@ -303,14 +303,14 @@ export default function ReferenceVideos() {
         <button
           key={name}
           onClick={() => setActiveMaster(name)}
-          className={`px-4 py-2 text-sm font-medium transition-all rounded-lg ${
+          className={`px-4 py-2 text-sm font-semibold border shadow-sm transition-all rounded-lg active:translate-y-px ${
           activeMaster === name ?
-          'bg-stone-900 text-white shadow-sm' :
-          'bg-white text-stone-500 border border-stone-100 hover:border-stone-300'}`
+          'bg-brand-600 border-brand-700 text-white' :
+          'bg-white/80 border-[#ddd2bf] text-stone-700 hover:bg-white hover:border-brand-400 hover:text-brand-700 hover:shadow'}`
           }>
-          
+
               {name}
-              <span className={`ml-1.5 text-xs ${activeMaster === name ? 'text-stone-300' : 'text-stone-400'}`}>
+              <span className={`ml-1.5 text-xs ${activeMaster === name ? 'text-brand-100' : 'text-stone-400'}`}>
                 ({groupedVideos[name].length})
               </span>
             </button>
@@ -329,10 +329,10 @@ export default function ReferenceVideos() {
               <button
                 key={tab.key}
                 onClick={() => setActiveCategory(tab.key)}
-                className={`px-3 py-1.5 text-xs font-medium transition-all rounded-md ${
+                className={`px-3 py-1.5 text-xs font-semibold border shadow-sm transition-all rounded-md active:translate-y-px ${
                   activeCategory === tab.key
-                    ? 'bg-brand-600 text-white shadow-sm'
-                    : 'bg-white text-stone-500 border border-stone-100 hover:border-stone-300'
+                    ? 'bg-brand-600 border-brand-700 text-white'
+                    : 'bg-white/80 border-[#ddd2bf] text-stone-700 hover:bg-white hover:border-brand-400 hover:text-brand-700 hover:shadow'
                 }`}
               >
                 {tab.label}

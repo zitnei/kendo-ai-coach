@@ -152,14 +152,14 @@ export default function AnalysisList() {
           <button
             key={tab.key}
             onClick={() => setAgeFilter(tab.key)}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+            className={`px-4 py-2 rounded-lg text-sm font-semibold border shadow-sm transition-all active:translate-y-px ${
               ageFilter === tab.key
-                ? 'bg-brand-600 text-white shadow-sm'
-                : 'bg-white text-stone-600 border border-stone-200 hover:border-brand-300'
+                ? 'bg-brand-600 border-brand-700 text-white'
+                : 'bg-white/80 border-[#ddd2bf] text-stone-700 hover:bg-white hover:border-brand-400 hover:text-brand-700 hover:shadow'
             }`}
           >
             {tab.label}
-            <span className={`ml-1.5 text-xs ${ageFilter === tab.key ? 'opacity-80' : 'text-stone-400'}`}>
+            <span className={`ml-1.5 text-xs ${ageFilter === tab.key ? 'text-brand-100' : 'text-stone-400'}`}>
               {tab.key === 'all' ? analyses.length : analyses.filter(a => a.age_category === tab.key).length}
             </span>
           </button>
