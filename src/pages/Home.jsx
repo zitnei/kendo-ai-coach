@@ -27,8 +27,12 @@ export default function Home() {
           <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
           AI剣道フォーム分析
         </div>
-        <h1 className="md:mb-4">
-          <img src={logo} alt="剣道AIコーチ" className="h-16 sm:h-20 w-auto mx-auto" />
+        <h1 className="md:mb-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+          <img src={logo} alt="剣道AIコーチ" className="h-16 sm:h-20 w-auto" />
+          <span className="text-3xl sm:text-4xl font-bold tracking-tight text-gray-900">
+            剣道AIコーチ
+            <span className="ml-1 text-base font-normal text-gray-400 align-middle">(仮)</span>
+          </span>
         </h1>
         <p className="text-sm text-gray-500 max-w-md mx-auto">練習動画をアップロードするだけで、AIが心技体を多角的に分析。</p>
         <p className="text-sm text-gray-500 max-w-md mx-auto md:mb-6">

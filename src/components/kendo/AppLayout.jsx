@@ -27,8 +27,12 @@ export default function AppLayout() {
       <header className="sticky top-0 z-50 bg-white/80 backdrop-blur-lg border-b border-gray-100">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="flex items-center justify-between h-14">
-            <Link to="/" className="flex items-center">
+            <Link to="/" className="flex items-center gap-2.5">
               <img src={logo} alt="剣道AIコーチ" className="h-9 w-auto" />
+              <span className="font-bold text-lg tracking-tight bg-gradient-to-r from-gray-900 to-gray-600 bg-clip-text text-transparent">
+                剣道AIコーチ
+                <span className="ml-0.5 text-xs font-normal text-gray-400 align-middle">(仮)</span>
+              </span>
             </Link>
 
             <nav className="hidden md:flex items-center gap-1">
