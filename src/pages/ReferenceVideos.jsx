@@ -13,7 +13,7 @@ import VideoCard from '@/components/kendo/VideoCard';
 const STATIC_REF_VIDEOS = [
   { master: '東良美 範士八段', grade: '範士八段', ids: ['9ECDr9m7BgI'] },
   { master: '中村孝則八段', grade: '八段', ids: ['hVMBmRoVfUY', 'X1khQT_lepo', 'UDO6rQWaGrY', '7D09AqXxTsE', 'QESrNzoNLFk'] },
-  { master: '古川和男八段', grade: '八段', ids: ['ZDMp9Ew2qTo', 'BB_SgTAbOhw', 'WgcpyIIXGkE'] },
+  { master: '古川和男八段', grade: '八段', ids: ['ZDMp9Ew2qTo', 'BB_SgTAbOhw', 'WgcpyIIXGkE', 'DOKPw2zsHpU', 'qAnsnASDWHs'] },
   { master: '鍋山隆弘八段', grade: '八段', ids: ['gWwCV4ZxDVo', 'Mw2DoAAqs9I', '1tLePV6fnYk'] },
 ].flatMap(g => g.ids.map((id, i) => ({
   id: `static-${id}`,
