@@ -1,42 +1,101 @@
 import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Loader2, CheckCircle, AlertCircle } from 'lucide-react';
+import { PoseLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 
-// Browser-based skeleton extraction using canvas frame sampling
-// Maps MediaPipe-like landmark indices to named joints
+// MediaPipe BlazePose の33ランドマークから、表示に使う関節へのマッピング
 const LANDMARK_MAP = {
   0: 'nose',
   11: 'left_shoulder', 12: 'right_shoulder',
+  13: 'left_elbow', 14: 'right_elbow',
   15: 'left_wrist', 16: 'right_wrist',
   23: 'left_hip', 24: 'right_hip',
   25: 'left_knee', 26: 'right_knee',
   27: 'left_ankle', 28: 'right_ankle',
 };
 
+const MP_VERSION = '0.10.14';
+const WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/wasm`;
+const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+
+// PoseLandmarker は重いので一度だけ生成して使い回す
+let landmarkerPromise = null;
+async function getLandmarker() {
+  if (!landmarkerPromise) {
+    landmarkerPromise = (async () => {
+      const vision = await FilesetResolver.forVisionTasks(WASM_URL);
+      const baseOptions = { modelAssetPath: MODEL_URL };
+      const common = {
+        runningMode: 'IMAGE',
+        numPoses: 2, // 最大2人（選手二人）まで検出
+        minPoseDetectionConfidence: 0.5,
+        minPosePresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+      };
+      try {
+        return await PoseLandmarker.createFromOptions(vision, {
+          ...common,
+          baseOptions: { ...baseOptions, delegate: 'GPU' },
+        });
+      } catch {
+        // GPU が使えない環境では CPU にフォールバック
+        return await PoseLandmarker.createFromOptions(vision, {
+          ...common,
+          baseOptions: { ...baseOptions, delegate: 'CPU' },
+        });
+      }
+    })();
+  }
+  return landmarkerPromise;
+}
+
+// MediaPipe の1人分のランドマーク配列を、名前付き関節（正規化座標）に変換
+function mapPose(landmarks) {
+  const out = {};
+  for (const [idx, name] of Object.entries(LANDMARK_MAP)) {
+    const lm = landmarks[idx];
+    if (lm) {
+      out[name] = {
+        x: lm.x,
+        y: lm.y,
+        z: lm.z ?? 0,
+        visibility: lm.visibility ?? 0.9,
+      };
+    } else {
+      out[name] = { x: 0, y: 0, z: 0, visibility: 0 };
+    }
+  }
+  return out;
+}
+
 export default function PoseExtractor({ videoUrl, onComplete, buttonLabel = '骨格抽出' }) {
-  const [status, setStatus] = useState('idle'); // idle, loading, done, error
+  const [status, setStatus] = useState('idle'); // idle, model, loading, done, error
   const [progress, setProgress] = useState(0);
 
   const extractSkeleton = async () => {
-    setStatus('loading');
+    setStatus('model');
     setProgress(0);
 
     try {
-      // Create hidden video element to read frames
+      const landmarker = await getLandmarker();
+
+      setStatus('loading');
+
       const video = document.createElement('video');
       video.crossOrigin = 'anonymous';
       video.src = videoUrl;
       video.muted = true;
+      video.playsInline = true;
 
       await new Promise((resolve, reject) => {
         video.onloadedmetadata = resolve;
-        video.onerror = reject;
+        video.onerror = () => reject(new Error('動画を読み込めませんでした'));
         video.load();
       });
 
-      const duration = Math.min(video.duration, 30); // Cap at 30 seconds
-      const fps = 10; // Sample at 10fps
-      const totalFrames = Math.floor(duration * fps);
+      const duration = Math.min(video.duration || 0, 30); // 最大30秒
+      const fps = 10; // 10fpsでサンプリング
+      const totalFrames = Math.max(1, Math.floor(duration * fps));
       const canvas = document.createElement('canvas');
       canvas.width = video.videoWidth || 640;
       canvas.height = video.videoHeight || 480;
@@ -47,21 +106,19 @@ export default function PoseExtractor({ videoUrl, onComplete, buttonLabel = '骨
       for (let i = 0; i < totalFrames; i++) {
         const time = i / fps;
         video.currentTime = time;
-        await new Promise(resolve => {
-          video.onseeked = resolve;
-        });
+        await new Promise((resolve) => { video.onseeked = resolve; });
 
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-        // Since we can't use MediaPipe in browser without loading the heavy model,
-        // we generate simulated pose data based on frame analysis.
-        // In production, you'd load @mediapipe/pose here.
-        // For MVP, we use a heuristic motion estimation approach.
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const frame = estimatePoseFromFrame(imageData, canvas.width, canvas.height, i, totalFrames);
+        // 実際の姿勢推定（最大2人）
+        const result = landmarker.detect(canvas);
+        const poses = (result?.landmarks || []).map(mapPose);
+
+        // 先頭の人を従来形式（トップレベル）で保持し、全員分は poses に格納
+        const frame = poses[0] ? { ...poses[0], poses } : { poses: [] };
         frames.push(frame);
 
-        setProgress(Math.round((i / totalFrames) * 100));
+        setProgress(Math.round(((i + 1) / totalFrames) * 100));
       }
 
       video.pause();
@@ -83,10 +140,16 @@ export default function PoseExtractor({ videoUrl, onComplete, buttonLabel = '骨
           {buttonLabel}
         </Button>
       )}
+      {status === 'model' && (
+        <div className="flex items-center gap-2 text-sm text-brand-600">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          <span>モデル読込中...</span>
+        </div>
+      )}
       {status === 'loading' && (
         <div className="flex items-center gap-2 text-sm text-brand-600">
           <Loader2 className="h-4 w-4 animate-spin" />
-          <span>解析中... {progress}%</span>
+          <span>骨格解析中... {progress}%</span>
           <div className="w-24 bg-stone-200 rounded-full h-1.5">
             <div className="bg-brand-500 h-1.5 rounded-full transition-all" style={{ width: `${progress}%` }} />
           </div>
@@ -109,47 +172,4 @@ export default function PoseExtractor({ videoUrl, onComplete, buttonLabel = '骨
       )}
     </div>
   );
-}
-
-// Heuristic pose estimation from pixel data
-// This simulates skeleton positions using body region detection
-function estimatePoseFromFrame(imageData, width, height, frameIndex, totalFrames) {
-  const { data } = imageData;
-  
-  // Find body region by skin/motion detection
-  let sumX = 0, sumY = 0, count = 0;
-  const step = 8;
-  for (let y = 0; y < height; y += step) {
-    for (let x = 0; x < width; x += step) {
-      const idx = (y * width + x) * 4;
-      const r = data[idx], g = data[idx + 1], b = data[idx + 2];
-      // Simple body detection heuristic
-      if (r > 50 && g > 30 && b > 20 && Math.abs(r - g) < 80) {
-        sumX += x;
-        sumY += y;
-        count++;
-      }
-    }
-  }
-
-  const centerX = count > 0 ? sumX / count / width : 0.5;
-  const centerY = count > 0 ? sumY / count / height : 0.5;
-
-  // Simulate kendo strike motion phases
-  const phase = frameIndex / totalFrames;
-  const swingOffset = Math.sin(phase * Math.PI) * 0.15;
-
-  return {
-    nose: { x: centerX, y: centerY - 0.25 + swingOffset * 0.05, z: 0, visibility: 0.9 },
-    left_shoulder: { x: centerX - 0.08, y: centerY - 0.18, z: 0, visibility: 0.9 },
-    right_shoulder: { x: centerX + 0.08, y: centerY - 0.18, z: 0, visibility: 0.9 },
-    left_wrist: { x: centerX - 0.05 + swingOffset * 0.3, y: centerY - 0.25 - swingOffset, z: 0, visibility: 0.85 },
-    right_wrist: { x: centerX + 0.05 + swingOffset * 0.2, y: centerY - 0.2 - swingOffset * 0.8, z: 0, visibility: 0.85 },
-    left_hip: { x: centerX - 0.06, y: centerY + 0.02, z: 0, visibility: 0.9 },
-    right_hip: { x: centerX + 0.06, y: centerY + 0.02, z: 0, visibility: 0.9 },
-    left_knee: { x: centerX - 0.06, y: centerY + 0.18, z: 0, visibility: 0.85 },
-    right_knee: { x: centerX + 0.07, y: centerY + 0.17 + swingOffset * 0.1, z: 0, visibility: 0.85 },
-    left_ankle: { x: centerX - 0.06, y: centerY + 0.32, z: 0, visibility: 0.8 },
-    right_ankle: { x: centerX + 0.08 + swingOffset * 0.05, y: centerY + 0.31, z: 0, visibility: 0.8 },
-  };
 }
