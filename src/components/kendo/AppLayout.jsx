@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
-import { Home, Upload, ListChecks, Video, LogOut, Users, TrendingUp } from 'lucide-react';
+import { Home, Upload, ListChecks, Video, LogOut, Users, TrendingUp, ChevronRight, ChevronLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import logo from '@/assets/logo1.png';
 
@@ -16,78 +16,84 @@ const NAV_ITEMS = [
 
 export default function AppLayout() {
   const location = useLocation();
+  const [pinned, setPinned] = useState(false);
 
   const handleLogout = () => {
     base44.auth.logout('/login');
   };
 
+  // ラベルの表示制御（固定時は常に表示、それ以外はホバー/フォーカスで「ひょっこり」表示）
+  const labelCls = `whitespace-nowrap transition-opacity duration-200 ${
+    pinned ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+  }`;
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-[#f7f2e8] via-[#f4efe4] to-[#efe6d4]">
-      {/* Header */}
+      {/* Top bar */}
       <header className="sticky top-0 z-50 bg-[#f6f1e6]/85 backdrop-blur-lg border-b border-[#e3dac7]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6">
-          <div className="flex items-center justify-between h-14">
-            <Link to="/" className="flex items-center gap-2.5">
-              <img src={logo} alt="剣道AIコーチ" className="h-9 w-auto" />
-              <span className="font-display font-bold text-lg tracking-wide text-stone-800">
-                剣道AIコーチ
-                <span className="ml-0.5 text-xs font-normal text-brand-600/70 align-middle">(仮)</span>
-              </span>
-            </Link>
+        <div className="flex items-center justify-between h-14 px-4 sm:px-6">
+          <Link to="/" className="flex items-center gap-2.5">
+            <img src={logo} alt="剣道AIコーチ" className="h-9 w-auto" />
+            <span className="font-display font-bold text-lg tracking-wide text-stone-800">
+              剣道AIコーチ
+              <span className="ml-0.5 text-xs font-normal text-brand-600/70 align-middle">(仮)</span>
+            </span>
+          </Link>
 
-            <nav className="hidden md:flex items-center gap-1">
-              {NAV_ITEMS.map(item => {
-                const Icon = item.icon;
-                const active = location.pathname === item.path;
-                return (
-                  <Link
-                    key={item.path}
-                    to={item.path}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all
-                      ${active 
-                        ? 'bg-brand-50 text-brand-700' 
-                        : 'text-stone-500 hover:text-stone-900 hover:bg-stone-50'
-                      }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </nav>
-
-            <Button variant="ghost" size="sm" onClick={handleLogout} className="text-stone-400 hover:text-stone-600">
-              <LogOut className="h-4 w-4" />
-            </Button>
-          </div>
-
-          {/* Mobile nav */}
-          <div className="md:hidden flex gap-1 pb-2 overflow-x-auto">
-            {NAV_ITEMS.map(item => {
-              const Icon = item.icon;
-              const active = location.pathname === item.path;
-              return (
-                <Link
-                  key={item.path}
-                  to={item.path}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-all
-                    ${active 
-                      ? 'bg-brand-50 text-brand-700' 
-                      : 'text-stone-400 hover:text-stone-600'
-                    }`}
-                >
-                  <Icon className="h-3 w-3" />
-                  {item.label}
-                </Link>
-              );
-            })}
-          </div>
+          <Button variant="ghost" size="sm" onClick={handleLogout} className="text-stone-400 hover:text-stone-600">
+            <LogOut className="h-4 w-4" />
+          </Button>
         </div>
       </header>
 
-      {/* Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-        <Outlet />
+      {/* 左サイドバー — 固定。普段はアイコンだけの細い状態で、ホバー/タップで横に広がる */}
+      <aside
+        className={`group fixed left-0 top-14 bottom-0 z-40 flex flex-col px-2 pt-3 pb-4 bg-[#f3eee3]/95 backdrop-blur-md border-r border-[#e3dac7] overflow-hidden transition-[width] duration-300 ease-out
+          ${pinned
+            ? 'w-60 shadow-xl shadow-black/5'
+            : 'w-16 hover:w-60 focus-within:w-60 hover:shadow-xl hover:shadow-black/5'}`}
+      >
+        {/* 開閉トグル（タッチ操作用） */}
+        <button
+          type="button"
+          onClick={() => setPinned(v => !v)}
+          aria-label={pinned ? 'メニューを閉じる' : 'メニューを開く'}
+          aria-pressed={pinned}
+          className="flex items-center gap-3 h-10 px-3 mb-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100/60"
+        >
+          {pinned
+            ? <ChevronLeft className="h-5 w-5 shrink-0" />
+            : <ChevronRight className="h-5 w-5 shrink-0" />}
+          <span className={`text-xs font-medium tracking-wide ${labelCls}`}>メニュー</span>
+        </button>
+
+        <nav className="flex-1 space-y-1">
+          {NAV_ITEMS.map(item => {
+            const Icon = item.icon;
+            const active = location.pathname === item.path;
+            return (
+              <Link
+                key={item.path}
+                to={item.path}
+                title={item.label}
+                className={`flex items-center gap-3 h-11 rounded-lg px-3 text-sm font-medium transition-colors
+                  ${active
+                    ? 'bg-brand-50 text-brand-700'
+                    : 'text-stone-500 hover:text-stone-900 hover:bg-stone-100/60'}`}
+              >
+                <Icon className="h-5 w-5 shrink-0" />
+                <span className={labelCls}>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      </aside>
+
+      {/* コンテンツ — 細いレール分だけ左に余白 */}
+      <main className="pl-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+          <Outlet />
+        </div>
       </main>
     </div>
   );
