@@ -8,7 +8,8 @@ const ACTIONS = [
 { path: '/upload', label: '動画アップロード', desc: '練習動画を分析', icon: Upload, color: 'from-blue-500 to-blue-600' },
 { path: '/players', label: '選手管理', desc: 'プロフィール登録', icon: Users, color: 'from-orange-500 to-orange-600' },
 { path: '/analyses', label: '分析一覧', desc: '結果を確認', icon: ListChecks, color: 'from-red-500 to-red-600' },
-{ path: '/progress', label: '成長推移', desc: 'スコア変化を比較', icon: TrendingUp, color: 'from-emerald-500 to-emerald-600' }];
+{ path: '/progress', label: '成長推移', desc: 'スコア変化を比較', icon: TrendingUp, color: 'from-emerald-500 to-emerald-600' },
+{ path: '/reference-videos', label: 'お手本動画', desc: 'お手本を管理', icon: Video, color: 'from-purple-500 to-purple-600' }];
 
 
 const FEATURES = [
@@ -40,16 +41,17 @@ export default function Home() {
           選手のプロフィールを踏まえ、技術・体力・メンタル12項目を評価し、パーソナライズされた練習メニューを提案します。
         </p>
 
-        {/* Action buttons — main focus */}
-        <div className="grid grid-cols-4 gap-3 sm:gap-4 w-full max-w-2xl md:mb-6">
+        {/* Action buttons — main focus（ホバーでひし形に変化） */}
+        <div className="grid grid-cols-5 gap-3 sm:gap-5 w-full max-w-3xl md:mb-6">
           {ACTIONS.map((action) => {
             const Icon = action.icon;
             return (
-              <Link key={action.path} to={action.path}>
-                <div className={`group relative overflow-hidden rounded-xl bg-gradient-to-br ${action.color} p-4 sm:p-5 text-white hover:shadow-lg transition-all hover:-translate-y-0.5 cursor-pointer h-full`}>
-                  <Icon className="h-6 w-6 sm:h-7 sm:w-7 mb-2 opacity-90" />
-                  <p className="font-semibold text-sm sm:text-base leading-tight">{action.label}</p>
-                  <p className="text-xs opacity-75 mt-0.5 hidden sm:block">{action.desc}</p>
+              <Link key={action.path} to={action.path} className="group block">
+                <div className={`relative aspect-square rounded-xl bg-gradient-to-br ${action.color} text-white shadow-md cursor-pointer transition-transform duration-300 ease-out group-hover:rotate-45 group-hover:z-20 group-hover:shadow-xl`}>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-1.5 transition-transform duration-300 ease-out group-hover:-rotate-45">
+                    <Icon className="h-6 w-6 sm:h-7 sm:w-7 mb-1.5 opacity-90" />
+                    <p className="font-semibold text-xs sm:text-sm leading-tight">{action.label}</p>
+                  </div>
                 </div>
               </Link>);
 
