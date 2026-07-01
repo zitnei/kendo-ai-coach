@@ -5,10 +5,10 @@ import { Button } from '@/components/ui/button';
 import logo from '@/assets/logo1.png';
 
 const ACTIONS = [
-{ path: '/upload', label: '動画アップロード', desc: '練習動画を分析', icon: Upload, color: 'from-[#c8a259] to-[#a87c38]' },
-{ path: '/players', label: '選手管理', desc: 'プロフィール登録', icon: Users, color: 'from-[#9aa06a] to-[#6f7d4a]' },
-{ path: '/analyses', label: '分析一覧', desc: '結果を確認', icon: ListChecks, color: 'from-[#c48f5f] to-[#a8693c]' },
-{ path: '/progress', label: '成長推移', desc: 'スコア変化を比較', icon: TrendingUp, color: 'from-[#b3906e] to-[#856044]' }];
+{ path: '/upload', label: '動画アップロード', desc: '練習動画を分析', icon: Upload, color: 'from-blue-500 to-blue-600' },
+{ path: '/players', label: '選手管理', desc: 'プロフィール登録', icon: Users, color: 'from-orange-500 to-orange-600' },
+{ path: '/analyses', label: '分析一覧', desc: '結果を確認', icon: ListChecks, color: 'from-red-500 to-red-600' },
+{ path: '/progress', label: '成長推移', desc: 'スコア変化を比較', icon: TrendingUp, color: 'from-emerald-500 to-emerald-600' }];
 
 
 const FEATURES = [
