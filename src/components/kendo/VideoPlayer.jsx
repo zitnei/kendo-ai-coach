@@ -56,16 +56,17 @@ export default function VideoPlayer({ videoUrl, label, onTimeUpdate, skeletonOve
         {skeletonOverlay}
         {selectable && (
           <div
-            className="absolute inset-0 cursor-crosshair"
+            className={`absolute inset-0 ${playing ? '' : 'cursor-crosshair'}`}
             onClick={(e) => {
-              if (!onPick) return;
+              // 再生中はタップ選択もマーカー表示もしない（選手が動いてズレるため）
+              if (!onPick || playing) return;
               const rect = e.currentTarget.getBoundingClientRect();
               const x = (e.clientX - rect.left) / rect.width;
               const y = (e.clientY - rect.top) / rect.height;
               onPick({ x, y });
             }}
           >
-            {markers.map((m, i) => (
+            {!playing && markers.map((m, i) => (
               <div
                 key={i}
                 className="absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full border-2 border-white bg-brand-500 text-white text-xs font-bold flex items-center justify-center shadow-lg"
