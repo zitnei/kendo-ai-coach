@@ -117,6 +117,7 @@ async def extract(
                             "joints": joints,
                             "cx": float(bxywh[i][0]) / w,
                             "cy": float(bxywh[i][1]) / h,
+                            "h": float(bxywh[i][3]) / h,  # 体の大きさ（審判との判別に使う）
                         }
                 per_frame.append(det)
             idx += 1
@@ -128,26 +129,34 @@ async def extract(
         REACQ_DIST = 0.15
         frames_out = []
         if tgts:
-            state = [{"pos": (tg["x"], tg["y"]), "id": None} for tg in tgts]
+            state = [{"pos": (tg["x"], tg["y"]), "id": None, "size": None} for tg in tgts]
             for det in per_frame:
                 poses = []
                 used = set()
                 for st in state:
-                    chosen = None
-                    if st["id"] is not None and st["id"] in det and st["id"] not in used:
-                        chosen = st["id"]
-                    else:
-                        best_d = REACQ_DIST
-                        for pid, info in det.items():
-                            if pid in used:
+                    # 距離が近く、かつ大きさが近い候補のみ（大きい審判・小さい観客を除外）
+                    cands = []
+                    for pid, info in det.items():
+                        if pid in used:
+                            continue
+                        d = ((info["cx"] - st["pos"][0]) ** 2 + (info["cy"] - st["pos"][1]) ** 2) ** 0.5
+                        if d >= REACQ_DIST:
+                            continue
+                        if st["size"] and st["size"] > 0:
+                            ratio = info["h"] / st["size"]
+                            if ratio < 0.5 or ratio > 2.0:
                                 continue
-                            d = ((info["cx"] - st["pos"][0]) ** 2 + (info["cy"] - st["pos"][1]) ** 2) ** 0.5
-                            if d < best_d:
-                                best_d, chosen = d, pid
+                        cands.append((d, pid))
+                    chosen = None
+                    if cands:
+                        # 追跡中のIDを優先、無ければ最も近い候補
+                        same = [pid for d, pid in cands if pid == st["id"]]
+                        chosen = same[0] if same else min(cands)[1]
                     if chosen is not None:
                         used.add(chosen)
                         st["id"] = chosen
                         st["pos"] = (det[chosen]["cx"], det[chosen]["cy"])
+                        st["size"] = det[chosen]["h"]
                         poses.append(det[chosen]["joints"])
                 frames_out.append({**poses[0], "poses": poses} if poses else {"poses": []})
         else:
