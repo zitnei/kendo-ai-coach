@@ -157,7 +157,7 @@ async def extract(
         # タップした各選手を、前フレームの位置に近い人物で追跡。
         # まずタップ位置から開始し、追跡中のIDが消えても近い人物へ付け直す（再取得）。
         # 近すぎない人物（審判等）を拾わないよう、再取得は REACQ_DIST 以内のみ。
-        HOLD = 10  # 一時的に見失った時、直前の骨格を保持するフレーム数（ちらつき防止）
+        HOLD = 18  # 見失った時、直前の骨格を保持するフレーム数（遮蔽が長めでも消えにくく）
         frames_out = []
         if tgts:
             state = [{"pos": (tg["x"], tg["y"]), "id": None, "size": None, "last": None, "miss": 0} for tg in tgts]
@@ -170,8 +170,9 @@ async def extract(
                     if st["id"] is not None and st["id"] in det and st["id"] not in used:
                         chosen = st["id"]
                     else:
-                        # 未取得 or 一時的に見失い。同じ大きさ・すぐ近くの同一人物のみ再取得（別人には移らない）
-                        radius = 0.18 if st["size"] is None else 0.12
+                        # 未取得 or 一時的に見失い。同じ大きさ・近くの同一人物のみ再取得（別人には移らない）
+                        # 長く見失っているほど、出てきた選手を捕まえやすいよう探索範囲を少し広げる
+                        radius = 0.18 if st["size"] is None else min(0.22, 0.13 + st["miss"] * 0.015)
                         best_d = radius
                         for pid, info in det.items():
                             if pid in used:
