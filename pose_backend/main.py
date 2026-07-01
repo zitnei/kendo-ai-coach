@@ -157,10 +157,10 @@ async def extract(
         # タップした各選手を、前フレームの位置に近い人物で追跡。
         # まずタップ位置から開始し、追跡中のIDが消えても近い人物へ付け直す（再取得）。
         # 近すぎない人物（審判等）を拾わないよう、再取得は REACQ_DIST 以内のみ。
-        REACQ_DIST = 0.15
+        HOLD = 10  # 一時的に見失った時、直前の骨格を保持するフレーム数（ちらつき防止）
         frames_out = []
         if tgts:
-            state = [{"pos": (tg["x"], tg["y"]), "id": None, "size": None} for tg in tgts]
+            state = [{"pos": (tg["x"], tg["y"]), "id": None, "size": None, "last": None, "miss": 0} for tg in tgts]
             for det in per_frame:
                 poses = []
                 used = set()
@@ -188,7 +188,14 @@ async def extract(
                         st["id"] = chosen
                         st["pos"] = (det[chosen]["cx"], det[chosen]["cy"])
                         st["size"] = det[chosen]["h"]
+                        st["last"] = det[chosen]["joints"]
+                        st["miss"] = 0
                         poses.append(det[chosen]["joints"])
+                    else:
+                        # 見失い中は直前の骨格を保持（すぐ消さない）
+                        st["miss"] += 1
+                        if st["miss"] <= HOLD and st["last"] is not None:
+                            poses.append(st["last"])
                 frames_out.append({**poses[0], "poses": poses} if poses else {"poses": []})
         else:
             # 指定なし：中央寄りの2人を選ぶ
