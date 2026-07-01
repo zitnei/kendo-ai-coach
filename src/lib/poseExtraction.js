@@ -13,7 +13,8 @@ const LANDMARK_MAP = {
 
 const MP_VERSION = '0.10.14';
 const WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/wasm`;
-const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+// 軽量モデル（読み込み・推論が速い）
+const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
 
 let landmarkerPromise = null;
 async function getLandmarker() {
@@ -38,9 +39,22 @@ async function getLandmarker() {
           baseOptions: { modelAssetPath: MODEL_URL, delegate: 'CPU' },
         });
       }
-    })();
+    })().catch((e) => {
+      landmarkerPromise = null; // 失敗時は次回再試行できるようにする
+      throw e;
+    });
   }
   return landmarkerPromise;
+}
+
+function withTimeout(promise, ms, message) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      (v) => { clearTimeout(t); resolve(v); },
+      (e) => { clearTimeout(t); reject(e); },
+    );
+  });
 }
 
 function mapPose(landmarks) {
@@ -54,10 +68,36 @@ function mapPose(landmarks) {
   return out;
 }
 
+// 指定時刻へシーク。seeked が来ない場合もタイムアウトで先へ進める（無限待機を防ぐ）
+function seekTo(video, time) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      video.removeEventListener('seeked', done);
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(done, 1500);
+    video.addEventListener('seeked', done);
+    if (Math.abs(video.currentTime - time) < 0.001) {
+      // 実際のシークが発生しない（seeked が来ない）ケース
+      requestAnimationFrame(done);
+    } else {
+      try { video.currentTime = time; } catch { done(); }
+    }
+  });
+}
+
 // videoUrl から骨格フレーム配列を返す。各フレームは先頭の人を従来形式で持ち、全員分を poses に格納。
 export async function extractPoseFrames(videoUrl, { fps = 10, maxSeconds = 30, onProgress, onStage } = {}) {
   if (onStage) onStage('model');
-  const landmarker = await getLandmarker();
+  const landmarker = await withTimeout(
+    getLandmarker(),
+    60000,
+    'AIモデルの読み込みがタイムアウトしました。通信環境をご確認のうえ、再試行してください。',
+  );
   if (onStage) onStage('extract');
 
   const video = document.createElement('video');
@@ -65,14 +105,21 @@ export async function extractPoseFrames(videoUrl, { fps = 10, maxSeconds = 30, o
   video.src = videoUrl;
   video.muted = true;
   video.playsInline = true;
+  video.preload = 'auto';
 
+  // フレームデータが使える状態になるまで待つ（メタデータだけでは描画できないため）
   await new Promise((resolve, reject) => {
-    video.onloadedmetadata = resolve;
-    video.onerror = () => reject(new Error('動画を読み込めませんでした'));
+    let finished = false;
+    const finish = () => { if (!finished) { finished = true; resolve(); } };
+    video.addEventListener('loadeddata', finish);
+    video.addEventListener('canplay', finish);
+    video.addEventListener('error', () => reject(new Error('動画を読み込めませんでした')));
+    setTimeout(finish, 8000); // フォールバック
     video.load();
   });
 
-  const duration = Math.min(video.duration || 0, maxSeconds);
+  const rawDur = Math.min(video.duration || 0, maxSeconds);
+  const duration = (rawDur && isFinite(rawDur) && rawDur > 0) ? rawDur : maxSeconds;
   const totalFrames = Math.max(1, Math.floor(duration * fps));
   const canvas = document.createElement('canvas');
   canvas.width = video.videoWidth || 640;
@@ -81,16 +128,20 @@ export async function extractPoseFrames(videoUrl, { fps = 10, maxSeconds = 30, o
 
   const frames = [];
   for (let i = 0; i < totalFrames; i++) {
-    video.currentTime = i / fps;
-    await new Promise((resolve) => { video.onseeked = resolve; });
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const result = landmarker.detect(canvas);
-    const poses = (result?.landmarks || []).map(mapPose);
-    frames.push(poses[0] ? { ...poses[0], poses } : { poses: [] });
+    await seekTo(video, i / fps);
+    try {
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const result = landmarker.detect(canvas);
+      const poses = (result?.landmarks || []).map(mapPose);
+      frames.push(poses[0] ? { ...poses[0], poses } : { poses: [] });
+    } catch {
+      frames.push({ poses: [] });
+    }
     if (onProgress) onProgress(Math.round(((i + 1) / totalFrames) * 100));
   }
 
   video.pause();
-  video.src = '';
+  video.removeAttribute('src');
+  try { video.load(); } catch { /* ignore */ }
   return frames;
 }
