@@ -59,6 +59,34 @@ def pose_center(joints):
     return (sum(p["x"] for p in pts) / len(pts), sum(p["y"] for p in pts) / len(pts))
 
 
+def face_is_bare(frame, kxy_person, w, h):
+    """頭部の色から「素顔（面を着けていない＝審判・観客）」かどうかを判定する。
+    剣道選手は面（兜）で顔が隠れて暗い。審判は素顔＝肌色が多い。
+    肌色の割合が高ければ True（素顔＝除外対象）。"""
+    try:
+        nose = kxy_person[0]
+        leye, reye = kxy_person[1], kxy_person[2]
+        lear, rear = kxy_person[3], kxy_person[4]
+        cx, cy = float(nose[0]), float(nose[1])
+        if cx <= 0 and cy <= 0:
+            return False  # 顔キーポイント無し→判定不能。除外しない
+        ear = abs(float(lear[0]) - float(rear[0]))
+        eye = abs(float(leye[0]) - float(reye[0]))
+        span = ear if ear > 5 else (eye * 2 if eye > 3 else 14)
+        rad = int(max(6, span * 0.55))
+        x0, x1 = max(0, int(cx - rad)), min(w, int(cx + rad))
+        y0, y1 = max(0, int(cy - rad)), min(h, int(cy + rad))
+        if x1 <= x0 or y1 <= y0:
+            return False
+        patch = frame[y0:y1, x0:x1].astype("int32")
+        b, g, r = patch[..., 0], patch[..., 1], patch[..., 2]
+        skin = (r > 95) & (g > 40) & (b > 20) & ((r - g) > 15) & (r > g) & (r > b)
+        # 肌色の割合がこの値を超えたら素顔（面なし）とみなす。剣道選手は面で顔が隠れ低くなる。
+        return float(skin.mean()) > 0.15
+    except Exception:
+        return False
+
+
 @app.get("/")
 def root():
     return {
@@ -112,6 +140,9 @@ async def extract(
                     kconf = r.keypoints.conf.cpu().numpy() if r.keypoints.conf is not None else None
                     bxywh = r.boxes.xywh.cpu().numpy()
                     for i, pid in enumerate(ids):
+                        # 面（兜）をかぶった選手のみ対象。素顔（審判・観客）は除外
+                        if face_is_bare(frame, kxy[i], w, h):
+                            continue
                         joints = kpts_to_joints(kxy[i], kconf[i] if kconf is not None else None, w, h)
                         det[int(pid)] = {
                             "joints": joints,
@@ -134,13 +165,15 @@ async def extract(
                 poses = []
                 used = set()
                 for st in state:
+                    # 初回取得はタップ位置からやや広めに探す。取得後は近い範囲で追跡。
+                    radius = REACQ_DIST if st["size"] is not None else 0.18
                     # 距離が近く、かつ大きさが近い候補のみ（大きい審判・小さい観客を除外）
                     cands = []
                     for pid, info in det.items():
                         if pid in used:
                             continue
                         d = ((info["cx"] - st["pos"][0]) ** 2 + (info["cy"] - st["pos"][1]) ** 2) ** 0.5
-                        if d >= REACQ_DIST:
+                        if d >= radius:
                             continue
                         if st["size"] and st["size"] > 0:
                             ratio = info["h"] / st["size"]
