@@ -163,42 +163,68 @@ export async function extractPoseFrames(videoUrl, { fps = 10, maxSeconds = 30, o
   canvas.width = video.videoWidth || 640;
   canvas.height = video.videoHeight || 480;
   const ctx = canvas.getContext('2d');
+  const frameW = canvas.width;
+  const frameH = canvas.height;
 
-  // タップ指定がある場合は各指定点を追跡する
+  // タップ指定がある場合は各指定点を追跡する。周辺を切り出して拡大検出する。
   const tracks = (targets && targets.length)
     ? targets.map((t) => ({ pos: { x: t.x, y: t.y } }))
     : null;
+  // 切り出し用キャンバス（正方形・拡大して小さい選手も検出）
+  const det = document.createElement('canvas');
+  det.width = 256;
+  det.height = 256;
+  const detCtx = det.getContext('2d');
+  const cropSide = Math.max(64, Math.min(frameW, Math.round(frameH * 0.55)));
+
+  // 切り出した検出結果（0-1）を元フレームの正規化座標へ戻す
+  function detectInCrop(track) {
+    let sx = Math.round(track.pos.x * frameW - cropSide / 2);
+    let sy = Math.round(track.pos.y * frameH - cropSide / 2);
+    sx = Math.max(0, Math.min(sx, frameW - cropSide));
+    sy = Math.max(0, Math.min(sy, frameH - cropSide));
+    detCtx.clearRect(0, 0, det.width, det.height);
+    detCtx.drawImage(video, sx, sy, cropSide, cropSide, 0, 0, det.width, det.height);
+    const result = landmarker.detect(det);
+    const poses = (result?.landmarks || []).map(mapPose);
+    // 切り出し中心に最も近い人物を採用
+    let best = null;
+    let bestD = Infinity;
+    for (const p of poses) {
+      const c = poseCenter(p);
+      if (!c) continue;
+      const d = Math.hypot(c.x - 0.5, c.y - 0.5);
+      if (d < bestD) { bestD = d; best = p; }
+    }
+    if (!best) return null;
+    const mapped = {};
+    for (const key of Object.keys(best)) {
+      const lm = best[key];
+      mapped[key] = {
+        x: (sx + lm.x * cropSide) / frameW,
+        y: (sy + lm.y * cropSide) / frameH,
+        z: lm.z,
+        visibility: lm.visibility,
+      };
+    }
+    const c = poseCenter(mapped);
+    if (c) track.pos = c;
+    return mapped;
+  }
 
   const frames = [];
   for (let i = 0; i < totalFrames; i++) {
     await seekTo(video, i / fps);
     try {
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const result = landmarker.detect(canvas);
-      const detected = (result?.landmarks || []).map(mapPose);
-
       let players;
       if (tracks) {
-        // タップした選手を、前フレームの位置に最も近い骨格で追跡
-        const centers = detected.map(poseCenter);
-        const used = new Set();
-        players = tracks.map((track) => {
-          let best = -1;
-          let bestD = Infinity;
-          centers.forEach((c, idx) => {
-            if (used.has(idx) || !c) return;
-            const d = Math.hypot(c.x - track.pos.x, c.y - track.pos.y);
-            if (d < bestD) { bestD = d; best = idx; }
-          });
-          if (best >= 0 && bestD < 0.3) {
-            used.add(best);
-            track.pos = centers[best];
-            return detected[best];
-          }
-          return null;
-        }).filter(Boolean);
+        // タップした選手ごとに周辺を拡大して検出・追跡
+        players = tracks.map((track) => detectInCrop(track)).filter(Boolean);
       } else {
-        // 指定なし：竹刀を構える人に限定し、手前に大きく写る上位2人を選ぶ
+        // 指定なし：全体を検出 → 竹刀を構える人に限定し、手前に大きく写る上位2人
+        ctx.drawImage(video, 0, 0, frameW, frameH);
+        const result = landmarker.detect(canvas);
+        const detected = (result?.landmarks || []).map(mapPose);
         players = detected
           .filter(isKendoPlayer)
           .sort((a, b) => poseScale(b) - poseScale(a))
