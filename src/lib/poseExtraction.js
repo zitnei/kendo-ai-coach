@@ -68,6 +68,22 @@ function mapPose(landmarks) {
   return out;
 }
 
+// 竹刀を両手で持つ剣道選手かどうかを姿勢から推定する。
+// 竹刀は両手で握るため、両手首が肩幅より近い位置にある＝選手とみなす。
+// （審判・観客など、手を下ろしている/離している人物を除外する）
+function isKendoPlayer(p) {
+  const lw = p.left_wrist;
+  const rw = p.right_wrist;
+  const ls = p.left_shoulder;
+  const rs = p.right_shoulder;
+  if (!lw || !rw || !ls || !rs) return false;
+  if (lw.visibility < 0.3 || rw.visibility < 0.3) return false;
+  const wristDist = Math.hypot(lw.x - rw.x, lw.y - rw.y);
+  const shoulderDist = Math.hypot(ls.x - rs.x, ls.y - rs.y) || 0.001;
+  // 両手首が肩幅の0.9倍より近ければ「竹刀を構えている」とみなす
+  return wristDist < shoulderDist * 0.9;
+}
+
 // 指定時刻へシーク。seeked が来ない場合もタイムアウトで先へ進める（無限待機を防ぐ）
 function seekTo(video, time) {
   return new Promise((resolve) => {
@@ -132,8 +148,10 @@ export async function extractPoseFrames(videoUrl, { fps = 10, maxSeconds = 30, o
     try {
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const result = landmarker.detect(canvas);
-      const poses = (result?.landmarks || []).map(mapPose);
-      frames.push(poses[0] ? { ...poses[0], poses } : { poses: [] });
+      const detected = (result?.landmarks || []).map(mapPose);
+      // 竹刀を持つ剣道選手のみに骨格を限定（それ以外の人物は除外）
+      const players = detected.filter(isKendoPlayer);
+      frames.push(players[0] ? { ...players[0], poses: players } : { poses: [] });
     } catch {
       frames.push({ poses: [] });
     }
