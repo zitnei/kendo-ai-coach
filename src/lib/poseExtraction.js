@@ -13,8 +13,8 @@ const LANDMARK_MAP = {
 
 const MP_VERSION = '0.10.14';
 const WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/wasm`;
-// 高精度モデル（混雑した映像でも小さく写る選手を検出しやすい）
-const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+// 最高精度モデル（heavy）。小さく写る選手・防具姿でも検出精度が高い（その分やや重い）
+const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task';
 
 let landmarkerPromise = null;
 async function getLandmarker() {
@@ -170,10 +170,10 @@ export async function extractPoseFrames(videoUrl, { fps = 10, maxSeconds = 30, o
   const tracks = (targets && targets.length)
     ? targets.map((t) => ({ pos: { x: t.x, y: t.y } }))
     : null;
-  // 切り出し用キャンバス（正方形・拡大して小さい選手も検出）
+  // 切り出し用キャンバス（正方形・拡大して小さい選手も検出）。解像度を上げて精度向上
   const det = document.createElement('canvas');
-  det.width = 256;
-  det.height = 256;
+  det.width = 384;
+  det.height = 384;
   const detCtx = det.getContext('2d');
   const cropSide = Math.max(64, Math.min(frameW, Math.round(frameH * 0.55)));
 
