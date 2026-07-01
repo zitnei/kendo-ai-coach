@@ -168,7 +168,7 @@ export async function extractPoseFrames(videoUrl, { fps = 10, maxSeconds = 30, o
 
   // タップ指定がある場合は各指定点を追跡する。周辺を切り出して拡大検出する。
   const tracks = (targets && targets.length)
-    ? targets.map((t) => ({ pos: { x: t.x, y: t.y } }))
+    ? targets.map((t) => ({ pos: { x: t.x, y: t.y }, scale: null, lastPose: null, misses: 0 }))
     : null;
   // 切り出し用キャンバス（正方形・拡大して小さい選手も検出）。解像度を上げて精度向上
   const det = document.createElement('canvas');
@@ -177,8 +177,8 @@ export async function extractPoseFrames(videoUrl, { fps = 10, maxSeconds = 30, o
   const detCtx = det.getContext('2d');
   const cropSide = Math.max(64, Math.min(frameW, Math.round(frameH * 0.55)));
 
-  // 切り出した検出結果（0-1）を元フレームの正規化座標へ戻す
-  function detectInCrop(track) {
+  // 追跡点の周辺を切り出して検出し、候補（元フレーム座標に変換した骨格）を全て返す
+  function candidatesInCrop(track) {
     let sx = Math.round(track.pos.x * frameW - cropSide / 2);
     let sy = Math.round(track.pos.y * frameH - cropSide / 2);
     sx = Math.max(0, Math.min(sx, frameW - cropSide));
@@ -186,30 +186,57 @@ export async function extractPoseFrames(videoUrl, { fps = 10, maxSeconds = 30, o
     detCtx.clearRect(0, 0, det.width, det.height);
     detCtx.drawImage(video, sx, sy, cropSide, cropSide, 0, 0, det.width, det.height);
     const result = landmarker.detect(det);
-    const poses = (result?.landmarks || []).map(mapPose);
-    // 切り出し中心に最も近い人物を採用
+    return (result?.landmarks || []).map((lms) => {
+      const p = mapPose(lms);
+      const mapped = {};
+      for (const key of Object.keys(p)) {
+        const lm = p[key];
+        mapped[key] = {
+          x: (sx + lm.x * cropSide) / frameW,
+          y: (sy + lm.y * cropSide) / frameH,
+          z: lm.z,
+          visibility: lm.visibility,
+        };
+      }
+      return mapped;
+    });
+  }
+
+  // 追跡：前フレームの位置・大きさに近い人物を選ぶ（別人へ乗り移らない）。
+  // 見失っても直前の骨格を数フレーム保持し、戻ってきたら付け直す。
+  const HOLD_FRAMES = 8; // 見失い時に直前の骨格を保持するフレーム数
+  const MAX_MOVE = 0.18; // 1フレームで許容する移動量（正規化）
+  function trackOne(track) {
+    const cands = candidatesInCrop(track);
     let best = null;
-    let bestD = Infinity;
-    for (const p of poses) {
+    let bestScore = Infinity;
+    for (const p of cands) {
       const c = poseCenter(p);
       if (!c) continue;
-      const d = Math.hypot(c.x - 0.5, c.y - 0.5);
-      if (d < bestD) { bestD = d; best = p; }
+      const dist = Math.hypot(c.x - track.pos.x, c.y - track.pos.y);
+      if (dist > MAX_MOVE) continue; // 離れすぎ＝別人とみなす
+      let score = dist;
+      if (track.scale) {
+        const s = poseScale(p) || 0.0001;
+        const ratio = s / track.scale;
+        if (ratio < 0.55 || ratio > 1.8) continue; // 大きさが違いすぎる＝別人（審判等）
+        score += Math.abs(Math.log(ratio)) * 0.05; // 大きさが近いほど優先
+      }
+      if (score < bestScore) { bestScore = score; best = p; }
     }
-    if (!best) return null;
-    const mapped = {};
-    for (const key of Object.keys(best)) {
-      const lm = best[key];
-      mapped[key] = {
-        x: (sx + lm.x * cropSide) / frameW,
-        y: (sy + lm.y * cropSide) / frameH,
-        z: lm.z,
-        visibility: lm.visibility,
-      };
+    if (best) {
+      const c = poseCenter(best);
+      if (c) track.pos = c;
+      const s = poseScale(best);
+      if (s) track.scale = s;
+      track.lastPose = best;
+      track.misses = 0;
+      return best;
     }
-    const c = poseCenter(mapped);
-    if (c) track.pos = c;
-    return mapped;
+    // 見つからない：しばらくは直前の骨格を保持（すぐ消さない）
+    track.misses += 1;
+    if (track.misses <= HOLD_FRAMES && track.lastPose) return track.lastPose;
+    return null;
   }
 
   const frames = [];
@@ -218,8 +245,8 @@ export async function extractPoseFrames(videoUrl, { fps = 10, maxSeconds = 30, o
     try {
       let players;
       if (tracks) {
-        // タップした選手ごとに周辺を拡大して検出・追跡
-        players = tracks.map((track) => detectInCrop(track)).filter(Boolean);
+        // タップした選手ごとに周辺を拡大して検出・粘り強く追跡
+        players = tracks.map((track) => trackOne(track)).filter(Boolean);
       } else {
         // 指定なし：全体を検出 → 竹刀を構える人に限定し、手前に大きく写る上位2人
         ctx.drawImage(video, 0, 0, frameW, frameH);
