@@ -1,0 +1,7 @@
+ultralytics
+fastapi
+uvicorn[standard]
+opencv-python
+python-multipart
+# GPU(RTX)を使う場合は先に CUDA 版 torch を入れてください:
+#   py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121

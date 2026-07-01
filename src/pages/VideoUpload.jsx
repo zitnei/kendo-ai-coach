@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/components/ui/use-toast';
 import PoseExtractor from '@/components/kendo/PoseExtractor';
 import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
-import { extractPoseFrames } from '@/lib/poseExtraction';
+import { extractPose } from '@/lib/poseBackend';
 import { analyzeSkeleton } from '@/lib/skeletonAnalysis';
 import { newLocalId, saveLocalAnalysis, putLocalVideo, putLocalSkeleton } from '@/lib/localStore';
 
@@ -91,9 +91,11 @@ export default function VideoUpload() {
         let frames = skeletonData[video.id];
         if (!frames) {
           const tg = targets[video.id];
-          frames = await extractPoseFrames(video.url, {
+          frames = await extractPose({
+            file: video.file,
+            url: video.url,
             targets: tg && tg.length ? tg : null,
-            onStage: (s) => setAnalyzeStatus(`(${i + 1}/${videos.length}) ${s === 'model' ? 'モデル読込中' : '骨格抽出中'}...`),
+            onStage: (s) => setAnalyzeStatus(`(${i + 1}/${videos.length}) ${s === 'server' ? 'サーバーで解析中' : s === 'model' ? 'モデル読込中' : '骨格抽出中'}...`),
             onProgress: (p) => setAnalyzeStatus(`(${i + 1}/${videos.length}) 骨格抽出中... ${p}%`),
           });
           setSkeletonData((prev) => ({ ...prev, [video.id]: frames }));
@@ -240,6 +242,7 @@ export default function VideoUpload() {
                   <div className="flex items-center justify-between gap-2 px-1">
                     <PoseExtractor
                       videoUrl={video.url}
+                      file={video.file}
                       targets={picked}
                       onComplete={(data) => handleSkeletonExtracted(video.id, data)}
                       buttonLabel={skeletonData[video.id] ? '骨格を再抽出' : '骨格を抽出'} />

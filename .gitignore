@@ -2,6 +2,12 @@
 .env
 .env.*
 
+# Python backend artifacts
+__pycache__/
+*.pyc
+*.pt
+pose_backend/.venv/
+
 # Logs
 /logs
 *.log
