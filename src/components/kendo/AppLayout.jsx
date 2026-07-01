@@ -30,7 +30,7 @@ export default function AppLayout() {
             <img src={logo} alt="剣道AIコーチ" className="h-9 w-auto" />
             <span className="font-display font-bold text-lg tracking-wide text-stone-800">
               剣道AIコーチ
-              <span className="ml-0.5 text-xs font-normal text-brand-600/70 align-middle">(仮)</span>
+              <span className="ml-1.5 text-xs font-normal text-brand-600/70 align-middle">ver1.07.09</span>
             </span>
           </Link>
 
