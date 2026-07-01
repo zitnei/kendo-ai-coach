@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Loader2, CheckCircle, AlertCircle } from 'lucide-react';
 import { extractPoseFrames } from '@/lib/poseExtraction';
 
-export default function PoseExtractor({ videoUrl, onComplete, buttonLabel = '骨格抽出' }) {
+export default function PoseExtractor({ videoUrl, onComplete, buttonLabel = '骨格抽出', targets = null }) {
   const [status, setStatus] = useState('idle'); // idle, model, loading, done, error
   const [progress, setProgress] = useState(0);
 
@@ -12,6 +12,7 @@ export default function PoseExtractor({ videoUrl, onComplete, buttonLabel = '骨
     setProgress(0);
     try {
       const frames = await extractPoseFrames(videoUrl, {
+        targets: targets && targets.length ? targets : null,
         onStage: (stage) => setStatus(stage === 'extract' ? 'loading' : 'model'),
         onProgress: setProgress,
       });

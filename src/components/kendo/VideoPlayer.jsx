@@ -2,7 +2,7 @@ import React, { useRef, useState, useEffect } from 'react';
 import { Play, Pause, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
-export default function VideoPlayer({ videoUrl, label, onTimeUpdate, skeletonOverlay }) {
+export default function VideoPlayer({ videoUrl, label, onTimeUpdate, skeletonOverlay, selectable = false, markers = [], onPick }) {
   const videoRef = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -54,6 +54,28 @@ export default function VideoPlayer({ videoUrl, label, onTimeUpdate, skeletonOve
           playsInline
         />
         {skeletonOverlay}
+        {selectable && (
+          <div
+            className="absolute inset-0 cursor-crosshair"
+            onClick={(e) => {
+              if (!onPick) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const x = (e.clientX - rect.left) / rect.width;
+              const y = (e.clientY - rect.top) / rect.height;
+              onPick({ x, y });
+            }}
+          >
+            {markers.map((m, i) => (
+              <div
+                key={i}
+                className="absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full border-2 border-white bg-brand-500 text-white text-xs font-bold flex items-center justify-center shadow-lg"
+                style={{ left: `${m.x * 100}%`, top: `${m.y * 100}%` }}
+              >
+                {i + 1}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
       <div className="bg-stone-900 px-3 py-2">
         <div className="flex items-center justify-between mb-1">

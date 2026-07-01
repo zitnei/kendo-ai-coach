@@ -16,6 +16,7 @@ export default function VideoUpload() {
   const { toast } = useToast();
   const [videos, setVideos] = useState([]); // { id, title, url, file }
   const [skeletonData, setSkeletonData] = useState({}); // id -> frames
+  const [targets, setTargets] = useState({}); // id -> [{x,y}...] タップで選んだ選手
   const [technique, setTechnique] = useState('none');
   const [ageCategory, setAgeCategory] = useState('adult');
   const [analyzing, setAnalyzing] = useState(false);
@@ -48,7 +49,27 @@ export default function VideoUpload() {
       delete next[id];
       return next;
     });
+    setTargets((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
   };
+
+  // 動画上のタップで選手を選択（最大2人）。既存マーカー付近をタップで解除
+  const handlePick = (id, point) => {
+    setTargets((prev) => {
+      const cur = prev[id] || [];
+      const near = cur.findIndex((m) => Math.hypot(m.x - point.x, m.y - point.y) < 0.06);
+      let next;
+      if (near >= 0) next = cur.filter((_, i) => i !== near);
+      else if (cur.length < 2) next = [...cur, point];
+      else next = cur;
+      return { ...prev, [id]: next };
+    });
+  };
+
+  const clearTargets = (id) => setTargets((prev) => ({ ...prev, [id]: [] }));
 
   const handleSkeletonExtracted = (id, frames) => {
     setSkeletonData((prev) => ({ ...prev, [id]: frames }));
@@ -69,7 +90,9 @@ export default function VideoUpload() {
         // 骨格が未抽出なら自動で抽出
         let frames = skeletonData[video.id];
         if (!frames) {
+          const tg = targets[video.id];
           frames = await extractPoseFrames(video.url, {
+            targets: tg && tg.length ? tg : null,
             onStage: (s) => setAnalyzeStatus(`(${i + 1}/${videos.length}) ${s === 'model' ? 'モデル読込中' : '骨格抽出中'}...`),
             onProgress: (p) => setAnalyzeStatus(`(${i + 1}/${videos.length}) 骨格抽出中... ${p}%`),
           });
@@ -189,7 +212,9 @@ export default function VideoUpload() {
             </div>
           ) : (
             <div className="flex-1 space-y-3 overflow-y-auto min-h-0">
-              {videos.map((video) => (
+              {videos.map((video) => {
+                const picked = targets[video.id] || [];
+                return (
                 <div key={video.id} className="bg-stone-50 rounded-lg p-2 space-y-2">
                   <Input
                     value={video.title}
@@ -199,10 +224,23 @@ export default function VideoUpload() {
                   <SkeletonVideoPlayer
                     videoUrl={video.url}
                     label={skeletonData[video.id] ? `${video.title}（骨格表示）` : video.title}
-                    skeletonData={skeletonData[video.id]} />
+                    skeletonData={skeletonData[video.id]}
+                    selectable
+                    markers={picked}
+                    onPick={(pt) => handlePick(video.id, pt)} />
+                  <p className="text-[11px] text-stone-500 px-1 leading-relaxed">
+                    👆 動画をタップして分析したい選手を選択（最大2人）。
+                    {picked.length === 0
+                      ? '未選択の場合は自動で選手を判定します。'
+                      : <span className="text-brand-700 font-medium">{picked.length}人選択中</span>}
+                    {picked.length > 0 && (
+                      <button onClick={() => clearTargets(video.id)} className="text-brand-600 hover:underline ml-1">選択解除</button>
+                    )}
+                  </p>
                   <div className="flex items-center justify-between gap-2 px-1">
                     <PoseExtractor
                       videoUrl={video.url}
+                      targets={picked}
                       onComplete={(data) => handleSkeletonExtracted(video.id, data)}
                       buttonLabel={skeletonData[video.id] ? '骨格を再抽出' : '骨格を抽出'} />
                     <button onClick={() => removeVideo(video.id)} className="text-stone-400 hover:text-red-500 p-1">
@@ -210,7 +248,8 @@ export default function VideoUpload() {
                     </button>
                   </div>
                 </div>
-              ))}
+              );
+              })}
             </div>
           )}
         </section>

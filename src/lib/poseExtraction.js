@@ -97,6 +97,14 @@ function poseScale(p) {
   return Math.hypot(sh.x - hp.x, sh.y - hp.y);
 }
 
+// 骨格のおおよその中心（追跡に使う）
+function poseCenter(p) {
+  const sh = midpoint(p.left_shoulder, p.right_shoulder);
+  const hp = midpoint(p.left_hip, p.right_hip);
+  if (sh && hp) return midpoint(sh, hp);
+  return sh || hp || null;
+}
+
 // 指定時刻へシーク。seeked が来ない場合もタイムアウトで先へ進める（無限待機を防ぐ）
 function seekTo(video, time) {
   return new Promise((resolve) => {
@@ -120,7 +128,8 @@ function seekTo(video, time) {
 }
 
 // videoUrl から骨格フレーム配列を返す。各フレームは先頭の人を従来形式で持ち、全員分を poses に格納。
-export async function extractPoseFrames(videoUrl, { fps = 10, maxSeconds = 30, onProgress, onStage } = {}) {
+// targets（[{x,y}...] 正規化座標）を渡すと、その位置の選手をタップ指定として追跡する。
+export async function extractPoseFrames(videoUrl, { fps = 10, maxSeconds = 30, onProgress, onStage, targets = null } = {}) {
   if (onStage) onStage('model');
   const landmarker = await withTimeout(
     getLandmarker(),
@@ -155,6 +164,11 @@ export async function extractPoseFrames(videoUrl, { fps = 10, maxSeconds = 30, o
   canvas.height = video.videoHeight || 480;
   const ctx = canvas.getContext('2d');
 
+  // タップ指定がある場合は各指定点を追跡する
+  const tracks = (targets && targets.length)
+    ? targets.map((t) => ({ pos: { x: t.x, y: t.y } }))
+    : null;
+
   const frames = [];
   for (let i = 0; i < totalFrames; i++) {
     await seekTo(video, i / fps);
@@ -162,11 +176,35 @@ export async function extractPoseFrames(videoUrl, { fps = 10, maxSeconds = 30, o
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const result = landmarker.detect(canvas);
       const detected = (result?.landmarks || []).map(mapPose);
-      // 竹刀を持つ剣道選手のみに限定し、手前に大きく写る上位2人（主役の選手）を選ぶ
-      const players = detected
-        .filter(isKendoPlayer)
-        .sort((a, b) => poseScale(b) - poseScale(a))
-        .slice(0, 2);
+
+      let players;
+      if (tracks) {
+        // タップした選手を、前フレームの位置に最も近い骨格で追跡
+        const centers = detected.map(poseCenter);
+        const used = new Set();
+        players = tracks.map((track) => {
+          let best = -1;
+          let bestD = Infinity;
+          centers.forEach((c, idx) => {
+            if (used.has(idx) || !c) return;
+            const d = Math.hypot(c.x - track.pos.x, c.y - track.pos.y);
+            if (d < bestD) { bestD = d; best = idx; }
+          });
+          if (best >= 0 && bestD < 0.3) {
+            used.add(best);
+            track.pos = centers[best];
+            return detected[best];
+          }
+          return null;
+        }).filter(Boolean);
+      } else {
+        // 指定なし：竹刀を構える人に限定し、手前に大きく写る上位2人を選ぶ
+        players = detected
+          .filter(isKendoPlayer)
+          .sort((a, b) => poseScale(b) - poseScale(a))
+          .slice(0, 2);
+      }
+
       frames.push(players[0] ? { ...players[0], poses: players } : { poses: [] });
     } catch {
       frames.push({ poses: [] });
