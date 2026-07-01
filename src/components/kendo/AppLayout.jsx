@@ -1,31 +1,24 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
-import { Home, Upload, ListChecks, Video, LogOut, Users, TrendingUp, ChevronRight, ChevronLeft } from 'lucide-react';
+import { Upload, ListChecks, Video, LogOut, Users, TrendingUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import logo from '@/assets/logo1.png';
 
 const NAV_ITEMS = [
-  { path: '/', label: 'ホーム', icon: Home },
   { path: '/upload', label: '動画アップロード', icon: Upload },
+  { path: '/players', label: '選手管理', icon: Users },
   { path: '/analyses', label: '分析一覧', icon: ListChecks },
   { path: '/progress', label: '成長推移', icon: TrendingUp },
-  { path: '/players', label: '選手管理', icon: Users },
   { path: '/reference-videos', label: 'お手本動画', icon: Video },
 ];
 
 export default function AppLayout() {
   const location = useLocation();
-  const [pinned, setPinned] = useState(false);
 
   const handleLogout = () => {
     base44.auth.logout('/login');
   };
-
-  // ラベルの表示制御（固定時は常に表示、それ以外はホバー中だけ「ひょっこり」表示）
-  const labelCls = `whitespace-nowrap transition-opacity duration-200 ${
-    pinned ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-  }`;
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-[#f7f2e8] via-[#f4efe4] to-[#efe6d4]">
@@ -46,27 +39,8 @@ export default function AppLayout() {
         </div>
       </header>
 
-      {/* 左サイドバー — 固定。普段はアイコンだけの細い状態で、ホバー/タップで横に広がる */}
-      <aside
-        className={`group fixed left-0 top-14 bottom-0 z-40 flex flex-col px-2 pt-3 pb-4 bg-[#2b2926]/95 backdrop-blur-md border-r border-black/30 overflow-hidden transition-[width] duration-300 ease-out
-          ${pinned
-            ? 'w-60 shadow-xl shadow-black/30'
-            : 'w-16 hover:w-60 hover:shadow-xl hover:shadow-black/30'}`}
-      >
-        {/* 開閉トグル（タッチ操作用） */}
-        <button
-          type="button"
-          onClick={() => setPinned(v => !v)}
-          aria-label={pinned ? 'メニューを閉じる' : 'メニューを開く'}
-          aria-pressed={pinned}
-          className="flex items-center gap-3 h-10 px-3 mb-2 rounded-lg border border-white/10 bg-white/5 text-stone-300 shadow-sm transition-all hover:bg-white/10 hover:text-white hover:border-white/20 active:translate-y-px"
-        >
-          {pinned
-            ? <ChevronLeft className="h-5 w-5 shrink-0" />
-            : <ChevronRight className="h-5 w-5 shrink-0" />}
-          <span className={`text-xs font-medium tracking-wide ${labelCls}`}>メニュー</span>
-        </button>
-
+      {/* 左サイドバー — 常に開いた状態で固定 */}
+      <aside className="fixed left-0 top-14 bottom-0 z-40 w-60 flex flex-col px-3 pt-4 pb-4 bg-[#2b2926]/95 backdrop-blur-md border-r border-black/30 shadow-xl shadow-black/20">
         <nav className="flex-1 space-y-2">
           {NAV_ITEMS.map(item => {
             const Icon = item.icon;
@@ -75,22 +49,21 @@ export default function AppLayout() {
               <Link
                 key={item.path}
                 to={item.path}
-                title={item.label}
                 className={`flex items-center gap-3 h-11 rounded-lg px-3 text-sm font-semibold border shadow-sm transition-all active:translate-y-px
                   ${active
                     ? 'bg-brand-600 border-brand-500 text-white shadow-black/20'
                     : 'bg-white/10 border-white/10 text-stone-100 hover:bg-white/20 hover:border-brand-400/60 hover:text-white hover:shadow'}`}
               >
                 <Icon className="h-5 w-5 shrink-0" />
-                <span className={labelCls}>{item.label}</span>
+                <span className="whitespace-nowrap">{item.label}</span>
               </Link>
             );
           })}
         </nav>
       </aside>
 
-      {/* コンテンツ — 細いレール分だけ左に余白 */}
-      <main className="pl-16">
+      {/* コンテンツ — サイドバー分だけ左に余白 */}
+      <main className="pl-60">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
           <Outlet />
         </div>
