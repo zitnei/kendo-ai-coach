@@ -92,7 +92,7 @@ async def extract(
         vfps = cap.get(cv2.CAP_PROP_FPS) or 30
         step = max(1, int(round(vfps / fps)))
 
-        per_frame = []  # 各サンプルフレームの {track_id: joints}
+        per_frame = []  # 各サンプルフレームの {track_id: {"joints":..., "cx":..., "cy":...}}
         idx = 0
         while True:
             ok, frame = cap.read()
@@ -102,49 +102,60 @@ async def extract(
                 break
             if idx % step == 0:
                 h, w = frame.shape[:2]
-                res = model.track(frame, persist=True, verbose=False)
+                # imgsz を上げて小さく写る選手も検出（1280）、conf を下げて拾いやすく
+                res = model.track(frame, persist=True, verbose=False, imgsz=1280, conf=0.25)
                 det = {}
                 r = res[0]
                 if r.keypoints is not None and r.boxes is not None and r.boxes.id is not None:
                     ids = r.boxes.id.cpu().numpy().astype(int)
                     kxy = r.keypoints.xy.cpu().numpy()
                     kconf = r.keypoints.conf.cpu().numpy() if r.keypoints.conf is not None else None
+                    bxywh = r.boxes.xywh.cpu().numpy()
                     for i, pid in enumerate(ids):
-                        det[int(pid)] = kpts_to_joints(kxy[i], kconf[i] if kconf is not None else None, w, h)
+                        joints = kpts_to_joints(kxy[i], kconf[i] if kconf is not None else None, w, h)
+                        det[int(pid)] = {
+                            "joints": joints,
+                            "cx": float(bxywh[i][0]) / w,
+                            "cy": float(bxywh[i][1]) / h,
+                        }
                 per_frame.append(det)
             idx += 1
         cap.release()
 
-        # タップ位置から追跡対象のIDを最初のフレームで特定
-        chosen_ids = []
-        if tgts and per_frame:
-            first = per_frame[0]
-            for tg in tgts:
-                best_id, best_d = None, 1e9
-                for pid, joints in first.items():
-                    if pid in chosen_ids:
-                        continue
-                    c = pose_center(joints)
-                    if not c:
-                        continue
-                    d = ((c[0] - tg["x"]) ** 2 + (c[1] - tg["y"]) ** 2) ** 0.5
-                    if d < best_d:
-                        best_d, best_id = d, pid
-                if best_id is not None:
-                    chosen_ids.append(best_id)
-
+        # タップした各選手を、前フレームの位置に近い人物で追跡。
+        # まずタップ位置から開始し、追跡中のIDが消えても近い人物へ付け直す（再取得）。
+        # 近すぎない人物（審判等）を拾わないよう、再取得は REACQ_DIST 以内のみ。
+        REACQ_DIST = 0.15
         frames_out = []
-        for det in per_frame:
-            if chosen_ids:
-                poses = [det[i] for i in chosen_ids if i in det]
-            else:
-                # 指定なし：中央寄りの2人を選ぶ
-                items = sorted(det.values(), key=lambda j: abs((pose_center(j) or (0.5, 0))[0] - 0.5))
-                poses = items[:2]
-            if poses:
-                frames_out.append({**poses[0], "poses": poses})
-            else:
-                frames_out.append({"poses": []})
+        if tgts:
+            state = [{"pos": (tg["x"], tg["y"]), "id": None} for tg in tgts]
+            for det in per_frame:
+                poses = []
+                used = set()
+                for st in state:
+                    chosen = None
+                    if st["id"] is not None and st["id"] in det and st["id"] not in used:
+                        chosen = st["id"]
+                    else:
+                        best_d = REACQ_DIST
+                        for pid, info in det.items():
+                            if pid in used:
+                                continue
+                            d = ((info["cx"] - st["pos"][0]) ** 2 + (info["cy"] - st["pos"][1]) ** 2) ** 0.5
+                            if d < best_d:
+                                best_d, chosen = d, pid
+                    if chosen is not None:
+                        used.add(chosen)
+                        st["id"] = chosen
+                        st["pos"] = (det[chosen]["cx"], det[chosen]["cy"])
+                        poses.append(det[chosen]["joints"])
+                frames_out.append({**poses[0], "poses": poses} if poses else {"poses": []})
+        else:
+            # 指定なし：中央寄りの2人を選ぶ
+            for det in per_frame:
+                items = sorted(det.values(), key=lambda info: abs(info["cx"] - 0.5))
+                poses = [info["joints"] for info in items[:2]]
+                frames_out.append({**poses[0], "poses": poses} if poses else {"poses": []})
 
         return {"frames": frames_out}
     finally:
