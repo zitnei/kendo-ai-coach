@@ -165,26 +165,24 @@ async def extract(
                 poses = []
                 used = set()
                 for st in state:
-                    # 初回取得はタップ位置からやや広めに探す。取得後は近い範囲で追跡。
-                    radius = REACQ_DIST if st["size"] is not None else 0.18
-                    # 距離が近く、かつ大きさが近い候補のみ（大きい審判・小さい観客を除外）
-                    cands = []
-                    for pid, info in det.items():
-                        if pid in used:
-                            continue
-                        d = ((info["cx"] - st["pos"][0]) ** 2 + (info["cy"] - st["pos"][1]) ** 2) ** 0.5
-                        if d >= radius:
-                            continue
-                        if st["size"] and st["size"] > 0:
-                            ratio = info["h"] / st["size"]
-                            if ratio < 0.5 or ratio > 2.0:
-                                continue
-                        cands.append((d, pid))
                     chosen = None
-                    if cands:
-                        # 追跡中のIDを優先、無ければ最も近い候補
-                        same = [pid for d, pid in cands if pid == st["id"]]
-                        chosen = same[0] if same else min(cands)[1]
+                    # 最初に①②で選んだ人物のID。居ればそのまま使う（速く動いても別人へ移らない）
+                    if st["id"] is not None and st["id"] in det and st["id"] not in used:
+                        chosen = st["id"]
+                    else:
+                        # 未取得 or 一時的に見失い。同じ大きさ・すぐ近くの同一人物のみ再取得（別人には移らない）
+                        radius = 0.18 if st["size"] is None else 0.12
+                        best_d = radius
+                        for pid, info in det.items():
+                            if pid in used:
+                                continue
+                            if st["size"] and st["size"] > 0:
+                                ratio = info["h"] / st["size"]
+                                if ratio < 0.6 or ratio > 1.7:
+                                    continue
+                            d = ((info["cx"] - st["pos"][0]) ** 2 + (info["cy"] - st["pos"][1]) ** 2) ** 0.5
+                            if d < best_d:
+                                best_d, chosen = d, pid
                     if chosen is not None:
                         used.add(chosen)
                         st["id"] = chosen
