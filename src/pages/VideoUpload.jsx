@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Upload, X, Film, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import PoseExtractor from '@/components/kendo/PoseExtractor';
@@ -34,6 +35,10 @@ export default function VideoUpload() {
     }));
     setVideos((prev) => [...prev, ...added]);
     e.target.value = '';
+  };
+
+  const setVideoTitle = (id, title) => {
+    setVideos((prev) => prev.map((v) => (v.id === id ? { ...v, title } : v)));
   };
 
   const removeVideo = (id) => {
@@ -186,6 +191,11 @@ export default function VideoUpload() {
             <div className="flex-1 space-y-3 overflow-y-auto min-h-0">
               {videos.map((video) => (
                 <div key={video.id} className="bg-stone-50 rounded-lg p-2 space-y-2">
+                  <Input
+                    value={video.title}
+                    onChange={(e) => setVideoTitle(video.id, e.target.value)}
+                    placeholder="名前・タイトル（例: 山田太郎）"
+                    className="h-8 text-sm bg-white" />
                   <SkeletonVideoPlayer
                     videoUrl={video.url}
                     label={skeletonData[video.id] ? `${video.title}（骨格表示）` : video.title}
