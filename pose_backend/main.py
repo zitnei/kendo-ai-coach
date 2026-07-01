@@ -59,6 +59,16 @@ def pose_center(joints):
     return (sum(p["x"] for p in pts) / len(pts), sum(p["y"] for p in pts) / len(pts))
 
 
+@app.get("/")
+def root():
+    return {
+        "service": "Kendo Pose Backend",
+        "status": "running",
+        "message": "サーバーは正常に稼働中です。アプリから自動で使われます。",
+        "endpoints": ["/health", "/extract"],
+    }
+
+
 @app.get("/health")
 def health():
     return {"ok": True, "model": MODEL_NAME}
