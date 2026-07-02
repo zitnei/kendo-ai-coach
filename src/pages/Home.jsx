@@ -41,14 +41,14 @@ export default function Home() {
           選手のプロフィールを踏まえ、技術・体力・メンタル12項目を評価し、パーソナライズされた練習メニューを提案します。
         </p>
 
-        {/* Action buttons — main focus（ホバーでひし形に変化） */}
-        <div className="grid grid-cols-5 gap-3 sm:gap-5 w-full max-w-3xl md:mb-6">
+        {/* Action buttons — main focus（PCはホバーでひし形に変化。スマホは2列で見やすく） */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4 md:gap-5 w-full max-w-md sm:max-w-2xl md:max-w-3xl md:mb-6">
           {ACTIONS.map((action) => {
             const Icon = action.icon;
             return (
               <Link key={action.path} to={action.path} className="group block">
-                <div className={`relative aspect-square rounded-xl bg-gradient-to-br ${action.color} text-white shadow-md cursor-pointer transition-transform duration-300 ease-out group-hover:rotate-45 group-hover:z-20 group-hover:shadow-xl`}>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-1.5 transition-transform duration-300 ease-out group-hover:-rotate-45">
+                <div className={`relative aspect-square rounded-xl bg-gradient-to-br ${action.color} text-white shadow-md cursor-pointer transition-transform duration-300 ease-out md:group-hover:rotate-45 md:group-hover:z-20 md:group-hover:shadow-xl`}>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-1.5 transition-transform duration-300 ease-out md:group-hover:-rotate-45">
                     <Icon className="h-6 w-6 sm:h-7 sm:w-7 mb-1.5 opacity-90" />
                     <p className="font-semibold text-xs sm:text-sm leading-tight">{action.label}</p>
                   </div>
