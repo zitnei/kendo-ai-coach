@@ -58,7 +58,11 @@ export default function AnalysisDetail() {
   if (analysis.score_details) {
     try { scoreDetails = JSON.parse(analysis.score_details); } catch { /* malformed */ }
   }
-  const categories = scoreDetails?.categories || [];
+  // 心→技→体の順で表示（過去に技体心で保存された結果も並べ替える）
+  const CATEGORY_ORDER = { shin: 0, gi: 1, tai: 2 };
+  const categories = (scoreDetails?.categories || [])
+    .slice()
+    .sort((a, b) => (CATEGORY_ORDER[a.key] ?? 9) - (CATEGORY_ORDER[b.key] ?? 9));
 
   return (
     <div className="space-y-8">

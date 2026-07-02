@@ -104,9 +104,9 @@ export function analyzeSkeleton(frames, { ageCategory = 'adult' } = {}) {
   const scoreDetails = {
     total_score: total,
     categories: [
+      { name: '心（メンタル）', key: 'shin', score: shin, items: withComment(shinItems) },
       { name: '技（フォーム・技術）', key: 'gi', score: gi, items: withComment(giItems) },
       { name: '体（フィジカル）', key: 'tai', score: tai, items: withComment(taiItems) },
-      { name: '心（メンタル）', key: 'shin', score: shin, items: withComment(shinItems) },
     ],
   };
 
@@ -143,7 +143,7 @@ export function analyzeSkeleton(frames, { ageCategory = 'adult' } = {}) {
 
   const ageLabel = ageCategory === 'child' ? '子供（小学生以下）' : '大人';
   const advice = `${ageLabel}の選手として総合スコアは${total}点です。特に「${focusAreas.join('」「')}」が課題です。基本動作を丁寧に反復し、フォームの安定を最優先にしましょう。`;
-  const overall = `骨格データから動きを解析した結果、技${gi}点・体${tai}点・心${shin}点でした。`
+  const overall = `骨格データから動きを解析した結果、心${shin}点・技${gi}点・体${tai}点でした。`
     + (total >= 75 ? '全体的に安定した動きができています。'
       : total >= 50 ? '基本はできていますが、改善点があります。'
       : '基礎の習得を重点的に行いましょう。');
