@@ -4,12 +4,21 @@ import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3, Users,
 import { Button } from '@/components/ui/button';
 import logo from '@/assets/logo1.png';
 
+// hex色を暗くして立体感のあるグラデーションを作る
+function darken(hex, amount = 0.18) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.round(((n >> 16) & 255) * (1 - amount));
+  const g = Math.round(((n >> 8) & 255) * (1 - amount));
+  const b = Math.round((n & 255) * (1 - amount));
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
 const ACTIONS = [
-{ path: '/upload', label: '動画アップロード', desc: '練習動画を分析', icon: Upload, color: 'from-blue-500 to-blue-600' },
-{ path: '/players', label: '選手管理', desc: 'プロフィール登録', icon: Users, color: 'from-orange-500 to-orange-600' },
-{ path: '/analyses', label: '分析一覧', desc: '結果を確認', icon: ListChecks, color: 'from-red-500 to-red-600' },
-{ path: '/progress', label: '成長推移', desc: 'スコア変化を比較', icon: TrendingUp, color: 'from-emerald-500 to-emerald-600' },
-{ path: '/reference-videos', label: 'お手本動画', desc: 'お手本を管理', icon: Video, color: 'from-purple-500 to-purple-600' }];
+{ path: '/upload', label: '動画アップロード', desc: '練習動画を分析', icon: Upload, color: '#477CB0' },
+{ path: '/players', label: '選手管理', desc: 'プロフィール登録', icon: Users, color: '#DABA1F' },
+{ path: '/analyses', label: '分析一覧', desc: '結果を確認', icon: ListChecks, color: '#B91D23' },
+{ path: '/progress', label: '成長推移', desc: 'スコア変化を比較', icon: TrendingUp, color: '#6D924F' },
+{ path: '/reference-videos', label: 'お手本動画', desc: 'お手本を管理', icon: Video, color: '#90317B' }];
 
 
 const FEATURES = [
@@ -47,7 +56,10 @@ export default function Home() {
             const Icon = action.icon;
             return (
               <Link key={action.path} to={action.path} className="group block">
-                <div className={`relative aspect-square rounded-xl bg-gradient-to-br ${action.color} text-white shadow-md cursor-pointer transition-transform duration-300 ease-out md:group-hover:rotate-45 md:group-hover:z-20 md:group-hover:shadow-xl`}>
+                <div
+                  className="relative aspect-square rounded-xl text-white shadow-md cursor-pointer transition-transform duration-300 ease-out md:group-hover:rotate-45 md:group-hover:z-20 md:group-hover:shadow-xl"
+                  style={{ backgroundImage: `linear-gradient(to bottom right, ${action.color}, ${darken(action.color)})` }}
+                >
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-1.5 transition-transform duration-300 ease-out md:group-hover:-rotate-45">
                     <Icon className="h-6 w-6 sm:h-7 sm:w-7 mb-1.5 opacity-90" />
                     <p className="font-semibold text-xs sm:text-sm leading-tight">{action.label}</p>
