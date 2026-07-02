@@ -130,26 +130,24 @@ async def extract(
                 break
             if idx % step == 0:
                 h, w = frame.shape[:2]
-                # imgsz を上げて小さく写る選手も検出（1280）、conf を下げて拾いやすく
-                res = model.track(frame, persist=True, verbose=False, imgsz=1280, conf=0.25)
-                det = {}
+                # predict（フレーム独立で検出が安定）。imgsz1280で小さい選手も検出、追跡は自前で行う
+                res = model.predict(frame, imgsz=1280, conf=0.25, verbose=False)
+                det = []
                 r = res[0]
-                if r.keypoints is not None and r.boxes is not None and r.boxes.id is not None:
-                    ids = r.boxes.id.cpu().numpy().astype(int)
+                if r.keypoints is not None and r.boxes is not None:
                     kxy = r.keypoints.xy.cpu().numpy()
                     kconf = r.keypoints.conf.cpu().numpy() if r.keypoints.conf is not None else None
                     bxywh = r.boxes.xywh.cpu().numpy()
-                    for i, pid in enumerate(ids):
+                    for i in range(len(bxywh)):
                         # 面（兜）をかぶった選手のみ対象。素顔（審判・観客）は除外
                         if face_is_bare(frame, kxy[i], w, h):
                             continue
-                        joints = kpts_to_joints(kxy[i], kconf[i] if kconf is not None else None, w, h)
-                        det[int(pid)] = {
-                            "joints": joints,
+                        det.append({
+                            "joints": kpts_to_joints(kxy[i], kconf[i] if kconf is not None else None, w, h),
                             "cx": float(bxywh[i][0]) / w,
                             "cy": float(bxywh[i][1]) / h,
-                            "h": float(bxywh[i][3]) / h,  # 体の大きさ（審判との判別に使う）
-                        }
+                            "h": float(bxywh[i][3]) / h,
+                        })
                 per_frame.append(det)
             idx += 1
         cap.release()
@@ -160,38 +158,38 @@ async def extract(
         HOLD = 18  # 見失った時、直前の骨格を保持するフレーム数（遮蔽が長めでも消えにくく）
         frames_out = []
         if tgts:
-            state = [{"pos": (tg["x"], tg["y"]), "id": None, "size": None, "last": None, "miss": 0} for tg in tgts]
+            state = [{"pos": (tg["x"], tg["y"]), "size": None, "last": None, "miss": 0} for tg in tgts]
             for det in per_frame:
-                poses = []
-                used = set()
-                for st in state:
-                    chosen = None
-                    # 最初に①②で選んだ人物のID。居ればそのまま使う（速く動いても別人へ移らない）
-                    if st["id"] is not None and st["id"] in det and st["id"] not in used:
-                        chosen = st["id"]
-                    else:
-                        # 未取得 or 一時的に見失い。同じ大きさ・近くの同一人物のみ再取得（別人には移らない）
-                        # 長く見失っているほど、出てきた選手を捕まえやすいよう探索範囲を少し広げる
-                        radius = 0.18 if st["size"] is None else min(0.22, 0.13 + st["miss"] * 0.015)
-                        best_d = radius
-                        for pid, info in det.items():
-                            if pid in used:
+                # 各選手(①②)×各検出の候補ペアを作り、近い順に重複なく割り当てる。
+                # これにより2つの骨格が同じ人物に重ならず、競合時は近い方が取り、もう一方は保持で待つ。
+                pairs = []
+                for ti, st in enumerate(state):
+                    radius = 0.20 if st["size"] is None else 0.15
+                    for di, info in enumerate(det):
+                        if st["size"] and st["size"] > 0:
+                            ratio = info["h"] / st["size"]
+                            if ratio < 0.5 or ratio > 2.2:  # 極端に大きさが違う人物のみ除外
                                 continue
-                            if st["size"] and st["size"] > 0:
-                                ratio = info["h"] / st["size"]
-                                if ratio < 0.6 or ratio > 1.7:
-                                    continue
-                            d = ((info["cx"] - st["pos"][0]) ** 2 + (info["cy"] - st["pos"][1]) ** 2) ** 0.5
-                            if d < best_d:
-                                best_d, chosen = d, pid
-                    if chosen is not None:
-                        used.add(chosen)
-                        st["id"] = chosen
-                        st["pos"] = (det[chosen]["cx"], det[chosen]["cy"])
-                        st["size"] = det[chosen]["h"]
-                        st["last"] = det[chosen]["joints"]
+                        d = ((info["cx"] - st["pos"][0]) ** 2 + (info["cy"] - st["pos"][1]) ** 2) ** 0.5
+                        if d < radius:
+                            pairs.append((d, ti, di))
+                pairs.sort()
+                assigned = {}
+                used_det = set()
+                for d, ti, di in pairs:
+                    if ti in assigned or di in used_det:
+                        continue
+                    assigned[ti] = di
+                    used_det.add(di)
+                poses = []
+                for ti, st in enumerate(state):
+                    if ti in assigned:
+                        di = assigned[ti]
+                        st["pos"] = (det[di]["cx"], det[di]["cy"])
+                        st["size"] = det[di]["h"]
+                        st["last"] = det[di]["joints"]
                         st["miss"] = 0
-                        poses.append(det[chosen]["joints"])
+                        poses.append(det[di]["joints"])
                     else:
                         # 見失い中は直前の骨格を保持（すぐ消さない）
                         st["miss"] += 1
@@ -201,7 +199,7 @@ async def extract(
         else:
             # 指定なし：中央寄りの2人を選ぶ
             for det in per_frame:
-                items = sorted(det.values(), key=lambda info: abs(info["cx"] - 0.5))
+                items = sorted(det, key=lambda info: abs(info["cx"] - 0.5))
                 poses = [info["joints"] for info in items[:2]]
                 frames_out.append({**poses[0], "poses": poses} if poses else {"poses": []})
 
