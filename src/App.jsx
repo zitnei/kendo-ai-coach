@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Toaster } from "@/components/ui/toaster"
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
@@ -15,6 +16,12 @@ import AnalysisDetail from '@/pages/AnalysisDetail';
 import Progress from '@/pages/Progress';
 import Players from '@/pages/Players';
 
+// 最初の画面は使い方ガイド（public/guide.html）。/ にアクセスしたらガイドへ。
+const GuideRedirect = () => {
+  useEffect(() => { window.location.replace('/guide.html'); }, []);
+  return null;
+};
+
 const AuthenticatedApp = () => {
   const { isLoadingAuth, isLoadingPublicSettings } = useAuth();
 
@@ -30,8 +37,9 @@ const AuthenticatedApp = () => {
   // Render the main app
   return (
     <Routes>
+      <Route path="/" element={<GuideRedirect />} />
       <Route element={<AppLayout />}>
-        <Route path="/" element={<Home />} />
+        <Route path="/home" element={<Home />} />
         <Route path="/upload" element={<VideoUpload />} />
         <Route path="/reference-videos" element={<ReferenceVideos />} />
         <Route path="/players" element={<Players />} />

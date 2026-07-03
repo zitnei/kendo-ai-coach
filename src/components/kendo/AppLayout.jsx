@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import logo from '@/assets/logo1.png';
 
 const NAV_ITEMS = [
-  { path: '/', label: 'ホーム', icon: Home },
+  { path: '/home', label: 'ホーム', icon: Home },
   { path: '/upload', label: '動画アップロード', icon: Upload },
   { path: '/players', label: '選手管理', icon: Users },
   { path: '/analyses', label: '分析一覧', icon: ListChecks },
@@ -26,7 +26,7 @@ export default function AppLayout() {
       {/* Top bar */}
       <header className="sticky top-0 z-50 bg-[#f6f1e6]/85 backdrop-blur-lg border-b border-[#e3dac7]">
         <div className="flex items-center justify-between h-14 px-3 sm:px-6">
-          <Link to="/" className="flex items-center gap-2 min-w-0">
+          <Link to="/home" className="flex items-center gap-2 min-w-0">
             <img src={logo} alt="剣道AIコーチ" className="h-8 sm:h-9 w-auto shrink-0" />
             <span className="font-display font-bold text-base sm:text-lg tracking-wide text-stone-800 truncate">
               剣道AIコーチ
