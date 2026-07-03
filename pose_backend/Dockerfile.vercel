@@ -1,0 +1,29 @@
+# Vercel Docker デプロイ用イメージ（CPU版）
+# 注意: VercelのコンテナはGPU非対応。CPU推論のため、GPUのローカル実行より遅くなります。
+#       速度を上げたい場合は環境変数/ARGで軽いモデル(yolov8n-pose.pt)や低い解像度に切り替えてください。
+
+FROM python:3.11-slim
+
+# opencv-python-headless の実行に必要な最小限のシステムライブラリ
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libglib2.0-0 libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# CPU版 torch（CUDA無しで軽量）
+RUN pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+# 依存（サーバー用に headless 版 opencv）
+RUN pip install --no-cache-dir \
+    ultralytics fastapi "uvicorn[standard]" opencv-python-headless python-multipart
+
+COPY main.py ./
+
+# モデルをビルド時にダウンロードしてイメージへ焼き込む（起動を速くする）
+ARG POSE_MODEL=yolov8m-pose.pt
+ENV POSE_MODEL=${POSE_MODEL}
+RUN python -c "from ultralytics import YOLO; YOLO('${POSE_MODEL}')"
+
+# Vercel は $PORT を渡す（デフォルト80）。そのポートでリッスンする
+CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-80}"]

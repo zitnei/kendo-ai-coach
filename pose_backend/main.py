@@ -27,6 +27,10 @@ app.add_middleware(
 MODEL_NAME = os.environ.get("POSE_MODEL", "yolov8m-pose.pt")
 model = YOLO(MODEL_NAME)
 
+# 検出解像度・信頼度。CPU環境(Vercel等)で速度を上げたい時は POSE_IMGSZ を下げる(例:960)。
+IMG_SIZE = int(os.environ.get("POSE_IMGSZ", "1280"))
+CONF = float(os.environ.get("POSE_CONF", "0.25"))
+
 # COCO 17キーポイント → アプリの関節名
 COCO_MAP = {
     0: "nose",
@@ -131,7 +135,7 @@ async def extract(
             if idx % step == 0:
                 h, w = frame.shape[:2]
                 # predict（フレーム独立で検出が安定）。imgsz1280で小さい選手も検出、追跡は自前で行う
-                res = model.predict(frame, imgsz=1280, conf=0.25, verbose=False)
+                res = model.predict(frame, imgsz=IMG_SIZE, conf=CONF, verbose=False)
                 det = []
                 r = res[0]
                 if r.keypoints is not None and r.boxes is not None:
