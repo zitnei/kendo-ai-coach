@@ -14,9 +14,12 @@ WORKDIR /app
 # CPU版 torch（CUDA無しで軽量）
 RUN pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu
 
-# 依存（サーバー用に headless 版 opencv）
+# 依存。ultralytics が GUI 版 opencv-python を引き込むため、
+# 最後に GUI 版を外して headless 版に置き換える（libxcb 等のGUIライブラリ不要にする）
 RUN pip install --no-cache-dir \
-    ultralytics fastapi "uvicorn[standard]" opencv-python-headless python-multipart
+    ultralytics fastapi "uvicorn[standard]" python-multipart opencv-python-headless \
+ && pip uninstall -y opencv-python opencv-python-headless \
+ && pip install --no-cache-dir opencv-python-headless
 
 COPY main.py ./
 
