@@ -135,21 +135,63 @@ export function describeTemplate(t) {
   ];
 }
 
-// 生徒の骨格をテンプレと比較し、キーポーズ別の一致度(0〜100)を返す（フェーズ2の種）
+const JOINT_JP = {
+  rightElbow: '右肘', leftElbow: '左肘',
+  rightShoulder: '右肩', leftShoulder: '左肩',
+  rightKnee: '右膝', leftKnee: '左膝',
+};
+const POSE_JP = { kamae: '構え', furikaburi: '振りかぶり', uchi: '打突' };
+const ANGLE_KEYS = ['rightElbow', 'leftElbow', 'rightShoulder', 'leftShoulder', 'rightKnee', 'leftKnee'];
+
+// 生徒の骨格をお手本テンプレと比較し、一致度・キーポーズ別スコア・改善ヒントを返す（フェーズ2）
 export function compareToTemplate(frames, t) {
   const st = buildTemplate(frames, {});
   if (!st || !t) return null;
+
   const angleScore = (a, b) => (a == null || b == null ? null : Math.max(0, Math.round(100 - Math.abs(a - b) * 1.5)));
-  const keys = ['rightElbow', 'leftElbow', 'rightShoulder', 'leftShoulder', 'rightKnee', 'leftKnee'];
-  const cmp = (sp, tp) => {
-    const scores = keys.map((k) => angleScore(sp.angles[k], tp.angles[k])).filter((v) => v != null);
+  const cmpPose = (sp, tp) => {
+    const scores = ANGLE_KEYS.map((k) => angleScore(sp.angles[k], tp.angles[k])).filter((v) => v != null);
     return scores.length ? Math.round(avg(scores)) : null;
   };
-  return {
-    kamae: cmp(st.keyPoses.kamae, t.keyPoses.kamae),
-    furikaburi: cmp(st.keyPoses.furikaburi, t.keyPoses.furikaburi),
-    uchi: cmp(st.keyPoses.uchi, t.keyPoses.uchi),
+  const poses = {
+    kamae: cmpPose(st.keyPoses.kamae, t.keyPoses.kamae),
+    furikaburi: cmpPose(st.keyPoses.furikaburi, t.keyPoses.furikaburi),
+    uchi: cmpPose(st.keyPoses.uchi, t.keyPoses.uchi),
   };
+  const vals = Object.values(poses).filter((v) => v != null);
+  const overall = vals.length ? Math.round(avg(vals)) : null;
+
+  // お手本との角度差が大きい所を改善ヒストにする
+  const diffs = [];
+  for (const pose of ['kamae', 'furikaburi', 'uchi']) {
+    const sp = st.keyPoses[pose].angles, tp = t.keyPoses[pose].angles;
+    for (const j of ANGLE_KEYS) {
+      if (sp[j] == null || tp[j] == null) continue;
+      const d = sp[j] - tp[j];
+      if (Math.abs(d) >= 12) diffs.push({ pose, j, d, s: sp[j], tv: tp[j] });
+    }
+  }
+  diffs.sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+  const tips = diffs.slice(0, 3).map(({ pose, j, d, s, tv }) =>
+    `${POSE_JP[pose]}の${JOINT_JP[j]}が${d < 0 ? 'お手本より曲がっています（もっと伸ばそう）' : 'お手本より伸びています（少し曲げよう）'}` +
+    `（あなた ${Math.round(s)}° / お手本 ${Math.round(tv)}°）`
+  );
+
+  return { overall, poses, tips, source: { technique: t.technique || '', master: t.master || '' } };
+}
+
+// 保存済みテンプレから、技（ラベル）に合うものを選ぶ。無ければ最新の1つ。
+export function pickTemplateForTechnique(techniqueLabel) {
+  const all = Object.values(listTemplates());
+  if (!all.length) return null;
+  const byNew = (a, b) => (b.savedAt || '').localeCompare(a.savedAt || '');
+  if (techniqueLabel) {
+    const match = all
+      .filter((t) => t.technique && (t.technique === techniqueLabel || t.technique.includes(techniqueLabel) || techniqueLabel.includes(t.technique)))
+      .sort(byNew);
+    if (match.length) return match[0];
+  }
+  return all.sort(byNew)[0];
 }
 
 // ---- 保存（localStorage） ----

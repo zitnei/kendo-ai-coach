@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { Loader2, ArrowLeft, MessageSquare } from 'lucide-react';
+import { Loader2, ArrowLeft, MessageSquare, Ruler } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
 import ShinGiTaiSection from '@/components/kendo/ShinGiTaiSection';
@@ -107,6 +107,51 @@ export default function AnalysisDetail() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* お手本との比較（基準テンプレがある場合・フェーズ2） */}
+      {scoreDetails?.templateComparison && (
+        <div className="bg-white rounded-2xl border border-stone-100 p-5 sm:p-6">
+          <div className="flex items-center justify-between mb-1">
+            <h3 className="font-bold text-stone-900 flex items-center gap-2">
+              <Ruler className="h-4 w-4 text-brand-600" /> お手本との比較
+            </h3>
+            {scoreDetails.templateComparison.overall != null && (
+              <span className="text-sm text-stone-500">
+                一致度 <b className="text-2xl text-brand-600 align-middle">{scoreDetails.templateComparison.overall}</b>
+                <span className="text-xs text-stone-400">/100</span>
+              </span>
+            )}
+          </div>
+          {(scoreDetails.templateComparison.source?.technique || scoreDetails.templateComparison.source?.master) && (
+            <p className="text-xs text-stone-400 mb-3">
+              基準: {scoreDetails.templateComparison.source.technique} {scoreDetails.templateComparison.source.master}
+            </p>
+          )}
+          <div className="grid grid-cols-3 gap-3 mb-3">
+            {[['構え', 'kamae'], ['振りかぶり', 'furikaburi'], ['打突', 'uchi']].map(([label, key]) => {
+              const v = scoreDetails.templateComparison.poses?.[key];
+              return (
+                <div key={key} className="text-center">
+                  <p className="text-xs text-stone-400 mb-1">{label}</p>
+                  <div className="w-full bg-stone-100 rounded-full h-2 mb-1">
+                    <div className="h-2 rounded-full bg-brand-500 transition-all duration-700" style={{ width: `${v ?? 0}%` }} />
+                  </div>
+                  <p className="text-sm font-bold text-stone-800">{v ?? '—'}</p>
+                </div>
+              );
+            })}
+          </div>
+          {scoreDetails.templateComparison.tips?.length > 0 && (
+            <ul className="space-y-1.5 mt-3 pt-3 border-t border-stone-100">
+              {scoreDetails.templateComparison.tips.map((tip, i) => (
+                <li key={i} className="text-sm text-stone-600 flex gap-2">
+                  <span className="text-brand-500 shrink-0">▸</span>{tip}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 

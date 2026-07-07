@@ -9,6 +9,9 @@ import PoseExtractor from '@/components/kendo/PoseExtractor';
 import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
 import { extractPose } from '@/lib/poseBackend';
 import { analyzeSkeleton } from '@/lib/skeletonAnalysis';
+import { compareToTemplate, pickTemplateForTechnique } from '@/lib/poseTemplate';
+
+const TECH_LABELS = { men: '面', kote: '小手', do: '胴', tsuki: '突き' };
 import { newLocalId, saveLocalAnalysis, putLocalVideo, putLocalSkeleton } from '@/lib/localStore';
 
 export default function VideoUpload() {
@@ -102,6 +105,14 @@ export default function VideoUpload() {
         }
 
         const result = analyzeSkeleton(frames, { ageCategory });
+        // フェーズ2: お手本の基準テンプレと比較（あれば結果に添える）
+        try {
+          const tpl = pickTemplateForTechnique(TECH_LABELS[technique]);
+          if (tpl) {
+            const cmp = compareToTemplate(frames, tpl);
+            if (cmp) result.score_details.templateComparison = cmp;
+          }
+        } catch (e) { console.error('お手本比較に失敗:', e); }
         const id = newLocalId();
         lastId = id;
 
