@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { base44 } from '@/api/base44Client';
+import { listLocalPlayers, saveLocalPlayer, deleteLocalPlayer, newLocalId } from '@/lib/localStore';
 import { User, Plus, Trash2, Loader2, Pencil, X, Check, Ruler, Weight, Calendar } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,10 +20,9 @@ export default function Players() {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState({ ...EMPTY_FORM });
 
-  const load = async () => {
+  const load = () => {
     try {
-      const data = await base44.entities.Player.list('-created_date');
-      setPlayers(data);
+      setPlayers(listLocalPlayers());
     } catch (err) { console.error(err); }
     setLoading(false);
   };
@@ -56,10 +55,10 @@ export default function Players() {
         payload.bmi = Math.round((payload.weight_kg / (h * h)) * 10) / 10;
       }
       if (editingId) {
-        await base44.entities.Player.update(editingId, payload);
+        saveLocalPlayer({ id: editingId, ...payload });
         toast({ title: '更新しました' });
       } else {
-        await base44.entities.Player.create(payload);
+        saveLocalPlayer({ id: newLocalId(), created_date: new Date().toISOString(), ...payload });
         toast({ title: '登録しました' });
       }
       setShowForm(false);
@@ -69,9 +68,9 @@ export default function Players() {
     }
   };
 
-  const handleDelete = async (id) => {
+  const handleDelete = (id) => {
     try {
-      await base44.entities.Player.delete(id);
+      deleteLocalPlayer(id);
       toast({ title: '削除しました' });
       load();
     } catch { toast({ title: '削除に失敗しました', variant: 'destructive' }); }

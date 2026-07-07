@@ -39,6 +39,31 @@ export function newLocalId() {
   return 'loc_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
+// ---- 選手プロフィール（localStorage・Base44不要） ----
+const PLAYERS_KEY = 'kendo_local_players';
+
+export function listLocalPlayers() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(PLAYERS_KEY) || '[]');
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalPlayer(player) {
+  const all = listLocalPlayers();
+  const idx = all.findIndex((p) => p.id === player.id);
+  if (idx >= 0) all[idx] = { ...all[idx], ...player };
+  else all.unshift(player);
+  localStorage.setItem(PLAYERS_KEY, JSON.stringify(all));
+  return player;
+}
+
+export function deleteLocalPlayer(id) {
+  localStorage.setItem(PLAYERS_KEY, JSON.stringify(listLocalPlayers().filter((p) => p.id !== id)));
+}
+
 // ---- IndexedDB（動画ファイルの保存） ----
 const DB_NAME = 'kendo_local_db';
 const STORE = 'videos';

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { base44 } from '@/api/base44Client';
+import { saveLocalPlayer, newLocalId } from '@/lib/localStore';
 import { Plus, Loader2, Check, User } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -38,7 +38,7 @@ export default function PlayerQuickCreate({ onCreated }) {
         const h = payload.height_cm / 100;
         payload.bmi = Math.round((payload.weight_kg / (h * h)) * 10) / 10;
       }
-      const created = await base44.entities.Player.create(payload);
+      const created = saveLocalPlayer({ id: newLocalId(), created_date: new Date().toISOString(), ...payload });
       toast({ title: `${created.name}を選手登録しました` });
       setForm({ name: '', kendo_grade: '', height_cm: '', weight_kg: '', age: '', gender: 'male', dominant_hand: 'right', experience_years: '', strengths: '', weaknesses: '' });
       setExpanded(false);
