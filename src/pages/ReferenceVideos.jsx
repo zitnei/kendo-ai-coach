@@ -8,6 +8,8 @@ import { useToast } from '@/components/ui/use-toast';
 import PoseExtractor from '@/components/kendo/PoseExtractor';
 import VideoThumbnail, { isYouTubePlaylist, getYouTubeId } from '@/components/kendo/VideoThumbnail';
 import VideoCard from '@/components/kendo/VideoCard';
+import { extractPose } from '@/lib/poseBackend';
+import { buildTemplate, describeTemplate, saveTemplate, listTemplates } from '@/lib/poseTemplate';
 
 // 固定のお手本動画（バックエンド登録不要で常に表示）
 const STATIC_REF_VIDEOS = [
@@ -117,6 +119,48 @@ export default function ReferenceVideos() {
       loadVideos();
     } catch (err) {
       toast({ title: '削除に失敗しました', variant: 'destructive' });
+    }
+  };
+
+  const [templateBusy, setTemplateBusy] = useState(null);
+  const [templateLines, setTemplateLines] = useState({});
+
+  useEffect(() => {
+    // 保存済みの基準テンプレを読み込んで表示
+    const all = listTemplates();
+    const map = {};
+    for (const id in all) map[id] = describeTemplate(all[id]);
+    setTemplateLines(map);
+  }, []);
+
+  const handleMakeTemplate = async (video) => {
+    const url = video.source_url || video.video_url;
+    if (!url) { toast({ title: '動画がありません', variant: 'destructive' }); return; }
+    setTemplateBusy(video.id);
+    try {
+      let file = null;
+      try {
+        const r = await fetch(url);
+        const b = await r.blob();
+        file = new File([b], 'reference.mp4', { type: b.type || 'video/mp4' });
+      } catch { /* fetch不可ならURLでブラウザ処理にフォールバック */ }
+      const frames = await extractPose({ file, url, fps: 10, maxSeconds: 20 });
+      const tpl = buildTemplate(frames, {
+        technique: TECHNIQUE_LABELS[video.technique_type] || video.technique_type || '',
+        master: video.grade || '',
+      });
+      if (!tpl) {
+        toast({ title: 'テンプレ生成に失敗', description: '骨格が十分に取れませんでした（選手がはっきり写る動画が必要）', variant: 'destructive' });
+        return;
+      }
+      saveTemplate(video.id, tpl);
+      setTemplateLines((m) => ({ ...m, [video.id]: describeTemplate(tpl) }));
+      toast({ title: '基準テンプレを作成しました', description: `${tpl.technique || ''}の打突フォームを基準化しました` });
+    } catch (err) {
+      console.error(err);
+      toast({ title: '解析に失敗しました', description: '動画を読み込めませんでした', variant: 'destructive' });
+    } finally {
+      setTemplateBusy(null);
     }
   };
 
@@ -392,6 +436,9 @@ export default function ReferenceVideos() {
                 video={video}
                 techniqueLabel={TECHNIQUE_LABELS[video.technique_type] || video.technique_type}
                 onDelete={video._static ? undefined : handleDelete}
+                onMakeTemplate={video._static ? undefined : handleMakeTemplate}
+                templateBusy={templateBusy === video.id}
+                templateLines={templateLines[video.id]}
               />
             ))}
           </div> :
