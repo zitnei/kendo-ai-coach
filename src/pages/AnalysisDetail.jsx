@@ -110,6 +110,20 @@ export default function AnalysisDetail() {
         </div>
       )}
 
+      {/* 武蔵の教え（弱点に合わせて自動選定） */}
+      {scoreDetails?.teaching && (
+        <div className="bg-gradient-to-br from-[#1a2c47] to-[#0f1b30] text-[#ece3d0] rounded-2xl p-5 sm:p-6 border border-black/20 shadow-lg">
+          <div className="flex items-baseline gap-2 mb-2.5">
+            <span className="text-[#e9c87a] text-xs tracking-[0.2em] font-medium">武蔵の教え</span>
+            <span className="text-[10px] text-stone-400">{scoreDetails.teaching.source}</span>
+          </div>
+          <p className="font-heading text-lg sm:text-xl leading-relaxed text-white mb-2.5">
+            「{scoreDetails.teaching.text}」
+          </p>
+          <p className="text-sm leading-relaxed text-[#c2cad8]">{scoreDetails.teaching.modern}</p>
+        </div>
+      )}
+
       {/* Video with skeleton overlay */}
       {videoUrl ? (
         <SkeletonVideoPlayer

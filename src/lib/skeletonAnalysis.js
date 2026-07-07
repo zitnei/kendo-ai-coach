@@ -1,4 +1,5 @@
 // 骨格データ（フレーム配列）からクライアント側で剣道の動きを分析する（バックエンド不要・オフライン）
+import { pickTeaching } from './kendoTeachings';
 
 const clamp = (v, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, v));
 const round = (v) => Math.round(v);
@@ -147,7 +148,10 @@ export function analyzeSkeleton(frames, { ageCategory = 'adult' } = {}) {
     + (total >= 75 ? '全体的に安定した動きができています。'
       : total >= 50 ? '基本はできていますが、改善点があります。'
       : '基礎の習得を重点的に行いましょう。');
-  const aiComment = `【総合評価】\n${overall}\n\n【練習アドバイス】\n${advice}`;
+  // 弱点に合った武蔵の教えを選び、コメントと結果に添える
+  const teaching = pickTeaching(scoreDetails);
+  scoreDetails.teaching = teaching;
+  const aiComment = `【総合評価】\n${overall}\n\n【練習アドバイス】\n${advice}\n\n【武蔵の教え】\n「${teaching.text}」（${teaching.source}）\n${teaching.modern}`;
 
   return {
     age_category: ageCategory,
