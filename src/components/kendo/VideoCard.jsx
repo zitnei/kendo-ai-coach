@@ -1,5 +1,5 @@
 import React from 'react';
-import { Trash2, CheckCircle, Ruler, Loader2 } from 'lucide-react';
+import { Trash2, CheckCircle, Ruler, Loader2, Link2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import VideoThumbnail from '@/components/kendo/VideoThumbnail';
 
@@ -46,6 +46,19 @@ export default function VideoCard({ video, techniqueLabel, onDelete, onMakeTempl
         </div>
         {video.description && (
           <p className="text-xs text-stone-400 mt-1 line-clamp-2">{video.description}</p>
+        )}
+
+        {url && (
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={url}
+            className="mt-1.5 flex items-center gap-1 text-[11px] text-brand-600 hover:underline"
+          >
+            <Link2 className="h-3 w-3 shrink-0" />
+            <span className="truncate">参照URL: {url}</span>
+          </a>
         )}
 
         {onMakeTemplate && (

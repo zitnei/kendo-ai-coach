@@ -125,7 +125,9 @@ export function describeTemplate(t) {
   if (!t) return [];
   const d = (v) => (v == null ? '—' : `${Math.round(v)}°`);
   const kp = t.keyPoses;
+  const head = [t.technique && `技: ${t.technique}`, t.master].filter(Boolean).join(' ・ ');
   return [
+    ...(head ? [head] : []),
     `右肘: 構え ${d(kp.kamae.angles.rightElbow)} → 振りかぶり ${d(kp.furikaburi.angles.rightElbow)} → 打突 ${d(kp.uchi.angles.rightElbow)}`,
     `左肘: 構え ${d(kp.kamae.angles.leftElbow)} → 振りかぶり ${d(kp.furikaburi.angles.leftElbow)} → 打突 ${d(kp.uchi.angles.leftElbow)}`,
     `体の傾き: 構え ${d(kp.kamae.torsoLean)} / 打突 ${d(kp.uchi.torsoLean)}`,
