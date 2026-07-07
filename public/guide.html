@@ -695,8 +695,8 @@ body.rail-collapsed .ctrl{margin-right:0}
   const btnBack=document.getElementById('btnBack'), btnNext=document.getElementById('btnNext');
   const railNav=document.getElementById('railNav');
 
-  /* ▼▼▼「アプリに移動」ボタンの移動先（公開アプリURL）。変更する場合はここだけ書き換え ▼▼▼ */
-  const APP_URL = "https://ephemeral-klepon-b91224.netlify.app/";
+  /* ▼▼▼「アプリに移動」ボタンの移動先。/ はガイドへ戻るため /home（アプリ本体）にする ▼▼▼ */
+  const APP_URL = "/home";
   /* ▲▲▲ ここを書き換えるだけ ▲▲▲ */
   { const al=document.getElementById('appLink'); if(al) al.href=APP_URL; }
 
