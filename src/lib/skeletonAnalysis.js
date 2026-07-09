@@ -151,7 +151,7 @@ export function analyzeSkeleton(frames, { ageCategory = 'adult' } = {}) {
   // 弱点に合った武蔵の教えを選び、コメントと結果に添える
   const teaching = pickTeaching(scoreDetails);
   scoreDetails.teaching = teaching;
-  const aiComment = `【総合評価】\n${overall}\n\n【練習アドバイス】\n${advice}\n\n【武蔵の教え】\n「${teaching.text}」（${teaching.source}）\n${teaching.modern}`;
+  const aiComment = `【総合評価】\n${overall}\n\n【練習アドバイス】\n${advice}\n\n【剣豪の教え】\n「${teaching.text}」（${teaching.source}）\n${teaching.modern}`;
 
   return {
     age_category: ageCategory,

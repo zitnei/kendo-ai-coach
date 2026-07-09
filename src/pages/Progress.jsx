@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { base44 } from '@/api/base44Client';
+import { listLocalAnalyses } from '@/lib/localStore';
 import { Loader2, TrendingUp, TrendingDown, Minus, ArrowRight } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, Dot
@@ -40,30 +40,19 @@ function ScoreChange({ current, previous }) {
 
 export default function Progress() {
   const [analyses, setAnalyses] = useState([]);
-  const [videos, setVideos] = useState({});
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const load = async () => {
-      try {
-        const [analysisList, userVids] = await Promise.all([
-          base44.entities.Analysis.list('-created_date'),
-          base44.entities.UserVideo.list(),
-        ]);
-        const vMap = {};
-        userVids.forEach(v => { vMap[v.id] = v; });
-        setVideos(vMap);
-        // Only completed analyses with scores, chronological (oldest first for chart)
-        const completed = analysisList
-          .filter(a => a.status === 'completed' && a.total_score != null)
-          .reverse(); // oldest first
-        setAnalyses(completed);
-      } catch (err) {
-        console.error(err);
-      }
-      setLoading(false);
-    };
-    load();
+    try {
+      // 端末内に保存された分析結果を読み込み、完了かつスコアありのみ古い順に並べる
+      const completed = listLocalAnalyses()
+        .filter(a => a.status === 'completed' && a.total_score != null)
+        .sort((a, b) => new Date(a.created_date) - new Date(b.created_date));
+      setAnalyses(completed);
+    } catch (err) {
+      console.error(err);
+    }
+    setLoading(false);
   }, []);
 
   if (loading) {
@@ -201,7 +190,6 @@ export default function Progress() {
           {listAnalyses.map((a, idx) => {
             const realIdx = analyses.length - 1 - idx;
             const prev = realIdx > 0 ? analyses[realIdx - 1] : null;
-            const userVideo = videos[a.user_video_id];
             return (
               <Link
                 key={a.id}
@@ -211,7 +199,7 @@ export default function Progress() {
                 <div className="flex items-center justify-between gap-4">
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-stone-900 truncate">
-                      {userVideo?.title || '動画'}
+                      {a.title || '動画'}
                     </p>
                     <p className="text-xs text-stone-400 mt-0.5">{formatFullDate(a.created_date)}</p>
                   </div>

@@ -7,6 +7,7 @@ import PageNotFound from './lib/PageNotFound';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 
 import ScrollToTop from './components/ScrollToTop';
+import { seedDemoData } from '@/lib/demoSeed';
 import AppLayout from '@/components/kendo/AppLayout';
 import Home from '@/pages/Home';
 import VideoUpload from '@/pages/VideoUpload';
@@ -24,6 +25,9 @@ const GuideRedirect = () => {
 
 const AuthenticatedApp = () => {
   const { isLoadingAuth, isLoadingPublicSettings } = useAuth();
+
+  // 初回のみ、架空選手のサンプルデータ（分析一覧・成長推移などの例）を投入する
+  useEffect(() => { seedDemoData(); }, []);
 
   // Show loading spinner while checking app public settings or auth
   if (isLoadingPublicSettings || isLoadingAuth) {

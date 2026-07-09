@@ -80,10 +80,10 @@ body.rail-collapsed main{margin-right:0}
 .phone{position:relative;width:330px;flex:none;border-radius:34px;padding:11px;background:linear-gradient(160deg,#26282d,#101114);
   box-shadow:0 40px 80px -36px rgba(22,38,63,.6),0 10px 26px -12px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.08)}
 .phone::before{content:"";position:absolute;top:17px;left:50%;transform:translateX(-50%);width:96px;height:6px;border-radius:5px;background:#000;opacity:.65;z-index:6}
-.ph-screen{position:relative;border-radius:25px;overflow:hidden;height:auto;background:linear-gradient(180deg,#f8fafc,#fff 30%,#f5f8ff);
+.ph-screen{position:relative;border-radius:25px;overflow:hidden;height:588px;background:linear-gradient(180deg,#f8fafc,#fff 30%,#f5f8ff);
   font-family:"Noto Sans JP",var(--mincho);color:#0f172a;display:flex;flex-direction:column}
 .screen{display:none;flex-direction:column}
-.screen.active{display:flex;animation:scin .45s cubic-bezier(.22,1,.36,1)}
+.screen.active{display:flex;flex:1;min-height:0;animation:scin .45s cubic-bezier(.22,1,.36,1)}
 @keyframes scin{from{opacity:0;transform:translateY(7px) scale(.99)}to{opacity:1;transform:none}}
 
 /* app mock uses Mincho per request, but keep app structure */
@@ -131,8 +131,8 @@ body.rail-collapsed main{margin-right:0}
 .act svg{width:20px;height:20px;opacity:.92;margin-bottom:6px}
 .act b{font-size:12.5px;font-weight:800;line-height:1.2;font-family:"Noto Sans JP"}
 .act span{font-size:9.5px;opacity:.82;margin-top:2px}
-.act.blue{background:linear-gradient(150deg,#3b82f6,#2563eb)}.act.purple{background:linear-gradient(150deg,#a855f7,#9333ea)}
-.act.emerald{background:linear-gradient(150deg,#10b981,#059669)}.act.orange{background:linear-gradient(150deg,#fb923c,#ea580c)}
+.act.blue{background:linear-gradient(150deg,#5b93c4,#477CB0)}.act.purple{background:linear-gradient(150deg,#e6cb4e,#DABA1F)}
+.act.emerald{background:linear-gradient(150deg,#d1454c,#B91D23)}.act.orange{background:linear-gradient(150deg,#87ac6c,#6D924F)}
 .feats{display:flex;flex-wrap:wrap;gap:5px;justify-content:center}
 .feat{display:inline-flex;align-items:center;gap:4px;font-size:9px;color:#94a3b8;background:#fff;border:1px solid #eef0f3;padding:3px 8px;border-radius:999px}
 .feat svg{width:10px;height:10px}
@@ -174,7 +174,7 @@ body.rail-collapsed main{margin-right:0}
 
 /* result */
 .back{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;color:#64748b;font-weight:600}.back svg{width:13px;height:13px}
-.tscore{display:flex;align-items:center;gap:7px;background:linear-gradient(100deg,#2563eb,#4f46e5);color:#fff;border-radius:12px;padding:7px 13px}
+.tscore{display:flex;align-items:center;gap:7px;background:#a87c38;color:#fff;border-radius:12px;padding:7px 13px}
 .tscore .lb{font-size:10px;opacity:.85;font-weight:600}.tscore .v{font-size:25px;font-weight:900;line-height:1;font-family:"Noto Sans JP"}.tscore .u{font-size:10px;opacity:.7}
 .sgt3{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
 .sgt{background:#fff;border:1px solid #eef0f3;border-radius:12px;padding:9px 6px;text-align:center}
@@ -182,9 +182,9 @@ body.rail-collapsed main{margin-right:0}
 .sgt .t{font-size:8.5px;color:#94a3b8;margin:1px 0 5px}
 .bar{height:5px;border-radius:5px;background:#e9eef5;overflow:hidden;margin-bottom:5px}.bar i{display:block;height:100%;border-radius:5px}
 .sgt .v{font-size:16px;font-weight:900;font-family:"Noto Sans JP"}.sgt .v i{font-size:8.5px;color:#94a3b8;font-style:normal;font-weight:600}
-.gi .k{color:#1d4ed8}.gi .v{color:#2563eb}.gi .bar i{background:#2563eb}
-.tai .k{color:#047857}.tai .v{color:#059669}.tai .bar i{background:#059669}
-.shin .k{color:#6d28d9}.shin .v{color:#7c3aed}.shin .bar i{background:#7c3aed}
+.gi .k{color:#b98f42}.gi .v{color:#b98f42}.gi .bar i{background:#b98f42}
+.tai .k{color:#6f7d4a}.tai .v{color:#6f7d4a}.tai .bar i{background:#6f7d4a}
+.shin .k{color:#9c6b3f}.shin .v{color:#9c6b3f}.shin .bar i{background:#9c6b3f}
 .vid-wrap{position:relative;border-radius:11px;overflow:hidden;background:#0b1220;border:1px solid #e2e8f0}
 .vid-wrap video{display:block;width:100%;height:118px;object-fit:cover;background:#0b1220}
 .vid-tag{position:absolute;top:7px;left:7px;background:rgba(15,23,42,.78);color:#fff;font-size:9.5px;font-weight:700;padding:2px 8px;border-radius:999px;z-index:2;display:flex;align-items:center;gap:4px;font-family:"Noto Sans JP"}
@@ -192,9 +192,9 @@ body.rail-collapsed main{margin-right:0}
 .vid-fallback{display:none;position:absolute;inset:0;flex-direction:column;align-items:center;justify-content:center;gap:5px;color:#94a3b8;background:#0b1220;text-align:center;padding:12px}
 .vid-fallback svg{width:26px;height:26px;color:#475569}.vid-fallback p{font-size:9.5px;line-height:1.5;color:#94a3b8}
 .vid-wrap.failed .vid-fallback{display:flex}
-.aicom{background:linear-gradient(150deg,#eff6ff,#eef2ff);border:1px solid #dbeafe;border-radius:13px;padding:11px}
-.aicom .hd{display:flex;align-items:center;gap:6px;margin-bottom:5px}.aicom .hd svg{width:14px;height:14px;color:#2563eb}
-.aicom .hd b{font-size:11.5px;font-weight:800;color:#1e3a8a;font-family:"Noto Sans JP"}
+.aicom{background:#faf7f0;border:1px solid #f3ead5;border-radius:13px;padding:11px}
+.aicom .hd{display:flex;align-items:center;gap:6px;margin-bottom:5px}.aicom .hd svg{width:14px;height:14px;color:#a87c38}
+.aicom .hd b{font-size:11.5px;font-weight:800;color:#5c4124;font-family:"Noto Sans JP"}
 .aicom p{font-size:10px;color:#334155;line-height:1.7}
 
 /* progress */
@@ -445,12 +445,12 @@ body.rail-collapsed .ctrl{margin-right:0}
         </section>
 
         <!-- STEP6 UPLOAD settings -->
-        <section class="screen" data-menu="動画アップロード" data-tap="el">
+        <section class="screen" data-menu="動画アップロード" data-tap="next">
           <div class="appbar" data-active="動画アップロード"></div>
           <div class="ph-body">
             <div><div class="x-h1">動画アップロード</div><div class="x-sub">動画をアップロードしてAI分析を開始</div></div>
             <div class="card">
-              <div class="fgrid tappable">
+              <div class="fgrid">
                 <div class="field"><label>選手</label><div class="inp sel clk">山田 太郎 (三段)<svg><use href="#i-arrow"/></svg></div></div>
                 <div class="field"><label>技</label><div class="inp sel clk">面<svg><use href="#i-arrow"/></svg></div></div>
               </div>
@@ -543,9 +543,9 @@ body.rail-collapsed .ctrl{margin-right:0}
               <div class="tscore"><span class="lb">総合</span><span class="v">78</span><span class="u">/100</span></div>
             </div>
             <div class="sgt3">
+              <div class="sgt shin"><div class="k">心</div><div class="t">メンタル</div><div class="bar"><i style="width:72%"></i></div><div class="v">72<i>/100</i></div></div>
               <div class="sgt gi"><div class="k">技</div><div class="t">技術</div><div class="bar"><i style="width:81%"></i></div><div class="v">81<i>/100</i></div></div>
               <div class="sgt tai"><div class="k">体</div><div class="t">フィジカル</div><div class="bar"><i style="width:80%"></i></div><div class="v">80<i>/100</i></div></div>
-              <div class="sgt shin"><div class="k">心</div><div class="t">メンタル</div><div class="bar"><i style="width:72%"></i></div><div class="v">72<i>/100</i></div></div>
             </div>
             <div class="vid-wrap" data-video>
               <span class="vid-tag"><svg><use href="#i-play"/></svg>選手動画</span>
@@ -568,10 +568,10 @@ body.rail-collapsed .ctrl{margin-right:0}
           <div class="ph-body">
             <div><div class="x-h1">成長の推移</div><div class="x-sub">スコアの変化を時系列で比較</div></div>
             <div class="psum">
-              <div class="pcard"><div class="lb">総合<span class="up"><svg><use href="#i-trend"/></svg>+6</span></div><div class="v" style="color:#2563eb">78<i>/100</i></div></div>
-              <div class="pcard"><div class="lb">心<span class="up"><svg><use href="#i-trend"/></svg>+4</span></div><div class="v" style="color:#7c3aed">72<i>/100</i></div></div>
-              <div class="pcard"><div class="lb">技<span class="up"><svg><use href="#i-trend"/></svg>+5</span></div><div class="v" style="color:#2563eb">81<i>/100</i></div></div>
-              <div class="pcard"><div class="lb">体<span class="up"><svg><use href="#i-trend"/></svg>+3</span></div><div class="v" style="color:#059669">80<i>/100</i></div></div>
+              <div class="pcard"><div class="lb">総合<span class="up"><svg><use href="#i-trend"/></svg>+6</span></div><div class="v" style="color:#5c4124">78<i>/100</i></div></div>
+              <div class="pcard"><div class="lb">心<span class="up"><svg><use href="#i-trend"/></svg>+4</span></div><div class="v" style="color:#9c6b3f">72<i>/100</i></div></div>
+              <div class="pcard"><div class="lb">技<span class="up"><svg><use href="#i-trend"/></svg>+5</span></div><div class="v" style="color:#b98f42">81<i>/100</i></div></div>
+              <div class="pcard"><div class="lb">体<span class="up"><svg><use href="#i-trend"/></svg>+3</span></div><div class="v" style="color:#6f7d4a">80<i>/100</i></div></div>
             </div>
             <div class="chart">
               <h4><svg><use href="#i-trend"/></svg>スコア推移</h4>
@@ -579,15 +579,15 @@ body.rail-collapsed .ctrl{margin-right:0}
                 <line x1="22" y1="14" x2="22" y2="104" stroke="#eef2f6"/><line x1="22" y1="104" x2="292" y2="104" stroke="#eef2f6"/>
                 <line x1="22" y1="59" x2="292" y2="59" stroke="#f3f4f6" stroke-dasharray="3 3"/>
                 <text x="16" y="18" text-anchor="end" font-size="8" fill="#cbd5e1">100</text><text x="16" y="107" text-anchor="end" font-size="8" fill="#cbd5e1">0</text>
-                <polyline points="55,84 130,70 205,57 280,46" fill="none" stroke="#7c3aed" stroke-width="1.6" opacity=".5"/>
-                <polyline points="55,66 130,58 205,50 280,43" fill="none" stroke="#059669" stroke-width="1.6" opacity=".5"/>
-                <polyline points="55,62 130,52 205,45 280,40" fill="none" stroke="#3b82f6" stroke-width="1.6" opacity=".5"/>
-                <polyline points="55,76 130,63 205,53 280,45" fill="none" stroke="#2563eb" stroke-width="2.4"/>
-                <g fill="#2563eb"><circle cx="55" cy="76" r="3"/><circle cx="130" cy="63" r="3"/><circle cx="205" cy="53" r="3"/><circle cx="280" cy="45" r="3.4"/></g>
+                <polyline points="55,84 130,70 205,57 280,46" fill="none" stroke="#9c6b3f" stroke-width="1.6" opacity=".5"/>
+                <polyline points="55,66 130,58 205,50 280,43" fill="none" stroke="#6f7d4a" stroke-width="1.6" opacity=".5"/>
+                <polyline points="55,62 130,52 205,45 280,40" fill="none" stroke="#b98f42" stroke-width="1.6" opacity=".5"/>
+                <polyline points="55,76 130,63 205,53 280,45" fill="none" stroke="#5c4124" stroke-width="2.4"/>
+                <g fill="#5c4124"><circle cx="55" cy="76" r="3"/><circle cx="130" cy="63" r="3"/><circle cx="205" cy="53" r="3"/><circle cx="280" cy="45" r="3.4"/></g>
                 <text x="55" y="118" text-anchor="middle" font-size="8" fill="#9ca3af">6/2</text><text x="130" y="118" text-anchor="middle" font-size="8" fill="#9ca3af">6/12</text>
                 <text x="205" y="118" text-anchor="middle" font-size="8" fill="#9ca3af">6/22</text><text x="280" y="118" text-anchor="middle" font-size="8" fill="#9ca3af">6/30</text>
               </svg>
-              <div class="legend"><span><i style="background:#2563eb"></i>総合</span><span><i style="background:#7c3aed"></i>心</span><span><i style="background:#3b82f6"></i>技</span><span><i style="background:#059669"></i>体</span></div>
+              <div class="legend"><span><i style="background:#5c4124"></i>総合</span><span><i style="background:#9c6b3f"></i>心</span><span><i style="background:#b98f42"></i>技</span><span><i style="background:#6f7d4a"></i>体</span></div>
             </div>
           </div>
         </section>
@@ -638,7 +638,7 @@ body.rail-collapsed .ctrl{margin-right:0}
   <button class="cbtn back" id="btnBack"><svg><use href="#i-aleft"/></svg>もどる</button>
   <div class="steps" id="steps"></div>
   <button class="cbtn next" id="btnNext">つぎへ<svg><use href="#i-arrow"/></svg></button>
-  <a href="/home" class="cbtn next" id="ctrlAppLink" style="background:linear-gradient(120deg,#2563eb,#1d4ed8);box-shadow:0 12px 26px -10px rgba(37,99,235,.55);text-decoration:none;display:none">▶ アプリを開く</a>
+  <a href="/home" class="cbtn next" id="ctrlAppLink" style="background:linear-gradient(120deg,#2563eb,#1d4ed8);box-shadow:0 12px 26px -10px rgba(37,99,235,.55);text-decoration:none">▶ アプリを開く</a>
 </div>
 
 <script>
@@ -707,6 +707,14 @@ body.rail-collapsed .ctrl{margin-right:0}
   });
   document.querySelectorAll('.hero-logo').forEach(im=>{ im.src=ABLOGO; });
   railNav.innerHTML=NAV.map(([lb,ic],i)=>`<div class="rail-item" data-menu="${lb}"><svg><use href="#${ic}"/></svg>${lb}<span class="idx">0${i+1}</span></div>`).join('');
+  railNav.querySelectorAll('.rail-item').forEach(it=>{
+    it.style.cursor='pointer';
+    it.addEventListener('click',()=>{
+      const menu=it.dataset.menu;
+      const idx=META.findIndex(m=>m.menu===menu);
+      if(idx>=0){ go(idx); if(mqNarrow.matches) setRail(true); }
+    });
+  });
   const stepsWrap=document.getElementById('steps');
   stepsWrap.innerHTML=META.map((_,i)=>`<span class="snum" data-i="${i}">${i+1}</span>`).join('');
   const snums=[...stepsWrap.children];
@@ -756,7 +764,6 @@ body.rail-collapsed .ctrl{margin-right:0}
     const actNum=snums[cur]; if(actNum) stepsWrap.scrollLeft=actNum.offsetLeft-stepsWrap.clientWidth/2+actNum.offsetWidth/2;
     btnBack.disabled=cur===0;
     btnNext.innerHTML=(cur===TOTAL-1)?'もう一度見る<svg><use href="#i-rot"/></svg>':(cur===0?'はじめる<svg><use href="#i-arrow"/></svg>':'つぎへ<svg><use href="#i-arrow"/></svg>');
-    ctrlAppLink.style.display=cur===0?'':'none';
     fitStage();
     requestAnimationFrame(()=>requestAnimationFrame(fitStage));
     setTimeout(fitStage,140); setTimeout(fitStage,520);
