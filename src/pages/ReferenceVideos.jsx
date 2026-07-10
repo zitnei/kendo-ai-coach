@@ -10,6 +10,10 @@ import VideoThumbnail, { isYouTubePlaylist, getYouTubeId } from '@/components/ke
 import VideoCard from '@/components/kendo/VideoCard';
 import { extractPose } from '@/lib/poseBackend';
 import { buildTemplate, describeTemplate, saveTemplate, listTemplates } from '@/lib/poseTemplate';
+import { KENGO } from '@/lib/kengoData';
+import { KengoGrid } from '@/components/kendo/KengoCard';
+
+const KENGO_TAB = '剣豪・古文書';
 
 // 固定のお手本動画（バックエンド登録不要で常に表示）
 const STATIC_REF_VIDEOS = [
@@ -239,6 +243,8 @@ export default function ReferenceVideos() {
     if (b === '再生リスト') return -1;
     return 0;
   });
+  // 先生タブの末尾に「剣豪・古文書」タブを追加
+  const masterTabs = [...masterNames, KENGO_TAB];
   const [activeMaster, setActiveMaster] = useState('');
   const [showUploadForm, setShowUploadForm] = useState(false);
 
@@ -254,6 +260,7 @@ export default function ReferenceVideos() {
 
   const activeMasterVideos = groupedVideos[activeMaster] || [];
   const isPlaylistTab = activeMaster === '再生リスト';
+  const isKengoTab = activeMaster === KENGO_TAB;
 
   const categoryFilteredVideos = isPlaylistTab || activeCategory === 'all'
     ? activeMasterVideos
@@ -261,7 +268,6 @@ export default function ReferenceVideos() {
 
   const CATEGORY_TABS = [
     { key: 'all', label: 'すべて' },
-    { key: 'match', label: '試合' },
     { key: 'training', label: 'トレーニング' },
   ];
 
@@ -342,7 +348,6 @@ export default function ReferenceVideos() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="training">トレーニング</SelectItem>
-                <SelectItem value="match">試合</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -378,9 +383,9 @@ export default function ReferenceVideos() {
       }
 
       {/* Master Tabs */}
-      {masterNames.length > 0 &&
+      {masterTabs.length > 0 &&
       <div className="flex flex-wrap gap-2">
-          {masterNames.map((name) =>
+          {masterTabs.map((name) =>
         <button
           key={name}
           onClick={() => setActiveMaster(name)}
@@ -392,15 +397,15 @@ export default function ReferenceVideos() {
 
               {name}
               <span className={`ml-1.5 text-xs ${activeMaster === name ? 'text-brand-100' : 'text-stone-400'}`}>
-                ({groupedVideos[name].length})
+                ({groupedVideos[name] ? groupedVideos[name].length : KENGO.length})
               </span>
             </button>
         )}
         </div>
       }
 
-      {/* Sub Tabs — 試合 / トレーニング (only for non-playlist masters) */}
-      {!isPlaylistTab && activeMasterVideos.length > 0 && (
+      {/* Sub Tabs — すべて / トレーニング (only for non-playlist masters) */}
+      {!isPlaylistTab && !isKengoTab && activeMasterVideos.length > 0 && (
         <div className="flex gap-2">
           {CATEGORY_TABS.map((tab) => {
             const count = tab.key === 'all'
@@ -428,7 +433,9 @@ export default function ReferenceVideos() {
 
       {/* Video List — grouped by active master + category（固定動画は読み込みを待たず即表示） */}
       <section>
-        {categoryFilteredVideos.length > 0 ?
+        {isKengoTab ?
+        <KengoGrid items={KENGO} /> :
+        categoryFilteredVideos.length > 0 ?
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {categoryFilteredVideos.map((video) => (
               <VideoCard

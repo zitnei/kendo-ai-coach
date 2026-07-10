@@ -16,6 +16,7 @@ import AnalysisList from '@/pages/AnalysisList';
 import AnalysisDetail from '@/pages/AnalysisDetail';
 import Progress from '@/pages/Progress';
 import Players from '@/pages/Players';
+import Kengo from '@/pages/Kengo';
 
 // 最初の画面は使い方ガイド（public/guide.html）。/ にアクセスしたらガイドへ。
 const GuideRedirect = () => {
@@ -50,6 +51,7 @@ const AuthenticatedApp = () => {
         <Route path="/analyses" element={<AnalysisList />} />
         <Route path="/analysis/:id" element={<AnalysisDetail />} />
         <Route path="/progress" element={<Progress />} />
+        <Route path="/kengo" element={<Kengo />} />
       </Route>
       <Route path="*" element={<PageNotFound />} />
     </Routes>

@@ -1,8 +1,8 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3, Users, TrendingUp } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3, Users, TrendingUp, Scroll, Quote } from 'lucide-react';
 import logo from '@/assets/logo1.png';
+import { KENGO_TEACHINGS } from '@/lib/kengoData';
 
 // hex色を暗くして立体感のあるグラデーションを作る
 function darken(hex, amount = 0.18) {
@@ -27,6 +27,11 @@ const FEATURES = [
 { icon: BarChart3, label: '練習メニュー提案' },
 { icon: Users, label: '選手別管理' }];
 
+// ホームで抜粋表示する剣豪の教え（人物ごとに1つずつ・変化をつける）
+const HOME_TEACHINGS = ['musashi', 'munenori', 'bokuden']
+  .map((id) => KENGO_TEACHINGS.find((t) => t.kengoId === id))
+  .filter(Boolean);
+
 
 export default function Home() {
   return (
@@ -41,7 +46,7 @@ export default function Home() {
           <img src={logo} alt="剣道AIコーチ" className="h-16 sm:h-20 w-auto" />
           <span className="font-display text-3xl sm:text-4xl font-bold tracking-wide text-stone-800">
             剣道AIコーチ
-            <span className="ml-2 text-sm sm:text-base font-normal text-brand-600/70 align-middle">ver1.07.08</span>
+            <span className="ml-2 text-sm sm:text-base font-normal text-brand-600/70 align-middle">ver1.07.10</span>
           </span>
         </h1>
         <span className="block h-px w-12 bg-brand-400/70 md:mb-4" />
@@ -83,6 +88,34 @@ export default function Home() {
           })}
         </div>
       </div>
+
+      {/* 剣豪の教え — 抜粋。詳しくは /kengo へ */}
+      <section className="w-full max-w-3xl mx-auto mb-6">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="flex items-center gap-2 font-display text-lg font-bold text-stone-800">
+            <Scroll className="h-5 w-5 text-brand-600" /> 剣豪の教え
+          </h2>
+          <Link to="/kengo" className="inline-flex items-center gap-1 text-sm text-brand-700 font-medium hover:underline">
+            剣豪・古文書をもっと見る <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {HOME_TEACHINGS.map((tc, i) => (
+            <Link
+              key={i}
+              to="/kengo"
+              className="block bg-gradient-to-br from-[#1a2c47] to-[#0f1b30] text-[#ece3d0] rounded-xl p-4 hover:shadow-lg transition-shadow"
+            >
+              <div className="flex items-center gap-1.5 mb-2">
+                <Quote className="h-3.5 w-3.5 text-[#e9c87a]" />
+                <span className="text-[10px] tracking-[0.18em] text-[#e9c87a]">{tc.master}</span>
+              </div>
+              <p className="font-display text-sm leading-relaxed text-white mb-1.5">「{tc.text}」</p>
+              <p className="text-[11px] text-stone-400">{tc.source}</p>
+            </Link>
+          ))}
+        </div>
+      </section>
     </div>);
 
 }

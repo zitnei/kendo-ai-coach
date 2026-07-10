@@ -1,7 +1,7 @@
 import React from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
-import { Home, Upload, ListChecks, Video, LogOut, Users, TrendingUp } from 'lucide-react';
+import { Home, Upload, ListChecks, Video, LogOut, Users, TrendingUp, Scroll } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import logo from '@/assets/logo1.png';
 
@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   { path: '/analyses', label: '分析一覧', icon: ListChecks },
   { path: '/progress', label: '成長推移', icon: TrendingUp },
   { path: '/reference-videos', label: 'お手本動画', icon: Video },
+  { path: '/kengo', label: '剣豪・古文書', icon: Scroll },
 ];
 
 export default function AppLayout() {
@@ -30,7 +31,7 @@ export default function AppLayout() {
             <img src={logo} alt="剣道AIコーチ" className="h-8 sm:h-9 w-auto shrink-0" />
             <span className="font-display font-bold text-base sm:text-lg tracking-wide text-stone-800 truncate">
               剣道AIコーチ
-              <span className="ml-1 sm:ml-1.5 text-[10px] sm:text-xs font-normal text-brand-600/70 align-middle">ver1.07.08</span>
+              <span className="ml-1 sm:ml-1.5 text-[10px] sm:text-xs font-normal text-brand-600/70 align-middle">ver1.07.10</span>
             </span>
           </Link>
 
