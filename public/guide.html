@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>剣道AIコーチ ver1.0708｜使い方ガイド</title>
+<title>剣道AIコーチ ver1.07.10｜使い方ガイド</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@500;600;700;800&family=Noto+Serif+JP:wght@400;500;600;700;900&family=Noto+Sans+JP:wght@400;500;700;800&display=swap" rel="stylesheet" />
@@ -365,7 +365,7 @@ body.rail-collapsed .ctrl{margin-right:0}
         <section class="screen" data-menu="" data-tap="el">
           <div class="intro">
             <div class="mon"><svg><use href="#i-shield"/></svg></div>
-            <div><div class="jp">剣道AIコーチ ver1.0708</div><div class="en">Kendo AI Coach</div></div>
+            <div><div class="jp">剣道AIコーチ ver1.07.10</div><div class="en">Kendo AI Coach</div></div>
             <p>練習動画をアップロードするだけで、AIが「心・技・体」を多角的に分析します。</p>
             <span class="seal">交剣知愛</span>
             <button class="cta-in tappable">はじめる<svg><use href="#i-arrow"/></svg></button>
@@ -378,7 +378,7 @@ body.rail-collapsed .ctrl{margin-right:0}
           <div class="ph-body">
             <div class="hero">
               <span class="badge-ai"><span class="pp"></span>AI剣道フォーム分析</span>
-              <img class="hero-logo" alt="剣道AIコーチ ver1.0708" />
+              <img class="hero-logo" alt="剣道AIコーチ ver1.07.10" />
               <p>練習動画から心技体を分析し、練習メニューまで提案します。</p>
             </div>
             <div class="grid4">
@@ -631,7 +631,7 @@ body.rail-collapsed .ctrl{margin-right:0}
   <div class="rail-note">アプリ上部のメニューと同じ項目です。スクロールしても固定で表示されます。</div>
   <nav id="railNav"></nav>
   <div class="rail-foot"><div class="rail-logout"><svg><use href="#i-logout"/></svg>ログアウト</div></div>
-  <div class="rail-mini">剣道AIコーチ ver1.0708</div>
+  <div class="rail-mini">剣道AIコーチ ver1.07.10</div>
 </aside>
 
 <div class="ctrl">
@@ -703,7 +703,7 @@ body.rail-collapsed .ctrl{margin-right:0}
   document.querySelectorAll('.appbar').forEach(ab=>{
     const a=ab.dataset.active||'';
     const pills=NAV.map(([lb,ic])=>`<span class="ab-pill${lb===a?' is-active':''}"><svg><use href="#${ic}"/></svg>${lb}</span>`).join('');
-    ab.innerHTML=`<div class="ab-top"><div class="ab-brand"><img class="ab-logo" src="${ABLOGO}" alt="彩士館"><span class="ab-name">剣道AIコーチ ver1.0708</span></div><span class="ab-logout"><svg><use href="#i-logout"/></svg></span></div><div class="ab-nav">${pills}</div>`;
+    ab.innerHTML=`<div class="ab-top"><div class="ab-brand"><img class="ab-logo" src="${ABLOGO}" alt="彩士館"><span class="ab-name">剣道AIコーチ ver1.07.10</span></div><span class="ab-logout"><svg><use href="#i-logout"/></svg></span></div><div class="ab-nav">${pills}</div>`;
   });
   document.querySelectorAll('.hero-logo').forEach(im=>{ im.src=ABLOGO; });
   railNav.innerHTML=NAV.map(([lb,ic],i)=>`<div class="rail-item" data-menu="${lb}"><svg><use href="#${ic}"/></svg>${lb}<span class="idx">0${i+1}</span></div>`).join('');
