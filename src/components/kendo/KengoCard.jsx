@@ -58,18 +58,34 @@ export function KengoCard({ kengo }) {
             <BookOpen className="h-3.5 w-3.5 text-brand-500" /> もっと知る（外部サイト）
           </div>
           <div className="flex flex-col gap-1.5">
-            {kengo.links.map((lnk, i) => (
-              <a
-                key={i}
-                href={lnk.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-sm text-brand-700 hover:text-brand-800 hover:underline"
-              >
-                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                {lnk.label}
-              </a>
-            ))}
+            {kengo.links.map((lnk, i) =>
+              lnk.kind === 'aozora' ? (
+                <a
+                  key={i}
+                  href={lnk.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 self-start rounded-xl bg-gradient-to-br from-[#1a2c47] to-[#0f1b30] pl-2 pr-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:from-[#22385a] hover:to-[#14213a] transition-colors"
+                >
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[#e9c87a]/15 px-1.5 py-0.5 text-[10px] tracking-[0.15em] text-[#e9c87a]">
+                    <Scroll className="h-3 w-3" />古文書
+                  </span>
+                  <span>{lnk.label}</span>
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                </a>
+              ) : (
+                <a
+                  key={i}
+                  href={lnk.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-sm text-brand-700 hover:text-brand-800 hover:underline"
+                >
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                  {lnk.label}
+                </a>
+              )
+            )}
           </div>
         </div>
       )}
@@ -88,7 +104,7 @@ export function KengoGrid({ items }) {
       </div>
       <p className="text-[11px] leading-relaxed text-stone-400">
         ※ 心得（名言）は著者が江戸初期までに没したパブリックドメインの原文、エピソードは史実の要約です。
-        外部リンク先の Wikipedia は CC BY-SA 4.0（出典明記で商用利用可）、その他は各公式サイト・Wikisource（パブリックドメイン）です。
+        外部リンク先の Wikipedia は CC BY-SA 4.0（出典明記で商用利用可）、その他は各公式サイト・Wikisource／青空文庫（パブリックドメイン）です。
       </p>
     </div>
   );

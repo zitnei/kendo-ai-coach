@@ -29,6 +29,7 @@ export const KENGO = [
     teachings: [t('sen-nichi'), t('kan-ken'), t('koukai-sezu')].filter(Boolean),
     documents: ['五輪書', '兵法三十五箇条', '独行道'],
     links: [
+      { label: '五輪書 全文（青空文庫）', url: 'https://www.aozora.gr.jp/cards/001562/files/52395_49779.html', kind: 'aozora' },
       { label: 'Wikipedia（宮本武蔵）', url: 'https://ja.wikipedia.org/wiki/宮本武蔵', kind: 'wiki' },
       { label: 'Wikipedia（五輪書）', url: 'https://ja.wikipedia.org/wiki/五輪書', kind: 'wiki' },
     ],
