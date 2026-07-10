@@ -375,7 +375,7 @@ body.rail-collapsed .ctrl{margin-right:0}
       <span class="sub">使い方ガイド ・ USER GUIDE</span>
     </div>
   </div>
-  <div class="head-step">ステップ <b id="hstep">1</b>／ 13</div>
+  <div class="head-step">ステップ <b id="hstep">1</b>／ 14</div>
 </header>
 
 <main>
@@ -615,7 +615,41 @@ body.rail-collapsed .ctrl{margin-right:0}
           </div>
         </section>
 
-        <!-- STEP13 DONE -->
+        <!-- STEP13 KENGO -->
+        <section class="screen" data-menu="剣豪・古文書" data-tap="next">
+          <div class="appbar" data-active="剣豪・古文書"></div>
+          <div class="ph-body">
+            <div><div class="x-h1">剣豪・古文書</div><div class="x-sub">名剣士の教えと古文書に学ぶ</div></div>
+            <div class="card" style="display:flex;flex-direction:column;gap:9px">
+              <div>
+                <div style="display:flex;align-items:baseline;gap:6px;flex-wrap:wrap">
+                  <span style="font-size:14px;font-weight:800;color:#0f172a;font-family:'Noto Sans JP'">宮本武蔵</span>
+                  <span style="font-size:9px;color:#94a3b8">みやもと むさし・1584?–1645</span>
+                </div>
+                <span style="display:inline-block;margin-top:4px;font-size:9px;font-weight:700;color:#8a6330;background:#f3ead5;padding:2px 9px;border-radius:999px">二天一流の祖・生涯不敗の剣豪</span>
+              </div>
+              <div style="background:linear-gradient(160deg,#1a2c47,#0f1b30);border-radius:11px;padding:10px 11px">
+                <div style="display:flex;align-items:center;gap:6px;margin-bottom:5px">
+                  <span style="font-size:8px;letter-spacing:.22em;color:#e9c87a">心得</span>
+                  <span style="font-size:8px;color:#8b95a6">五輪書</span>
+                </div>
+                <p style="font-family:var(--mincho);font-size:12.5px;color:#fff;line-height:1.7;margin:0">「千日の稽古を鍛とし、万日の稽古を練とす」</p>
+              </div>
+              <div>
+                <div style="font-size:9.5px;font-weight:700;color:#475569;margin-bottom:5px;font-family:'Noto Sans JP'">残っている古文書・兵法書</div>
+                <div style="display:flex;flex-wrap:wrap;gap:4px">
+                  <span class="chip-bone">五輪書</span><span class="chip-bone">兵法三十五箇条</span><span class="chip-bone">独行道</span>
+                </div>
+              </div>
+              <a class="clk" style="display:inline-flex;align-items:center;gap:6px;align-self:flex-start;background:linear-gradient(160deg,#1a2c47,#0f1b30);color:#fff;font-family:'Noto Sans JP';font-weight:700;font-size:11px;border-radius:10px;padding:6px 10px;text-decoration:none">
+                <span style="display:inline-flex;align-items:center;gap:3px;background:rgba(233,200,122,.16);color:#e9c87a;font-size:8px;letter-spacing:.08em;padding:2px 5px;border-radius:6px"><svg style="width:9px;height:9px"><use href="#i-scroll"/></svg>古文書</span>
+                五輪書 全文（青空文庫）
+              </a>
+            </div>
+          </div>
+        </section>
+
+        <!-- STEP14 DONE -->
         <section class="screen" data-menu="" data-tap="el">
           <div class="done">
             <div class="seal"><svg><use href="#i-check"/></svg></div>
@@ -634,7 +668,7 @@ body.rail-collapsed .ctrl{margin-right:0}
 
     <!-- guide column -->
     <div class="guide">
-      <div class="stepbadge"><span class="sb-step">ステップ <b id="gnum">1</b></span><span class="sb-of">／ 全13ステップ</span></div>
+      <div class="stepbadge"><span class="sb-step">ステップ <b id="gnum">1</b></span><span class="sb-of">／ 全14ステップ</span></div>
       <div class="gtitle" id="gtitle"></div>
       <div class="note">
         <span class="tag">解説</span>
@@ -704,6 +738,9 @@ body.rail-collapsed .ctrl{margin-right:0}
     {menu:'成長推移',title:'<span class="em">成長</span>をグラフで比較',cmt:'// progress.compare()',
      body:'何度か分析すると、<b>スコアの推移</b>がグラフでわかります。前回からの伸びを見て、次の課題に。',
      tip:'2件目の分析が終わると推移グラフが表示されます。'},
+    {menu:'剣豪・古文書',title:'<span class="em">剣豪・古文書</span>で先人に学ぶ',cmt:'// kengo.learn()',
+     body:'メニューの <b>「剣豪・古文書」</b> では、宮本武蔵ら名剣士の<b>エピソードと心得</b>、残された<b>古文書・兵法書</b>を紹介。<b>「古文書」ボタン</b>から原典（青空文庫の『五輪書』全文）も読めます。',
+     tip:'原文はすべてパブリックドメイン。稽古の合間の学びにどうぞ。'},
     {menu:'',title:'<span class="em">これで完了</span>です！',cmt:'// guide.done()',
      body:'基本の流れは「<b>アップロード → 分析 → 結果確認 → 成長推移</b>」。繰り返すほど上達が見える化されます。',
      tip:'「もう一度見る」でいつでも再生できます。'}
