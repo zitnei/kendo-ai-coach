@@ -1,7 +1,7 @@
 import React from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
-import { Home, Upload, ListChecks, Video, LogOut, Users, TrendingUp, Scroll } from 'lucide-react';
+import { Home, Upload, ListChecks, Video, LogOut, Users, TrendingUp, Scroll, MessageCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import logo from '@/assets/logo1.png';
 
@@ -13,6 +13,7 @@ const NAV_ITEMS = [
   { path: '/progress', label: '成長推移', icon: TrendingUp },
   { path: '/reference-videos', label: 'お手本動画', icon: Video },
   { path: '/kengo', label: '剣豪・古文書', icon: Scroll },
+  { path: '/chat', label: 'AIチャット', icon: MessageCircle },
 ];
 
 export default function AppLayout() {
