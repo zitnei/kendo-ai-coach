@@ -6,7 +6,7 @@
 __pycache__/
 *.pyc
 *.pt
-pose_backend/.venv/
+backend/.venv/
 
 # Logs
 /logs
