@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import { listLocalAnalyses, saveLocalAnalysis, deleteLocalAnalysis, clearLocalAnalyses } from '@/lib/localStore';
 import type { Analysis } from '@/lib/types';
+import PresetAnalysisSection from '@/components/kendo/PresetAnalysisSection';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, Dot
 } from 'recharts';
@@ -127,6 +128,9 @@ export default function AnalysisList() {
           </Button>
         )}
       </div>
+
+      {/* 本格分析プリセット（太郎/次郎/小太郎・開始ボタンで解析） */}
+      <PresetAnalysisSection onDone={refresh} />
 
       {/* Age category buttons */}
       <div className="flex gap-2">

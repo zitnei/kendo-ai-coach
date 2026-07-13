@@ -10,9 +10,9 @@ const NAV_ITEMS = [
   { path: '/upload', label: '動画アップロード', icon: Upload },
   { path: '/players', label: '選手管理', icon: Users },
   { path: '/analyses', label: '分析一覧', icon: ListChecks },
+  { path: '/chat', label: 'AIチャット', icon: MessageCircle },
   { path: '/reference-videos', label: 'お手本動画', icon: Video },
   { path: '/kengo', label: '剣豪・古文書', icon: Scroll },
-  { path: '/chat', label: 'AIチャット', icon: MessageCircle },
 ];
 
 export default function AppLayout() {

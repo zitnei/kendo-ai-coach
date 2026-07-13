@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { Loader2, ArrowLeft, MessageSquare, Ruler } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
+import FaceCloseup from '@/components/kendo/FaceCloseup';
 import ShinGiTaiSection from '@/components/kendo/ShinGiTaiSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
 import { getLocalAnalysis, getLocalVideoUrl, getLocalSkeleton } from '@/lib/localStore';
@@ -169,6 +170,11 @@ export default function AnalysisDetail() {
           </p>
           <p className="text-sm leading-relaxed text-[#c2cad8]">{scoreDetails.teaching.modern}</p>
         </div>
+      )}
+
+      {/* 選手の顔ドアップ（骨格から自動検出） */}
+      {videoUrl && skeleton && skeleton.length > 0 && (
+        <FaceCloseup videoUrl={videoUrl} skeletonData={skeleton} />
       )}
 
       {/* Video with skeleton overlay */}

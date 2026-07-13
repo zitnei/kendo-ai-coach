@@ -35,3 +35,6 @@ dist-ssr
 
 .env
 .vite
+
+# プリセット動画（大容量・本番はホスティング推奨。誤コミット防止）
+frontend/public/presets/*.mp4
