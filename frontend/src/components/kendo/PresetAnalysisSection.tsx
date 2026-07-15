@@ -7,7 +7,7 @@ import { analyzeSkeleton } from '@/lib/skeletonAnalysis';
 import { newLocalId, saveLocalAnalysis, putLocalVideo, putLocalSkeleton } from '@/lib/localStore';
 import { PRESETS, type Preset } from '@/lib/presets';
 
-// 固定の3選手（太郎/次郎/小太郎）を「開始」ボタンで本格骨格分析するセクション。
+// 固定の3選手（小太郎/三郎/小次郎）を「骨格分析」ボタンで本格骨格分析するセクション。
 // 分析パイプラインは動画アップロードと同じ（端末内で MediaPipe 抽出 → 心技体分析 → 保存）。
 export default function PresetAnalysisSection({ onDone }: { onDone?: () => void }) {
   const navigate = useNavigate();
@@ -71,7 +71,7 @@ export default function PresetAnalysisSection({ onDone }: { onDone?: () => void 
         <h2 className="font-semibold text-stone-900">本格分析（サンプル選手）</h2>
         <span className="text-[11px] text-stone-400">八段基準・心技体で解析</span>
       </div>
-      <p className="text-xs text-stone-500 mb-3">「開始」を押すと、この端末内で骨格を抽出し本格分析します（初回は数十秒〜数分かかります）。</p>
+      <p className="text-xs text-stone-500 mb-3">「骨格分析」を押すと、この端末内で骨格を抽出し本格分析します（初回は数十秒〜数分かかります）。</p>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {PRESETS.map((preset) => {
           const busy = busyId === preset.id;
@@ -86,7 +86,7 @@ export default function PresetAnalysisSection({ onDone }: { onDone?: () => void 
                 disabled={!!busyId}
                 className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-brand-600 text-white text-sm font-semibold py-2 hover:bg-brand-700 disabled:opacity-40 transition-colors">
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-                {busy ? '分析中' : '開始'}
+                {busy ? '分析中' : '骨格分析'}
               </button>
               {busy && <p className="text-[11px] text-stone-500 text-center leading-tight">{status}</p>}
             </div>

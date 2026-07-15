@@ -129,7 +129,7 @@ export default function AnalysisList() {
         )}
       </div>
 
-      {/* 本格分析プリセット（太郎/次郎/小太郎・開始ボタンで解析） */}
+      {/* 本格分析プリセット（小太郎/三郎/小次郎・骨格分析ボタンで解析） */}
       <PresetAnalysisSection onDone={refresh} />
 
       {/* Age category buttons */}
