@@ -38,3 +38,6 @@ dist-ssr
 
 # プリセット動画（大容量・本番はホスティング推奨。誤コミット防止）
 frontend/public/presets/*.mp4
+
+# Base44: .app.jsonc は base44 link で管理（コミットしない）
+base44/.app.jsonc
