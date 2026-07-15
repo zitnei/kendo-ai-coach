@@ -17,8 +17,8 @@ const ACTIONS = [
 { path: '/upload', label: '動画アップロード', desc: '練習動画を分析', icon: Upload, color: '#477CB0' },
 { path: '/players', label: '選手管理', desc: 'プロフィール登録', icon: Users, color: '#DABA1F' },
 { path: '/analyses', label: '分析一覧', desc: '結果とスコア推移', icon: ListChecks, color: '#B91D23' },
-{ path: '/chat', label: 'AIチャット', desc: '剣道の相談・コツ', icon: MessageCircle, color: '#6D924F' },
-{ path: '/reference-videos', label: 'お手本動画', desc: 'お手本を管理', icon: Video, color: '#90317B' }];
+{ path: '/reference-videos', label: 'お手本動画', desc: 'お手本を管理', icon: Video, color: '#8BBB8F' },
+{ path: '/chat', label: 'AIチャット', desc: '剣道の相談・コツ', icon: MessageCircle, color: '#A3558F' }];
 
 
 const FEATURES = [
