@@ -2,7 +2,13 @@
 import { extractPoseFrames } from '@/lib/poseExtraction';
 import { getPoseModelParam } from '@/lib/poseModel';
 
-const BACKEND = import.meta.env.VITE_POSE_BACKEND || 'http://127.0.0.1:8000';
+// VITE_POSE_BACKEND を設定するとリモート(クラウド)バックエンドを使う。未設定ならローカル(既定)。
+const REMOTE = import.meta.env.VITE_POSE_BACKEND;
+const BACKEND = REMOTE || 'http://127.0.0.1:8000';
+
+// ヘルスチェックのタイムアウト。リモートはコールドスタートがあるので長め、ローカルは即応前提で短め
+// （ローカル未起動時に素早くブラウザ処理へフォールバックできるように）。
+const HEALTH_TIMEOUT_MS = REMOTE ? 8000 : 1500;
 
 let cachedAvailable: boolean | null = null;
 
@@ -10,7 +16,7 @@ export async function backendAvailable() {
   if (cachedAvailable !== null) return cachedAvailable;
   try {
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 1500);
+    const t = setTimeout(() => ctrl.abort(), HEALTH_TIMEOUT_MS);
     const res = await fetch(`${BACKEND}/health`, { signal: ctrl.signal });
     clearTimeout(t);
     cachedAvailable = res.ok;
