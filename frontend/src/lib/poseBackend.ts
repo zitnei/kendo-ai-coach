@@ -1,4 +1,4 @@
-// ローカル骨格バックエンド（YOLOv8-pose）への接続。使えない場合はブラウザ処理にフォールバックする。
+// ローカル骨格バックエンド（RTMPose）への接続。使えない場合はブラウザ処理にフォールバックする。
 import { extractPoseFrames } from '@/lib/poseExtraction';
 import { getPoseModelParam } from '@/lib/poseModel';
 

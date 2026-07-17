@@ -1,7 +1,22 @@
-ultralytics
+# 剣道AIコーチ 骨格バックエンド (RTMPose top-down)
+#
+# 依存の入れ方（Windows / NVIDIA GPU の例）は README.md 参照。要点だけ:
+#   1) rtmlib は --no-deps で入れる（opencv-python と opencv-contrib の重複を避ける）
+#        py -m pip install --no-deps rtmlib
+#   2) GPU版 onnxruntime は CUDA12 ビルドに固定（最新の1.27はCUDA13要求で torch(cu121) と非互換）
+#        py -m pip install onnxruntime-gpu==1.20.1
+#   3) 残りの依存
+#        py -m pip install opencv-python numpy tqdm fastapi "uvicorn[standard]" python-multipart
+#
+# GPUを使うには PyTorch(CUDA12/cu121) が入っている必要があります（main.py が torch 同梱の
+# CUDA/cuDNN DLL を onnxruntime に渡してGPUを有効化します）。torch が無い/CPUのみでも動作します（低速）。
+#   py -m pip install torch --index-url https://download.pytorch.org/whl/cu121
+
+rtmlib
+onnxruntime-gpu==1.20.1   # CPUのみで使うなら onnxruntime に置き換え
+opencv-python
+numpy
+tqdm
 fastapi
 uvicorn[standard]
-opencv-python
 python-multipart
-# GPU(RTX)を使う場合は先に CUDA 版 torch を入れてください:
-#   py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
