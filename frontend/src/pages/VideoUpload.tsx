@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import PoseExtractor from '@/components/kendo/PoseExtractor';
+import PoseModelSelector from '@/components/kendo/PoseModelSelector';
 import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
 import { extractPose } from '@/lib/poseBackend';
 import { analyzeSkeleton } from '@/lib/skeletonAnalysis';
@@ -186,6 +187,8 @@ export default function VideoUpload() {
               </Select>
             </div>
           </div>
+
+          <PoseModelSelector />
 
           <label className="border-2 border-dashed border-stone-200 rounded-xl flex items-center justify-center gap-3 cursor-pointer hover:border-brand-300 hover:bg-brand-50/30 transition-all py-10 flex-shrink-0">
             <Upload className="h-6 w-6 text-stone-300" />

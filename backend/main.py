@@ -23,9 +23,46 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# n=速い / m=高精度。環境変数 POSE_MODEL で切替可能。初回実行時に自動ダウンロード。
-MODEL_NAME = os.environ.get("POSE_MODEL", "yolov8m-pose.pt")
-model = YOLO(MODEL_NAME)
+# 5段階のモデルティア（軽量←→高精度）。アプリのモデル選択キー t/s/m/l/x に対応。
+# 精度/速度/VRAMの階層: t(軽量PC) < s(ノートPC) < m(バランス) < l(高精度) < x(最高精度)。
+TIER_FILES = {
+    "t": "yolov8n-pose.pt",  # 超軽量・最速・約2GB
+    "s": "yolov8s-pose.pt",  # 軽量・約3GB
+    "m": "yolov8m-pose.pt",  # バランス（既定）・約4GB
+    "l": "yolov8l-pose.pt",  # 高精度・約6GB
+    "x": "yolov8x-pose.pt",  # 最高精度・約8GB
+}
+
+# 既定モデル。環境変数 POSE_MODEL でティアキー(t/s/m/l/x)またはファイル名を指定可能。
+DEFAULT_MODEL = TIER_FILES.get(os.environ.get("POSE_MODEL", ""), os.environ.get("POSE_MODEL", "yolov8m-pose.pt"))
+
+# 読み込み済みモデルをキャッシュ（切替のたびに再ロードしない）。初回使用時に自動ダウンロード。
+_models: dict = {}
+
+
+def resolve_model_name(req: str) -> str:
+    """リクエストのモデル指定を実ファイル名に解決する。
+    ティアキー(t/s/m/l/x)、または yolov8*-pose.pt 形式のみ許可（未知の指定は既定にフォールバック）。"""
+    req = (req or "").strip()
+    if not req:
+        return DEFAULT_MODEL
+    if req in TIER_FILES:
+        return TIER_FILES[req]
+    if req.startswith("yolov8") and req.endswith("-pose.pt"):
+        return req
+    return DEFAULT_MODEL
+
+
+def get_model(name: str):
+    m = _models.get(name)
+    if m is None:
+        m = YOLO(name)  # 初回はダウンロード＆ロード
+        _models[name] = m
+    return m
+
+
+# 既定モデルは起動時に温めておく（初回リクエストを速くする＆/healthで状態確認できるように）
+get_model(DEFAULT_MODEL)
 
 # 検出解像度・信頼度。CPU環境(Vercel等)で速度を上げたい時は POSE_IMGSZ を下げる(例:960)。
 IMG_SIZE = int(os.environ.get("POSE_IMGSZ", "1280"))
@@ -103,7 +140,13 @@ def root():
 
 @app.get("/health")
 def health():
-    return {"ok": True, "model": MODEL_NAME}
+    return {"ok": True, "model": DEFAULT_MODEL, "loaded": list(_models.keys())}
+
+
+@app.get("/models")
+def models():
+    """アプリのモデル選択UI用。利用可能なティアと既定を返す。"""
+    return {"tiers": TIER_FILES, "default": DEFAULT_MODEL, "loaded": list(_models.keys())}
 
 
 @app.post("/extract")
@@ -112,8 +155,11 @@ async def extract(
     fps: float = Form(10),
     max_seconds: float = Form(30),
     targets: str = Form(""),
+    model: str = Form(""),
 ):
     tgts = json.loads(targets) if targets else []
+    # 選択されたモデルティア(t/s/m/l/x)を解決してロード（キャッシュ利用）
+    mdl = get_model(resolve_model_name(model))
     data = await file.read()
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".mp4")
     tmp.write(data)
@@ -135,7 +181,7 @@ async def extract(
             if idx % step == 0:
                 h, w = frame.shape[:2]
                 # predict（フレーム独立で検出が安定）。imgsz1280で小さい選手も検出、追跡は自前で行う
-                res = model.predict(frame, imgsz=IMG_SIZE, conf=CONF, verbose=False)
+                res = mdl.predict(frame, imgsz=IMG_SIZE, conf=CONF, verbose=False)
                 det = []
                 r = res[0]
                 if r.keypoints is not None and r.boxes is not None:
