@@ -1,32 +1,32 @@
-# Vercel Docker デプロイ用イメージ（CPU版）
-# 注意: VercelのコンテナはGPU非対応。CPU推論のため、GPUのローカル実行より遅くなります。
-#       速度を上げたい場合は環境変数/ARGで軽いモデル(yolov8n-pose.pt)や低い解像度に切り替えてください。
+# Vercel Docker デプロイ用イメージ（CPU版 RTMPose）
+# 注意: VercelのコンテナはGPU非対応。CPU推論のため遅く（約0.8秒/フレーム）、長い動画は
+#       実行時間制限（Hobbyは〜60秒）でタイムアウトします。短いクリップ＋軽量ティア向け。
+#       本格利用（30秒動画・高精度ティア）はローカルGPU実行を推奨します。
 
 FROM python:3.11-slim
 
-# opencv-python-headless の実行に必要な最小限のシステムライブラリ
+# opencv-python-headless / onnxruntime の実行に必要な最小限のシステムライブラリ
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libglib2.0-0 libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# CPU版 torch（CUDA無しで軽量）
-RUN pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu
-
-# 依存。ultralytics が GUI 版 opencv-python を引き込むため、
-# 最後に GUI 版を外して headless 版に置き換える（libxcb 等のGUIライブラリ不要にする）
+# CPU版の依存。GPUが無いので onnxruntime(CPU) を使う（torch/ultralyticsは不要）。
+# rtmlib は --no-deps で入れ、opencv は GUI 不要の headless 版を明示的に使う。
 RUN pip install --no-cache-dir \
-    ultralytics fastapi "uvicorn[standard]" python-multipart opencv-python-headless \
- && pip uninstall -y opencv-python opencv-python-headless \
- && pip install --no-cache-dir opencv-python-headless
+      onnxruntime opencv-python-headless numpy tqdm \
+      fastapi "uvicorn[standard]" python-multipart \
+ && pip install --no-cache-dir --no-deps rtmlib
 
 COPY main.py ./
 
-# モデルをビルド時にダウンロードしてイメージへ焼き込む（起動を速くする）
-ARG POSE_MODEL=yolov8m-pose.pt
+# 検出器(YOLOX)＋既定ティアのRTMPose ONNXをビルド時にDLしてイメージへ焼き込む（起動を速くする）。
+# POSE_DEVICE=cpu で明示的にCPU動作（VercelはGPU非対応）。
+ARG POSE_MODEL=m
 ENV POSE_MODEL=${POSE_MODEL}
-RUN python -c "from ultralytics import YOLO; YOLO('${POSE_MODEL}')"
+ENV POSE_DEVICE=cpu
+RUN python -c "import main"
 
 # Vercel は $PORT を渡す（デフォルト80）。そのポートでリッスンする
 CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-80}"]
