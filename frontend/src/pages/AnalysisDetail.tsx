@@ -164,7 +164,8 @@ export default function AnalysisDetail() {
         analysis={analysis}
         teaching={scoreDetails?.teaching}
         videoUrl={videoUrl}
-        skeleton={skeleton} />
+        skeleton={skeleton}
+        templateComparison={scoreDetails?.templateComparison} />
 
       {/* 試合分析（打突回数・技種推定・3分類・好機・5つの力） */}
       <MatchAnalysisSection match={scoreDetails?.matchAnalysis} />

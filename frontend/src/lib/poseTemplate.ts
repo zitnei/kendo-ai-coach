@@ -180,18 +180,21 @@ export function compareToTemplate(frames, t) {
   return { overall, poses, tips, source: { technique: t.technique || '', master: t.master || '' } };
 }
 
-// 保存済みテンプレから、技（ラベル）に合うものを選ぶ。無ければ最新の1つ。
+// テンプレが8段（八段・範士）お手本由来か（buildTemplate の master に grade を入れている）
+export function isEightDanTemplate(t: any): boolean {
+  return /8\s*段|八段|範士/.test((t && t.master) || '');
+}
+
+// 保存済みテンプレから、比較の基準にするお手本を選ぶ。
+// 優先順位: 8段×技一致 ＞ 8段 ＞ 技一致 ＞ 最新（＝できるだけ「8段のお手本」を基準にする）。
 export function pickTemplateForTechnique(techniqueLabel) {
-  const all = Object.values(listTemplates());
+  const all: any[] = Object.values(listTemplates());
   if (!all.length) return null;
-  const byNew = (a, b) => (b.savedAt || '').localeCompare(a.savedAt || '');
-  if (techniqueLabel) {
-    const match = all
-      .filter((t: any) => t.technique && (t.technique === techniqueLabel || t.technique.includes(techniqueLabel) || techniqueLabel.includes(t.technique)))
-      .sort(byNew);
-    if (match.length) return match[0];
-  }
-  return all.sort(byNew)[0];
+  const byNew = (a: any, b: any) => (b.savedAt || '').localeCompare(a.savedAt || '');
+  const techMatch = (t: any) => !!(techniqueLabel && t.technique &&
+    (t.technique === techniqueLabel || t.technique.includes(techniqueLabel) || techniqueLabel.includes(t.technique)));
+  const rank = (t: any) => (isEightDanTemplate(t) && techMatch(t) ? 0 : isEightDanTemplate(t) ? 1 : techMatch(t) ? 2 : 3);
+  return all.slice().sort((a, b) => rank(a) - rank(b) || byNew(a, b))[0];
 }
 
 // ---- 保存（localStorage） ----

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, ScrollText, User, Award } from 'lucide-react';
+import { ExternalLink, ScrollText, User, Award, Info } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import VideoThumbnail from '@/components/kendo/VideoThumbnail';
 import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
@@ -13,12 +13,14 @@ const TECH_LABEL: Record<string, string> = { men: '面', kote: '小手', do: '�
 const is8dan = (grade?: string) => /8\s*段|八段|範士/.test(grade || '');
 
 // 分析結果の「左＝8段お手本 ／ 中＝古文書（剣豪の教え）／ 右＝自分」を並べた見比べセクション。
-export default function AnalysisReferences({ analysis, teaching, videoUrl, skeleton }: {
+export default function AnalysisReferences({ analysis, teaching, videoUrl, skeleton, templateComparison }: {
   analysis: Analysis;
   teaching?: Teaching | null;
   videoUrl: string | null;
   skeleton: Frame[] | null;
+  templateComparison?: any;
 }) {
+  const compared = templateComparison && templateComparison.overall != null;
   const [ref8, setRef8] = useState<any>(null);
 
   // 登録済みお手本（8段・同じ技を優先）を探す。取得失敗時は既定フォールバックを使う。
@@ -57,9 +59,16 @@ export default function AnalysisReferences({ analysis, teaching, videoUrl, skele
   return (
     <section className="bg-white rounded-2xl border border-stone-100 p-4 sm:p-6">
       <h3 className="font-bold text-stone-900 mb-1">お手本・古文書と見比べる</h3>
-      <p className="text-xs text-stone-400 mb-4">
+      <p className="text-xs text-stone-400 mb-3">
         左：8段のお手本 ／ 中：古文書（剣豪の教え）／ 右：あなたの動き{techLabel && `（${techLabel}）`}
       </p>
+      <div className="mb-4 text-[11px] text-stone-600 bg-brand-50/60 border border-brand-100 rounded-lg p-2.5 flex items-start gap-1.5">
+        <Info className="h-3.5 w-3.5 shrink-0 mt-0.5 text-brand-600" />
+        <span>
+          この分析は{compared ? '「8段お手本との骨格比較」と' : ''}「古文書（剣豪の教え）」をもとにしています。
+          {!compared && '（8段お手本の動画を登録し基準テンプレを作ると、骨格の比較も出ます）'}
+        </span>
+      </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
         {/* 左: 8段お手本 */}
@@ -82,6 +91,27 @@ export default function AnalysisReferences({ analysis, teaching, videoUrl, skele
             <p className="text-[10px] text-stone-400 leading-relaxed">
               ※ 8段のお手本動画が未登録のため、公式の参考動画を表示中。
               <a href={AJKF_CHANNEL} target="_blank" rel="noopener noreferrer" className="text-brand-600 hover:underline">全日本剣道連盟 公式</a>
+            </p>
+          )}
+          {compared ? (
+            <div className="mt-1 rounded-lg bg-brand-50/70 border border-brand-100 p-2.5">
+              <p className="text-xs font-semibold text-brand-700">
+                骨格比較 一致度 <span className="text-lg align-middle">{templateComparison.overall}</span><span className="text-[10px] text-stone-400">/100</span>
+              </p>
+              {templateComparison.source?.master && (
+                <p className="text-[10px] text-stone-500">お手本: {templateComparison.source.master}</p>
+              )}
+              {templateComparison.tips?.length ? (
+                <ul className="mt-1 space-y-0.5">
+                  {templateComparison.tips.slice(0, 2).map((t: string, i: number) => (
+                    <li key={i} className="text-[11px] text-stone-600 leading-snug">▸ {t}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-[10px] text-stone-400 leading-relaxed">
+              骨格比較は未実施。8段お手本の動画を登録し「基準テンプレを作成」すると、あなたの骨格と比較できます。
             </p>
           )}
         </div>
