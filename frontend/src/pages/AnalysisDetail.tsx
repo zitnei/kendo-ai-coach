@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import FaceCloseup from '@/components/kendo/FaceCloseup';
 import AnalysisReferences from '@/components/kendo/AnalysisReferences';
 import MatchAnalysisSection from '@/components/kendo/MatchAnalysisSection';
+import StrengthsWeaknesses from '@/components/kendo/StrengthsWeaknesses';
 import ShinGiTaiSection from '@/components/kendo/ShinGiTaiSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
 import { getLocalAnalysis, getLocalVideoUrl, getLocalSkeleton } from '@/lib/localStore';
@@ -113,6 +114,9 @@ export default function AnalysisDetail() {
           })}
         </div>
       )}
+
+      {/* 良いところ・よくないところ（8段基準・数値化・両方） */}
+      <StrengthsWeaknesses categories={categories} templateComparison={scoreDetails?.templateComparison} />
 
       {/* お手本との比較（基準テンプレがある場合・フェーズ2） */}
       {scoreDetails?.templateComparison && (
