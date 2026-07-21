@@ -138,3 +138,27 @@ export const KENGO = [
 export const KENGO_TEACHINGS = KENGO.flatMap((k) =>
   k.teachings.map((tc) => ({ master: k.name, kengoId: k.id, ...tc }))
 );
+
+// 出典（古文書）名から剣豪を特定するためのキーワード表（教え本文が一致しない古い分析用の保険）
+const SOURCE_TO_KENGO: [string, string][] = [
+  ['五輪書', 'musashi'], ['独行道', 'musashi'], ['兵法三十五', 'musashi'],
+  ['兵法家伝書', 'munenori'], ['柳生宗矩', 'munenori'],
+  ['卜伝', 'bokuden'], ['鹿島新當', 'bokuden'],
+  ['新陰流', 'kamiizumi'], ['上泉', 'kamiizumi'],
+  ['一刀', 'ittosai'],
+  ['不動智', 'takuan'], ['太阿記', 'takuan'],
+];
+
+// 分析結果の teaching（{text, source, ...}）から、その教えの出典となる剣豪を特定する。
+// 1) 教え本文の完全一致 → 2) 出典名のキーワード一致、の順で解決。見つからなければ null。
+export function findKengoByTeaching(teaching: { text?: string; source?: string } | null | undefined) {
+  if (!teaching) return null;
+  if (teaching.text) {
+    const byText = KENGO.find((k) => k.teachings.some((tc) => tc && tc.text === teaching.text));
+    if (byText) return byText;
+  }
+  const src = teaching.source || '';
+  const hit = SOURCE_TO_KENGO.find(([kw]) => src.includes(kw));
+  if (hit) return KENGO.find((k) => k.id === hit[1]) || null;
+  return null;
+}

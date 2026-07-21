@@ -2,8 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { Loader2, ArrowLeft, MessageSquare, Ruler } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
 import FaceCloseup from '@/components/kendo/FaceCloseup';
+import AnalysisReferences from '@/components/kendo/AnalysisReferences';
 import ShinGiTaiSection from '@/components/kendo/ShinGiTaiSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
 import { getLocalAnalysis, getLocalVideoUrl, getLocalSkeleton } from '@/lib/localStore';
@@ -158,35 +158,16 @@ export default function AnalysisDetail() {
         </div>
       )}
 
-      {/* 剣豪の教え（弱点に合わせて自動選定） */}
-      {scoreDetails?.teaching && (
-        <div className="bg-gradient-to-br from-[#1a2c47] to-[#0f1b30] text-[#ece3d0] rounded-2xl p-5 sm:p-6 border border-black/20 shadow-lg">
-          <div className="flex items-baseline gap-2 mb-2.5">
-            <span className="text-[#e9c87a] text-xs tracking-[0.2em] font-medium">剣豪の教え</span>
-            <span className="text-[10px] text-stone-400">{scoreDetails.teaching.source}</span>
-          </div>
-          <p className="font-heading text-lg sm:text-xl leading-relaxed text-white mb-2.5">
-            「{scoreDetails.teaching.text}」
-          </p>
-          <p className="text-sm leading-relaxed text-[#c2cad8]">{scoreDetails.teaching.modern}</p>
-        </div>
-      )}
+      {/* お手本・古文書・自分の比較（左＝8段お手本 / 中＝古文書 / 右＝あなた） */}
+      <AnalysisReferences
+        analysis={analysis}
+        teaching={scoreDetails?.teaching}
+        videoUrl={videoUrl}
+        skeleton={skeleton} />
 
       {/* 選手の顔ドアップ（骨格から自動検出） */}
       {videoUrl && skeleton && skeleton.length > 0 && (
         <FaceCloseup videoUrl={videoUrl} skeletonData={skeleton} />
-      )}
-
-      {/* Video with skeleton overlay */}
-      {videoUrl ? (
-        <SkeletonVideoPlayer
-          videoUrl={videoUrl}
-          label={skeleton ? '選手動画（骨格表示）' : '選手動画'}
-          skeletonData={skeleton} />
-      ) : (
-        <div className="bg-white rounded-xl border border-stone-100 p-6 text-center text-sm text-stone-400">
-          動画はこの端末に保存されていません（別の端末・ブラウザでは表示できません）。
-        </div>
       )}
 
       {/* 心技体 Detailed Sections */}
