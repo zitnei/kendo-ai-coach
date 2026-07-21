@@ -1,7 +1,12 @@
 # Vercel Docker デプロイ用イメージ（CPU版 RTMPose）
 # 注意: VercelのコンテナはGPU非対応。CPU推論のため遅く（約0.8秒/フレーム）、長い動画は
 #       実行時間制限（Hobbyは〜60秒）でタイムアウトします。短いクリップ＋軽量ティア向け。
-#       本格利用（30秒動画・高精度ティア）はローカルGPU実行を推奨します。
+#       本格利用（30秒動画・高精度ティア）はローカルGPU実行、またはGPUが借りられる
+#       別ホスト（Fly.io / RunPod / Google Cloud Run 等、いずれもこのDockerfileを流用可）
+#       への移行を推奨します。
+#       CPU環境向けの緩和策として、既定ティアを軽量な "s" にし、POSE_TIME_BUDGET で
+#       処理時間の上限を設定しています（上限到達時はハングせず、そこまでの結果を
+#       "truncated": true 付きで返します＝無反応よりは部分結果の方が有用なため）。
 
 FROM python:3.11-slim
 
@@ -23,9 +28,13 @@ COPY main.py ./
 
 # 検出器(YOLOX)＋既定ティアのRTMPose ONNXをビルド時にDLしてイメージへ焼き込む（起動を速くする）。
 # POSE_DEVICE=cpu で明示的にCPU動作（VercelはGPU非対応）。
-ARG POSE_MODEL=m
+# 既定ティアは軽量な "s"（CPU実行の所要時間を抑えるため。高精度が必要な選択時はUIから
+# l/x を選べるが、Hobbyプランの60秒制限に収まるかは動画長・フレーム数次第）。
+ARG POSE_MODEL=s
 ENV POSE_MODEL=${POSE_MODEL}
 ENV POSE_DEVICE=cpu
+# Hobbyの実行時間制限(60秒)より十分短く設定し、ハードキルされる前に部分結果を返す。
+ENV POSE_TIME_BUDGET=45
 RUN python -c "import main"
 
 # Vercel は $PORT を渡す（デフォルト80）。そのポートでリッスンする

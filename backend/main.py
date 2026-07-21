@@ -12,6 +12,7 @@ GPUが使えない場合は自動的にCPUで動作する。
 import os
 import json
 import tempfile
+import time
 
 
 # --- CUDA の DLL を onnxruntime に見つけさせる（PyTorch 同梱の CUDA12/cuDNN9 を流用） ---
@@ -75,6 +76,11 @@ if DEFAULT_TIER not in TIERS:
 
 # デバイス希望。既定は cuda（実際にCUDAが有効かはセッション作成時に確認しフォールバック）。
 _DEVICE_PREF = os.environ.get("POSE_DEVICE", "cuda").strip().lower()
+
+# 処理時間の上限（秒）。0以下なら無効。Vercel等サーバーレスの実行時間制限（Hobbyは60秒）で
+# ハードキルされて何も返せなくなるのを防ぐため、制限に近づいたら処理を打ち切り、
+# そこまでの結果を "truncated": true 付きで返す（無反応より部分結果の方が有用なため）。
+POSE_TIME_BUDGET = float(os.environ.get("POSE_TIME_BUDGET", "0") or 0)
 
 
 def _cuda_available() -> bool:
@@ -259,11 +265,16 @@ async def extract(
 
         per_frame = []  # 各サンプルフレームの検出リスト [{"joints":..., "cx":..., "cy":..., "h":...}]
         idx = 0
+        truncated = False
+        t_start = time.monotonic()
         while True:
             ok, frame = cap.read()
             if not ok:
                 break
             if idx / vfps > max_seconds:
+                break
+            if POSE_TIME_BUDGET > 0 and (time.monotonic() - t_start) > POSE_TIME_BUDGET:
+                truncated = True  # 処理時間の上限に到達。ここまでの結果を返す
                 break
             if idx % step == 0:
                 h, w = frame.shape[:2]
@@ -339,6 +350,6 @@ async def extract(
                 poses = [info["joints"] for info in items[:2]]
                 frames_out.append({**poses[0], "poses": poses} if poses else {"poses": []})
 
-        return {"frames": frames_out}
+        return {"frames": frames_out, "truncated": truncated}
     finally:
         os.unlink(tmp.name)
