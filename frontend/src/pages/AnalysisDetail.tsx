@@ -4,6 +4,7 @@ import { Loader2, ArrowLeft, MessageSquare, Ruler } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import FaceCloseup from '@/components/kendo/FaceCloseup';
 import AnalysisReferences from '@/components/kendo/AnalysisReferences';
+import MatchAnalysisSection from '@/components/kendo/MatchAnalysisSection';
 import ShinGiTaiSection from '@/components/kendo/ShinGiTaiSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
 import { getLocalAnalysis, getLocalVideoUrl, getLocalSkeleton } from '@/lib/localStore';
@@ -164,6 +165,9 @@ export default function AnalysisDetail() {
         teaching={scoreDetails?.teaching}
         videoUrl={videoUrl}
         skeleton={skeleton} />
+
+      {/* 試合分析（打突回数・技種推定・3分類・好機・5つの力） */}
+      <MatchAnalysisSection match={scoreDetails?.matchAnalysis} />
 
       {/* 選手の顔ドアップ（骨格から自動検出） */}
       {videoUrl && skeleton && skeleton.length > 0 && (
