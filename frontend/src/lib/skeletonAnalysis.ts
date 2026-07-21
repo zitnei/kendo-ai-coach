@@ -5,6 +5,7 @@
 // 基準値との近さで採点する（下記 IDEAL_* が古文書・高段者の教えに基づく理想レンジ）。
 import { pickTeaching } from './kendoTeachings';
 import { analyzeMatch, computeAbilities } from './matchAnalysis';
+import { pickTemplateForTechnique } from './poseTemplate';
 import type { Frame, Pose } from './types';
 
 const clamp = (v: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, v));
@@ -71,9 +72,41 @@ const IDEAL = {
   kineticLead: 1,        // 踏み込み→打突の運動連鎖（下半身がわずかに先行）
 };
 
-export function analyzeSkeleton(frames: Frame[], { ageCategory = 'adult' }: { ageCategory?: string } = {}) {
+// 登録済みの基準テンプレ（8段お手本の骨格）から、採点に使う理想角度を取り出す。
+// 取れない値は null を返し、呼び出し側で汎用の八段レンジにフォールバックする。
+function templateIdeals(tpl: any): { torsoLeanDeg: number | null; elbowStrikeDeg: number | null; kneeKamaeDeg: number | null } {
+  const kp = tpl && tpl.keyPoses;
+  if (!kp) return { torsoLeanDeg: null, elbowStrikeDeg: null, kneeKamaeDeg: null };
+  const mean2 = (a: any, b: any) => (a != null && b != null ? (a + b) / 2 : (a ?? b ?? null));
+  const kneeKamae = mean2(kp.kamae?.angles?.rightKnee, kp.kamae?.angles?.leftKnee);
+  const elbowVals = [kp.uchi?.angles?.rightElbow, kp.uchi?.angles?.leftElbow].filter((v) => v != null);
+  const elbowStrike = elbowVals.length ? Math.max(...elbowVals) : null;                 // 打突時の腕の伸び
+  const lean = kp.uchi?.torsoLean ?? kp.kamae?.torsoLean;
+  return {
+    torsoLeanDeg: lean != null ? Math.abs(lean) : null,
+    elbowStrikeDeg: elbowStrike,
+    kneeKamaeDeg: kneeKamae,
+  };
+}
+
+export function analyzeSkeleton(frames: Frame[], { ageCategory = 'adult', template = null, techniqueLabel = '' }: { ageCategory?: string; template?: any; techniqueLabel?: string } = {}) {
   const poses = (frames || []).map(primary).filter(Boolean) as Pose[];
   const n = poses.length;
+
+  // 採点の基準: 登録済みの基準テンプレ（8段優先）があれば、その実測角度を理想値に使う。
+  // 明示 template が渡されればそれを、無ければ pickTemplateForTechnique で今のテンプレを選ぶ。
+  const tpl = template || (() => { try { return pickTemplateForTechnique(techniqueLabel); } catch { return null; } })();
+  const tid = templateIdeals(tpl);
+  const ID = {
+    torsoLeanDeg: tid.torsoLeanDeg ?? IDEAL.torsoLeanDeg,
+    torsoLeanTol: IDEAL.torsoLeanTol,
+    elbowStrikeDeg: tid.elbowStrikeDeg ?? IDEAL.elbowStrikeDeg,
+    elbowStrikeTol: IDEAL.elbowStrikeTol,
+    kneeKamaeDeg: tid.kneeKamaeDeg ?? IDEAL.kneeKamaeDeg,
+    kneeKamaeTol: IDEAL.kneeKamaeTol,
+    kineticLead: IDEAL.kineticLead,
+  };
+  const usedTemplate = !!(tpl && (tid.torsoLeanDeg != null || tid.elbowStrikeDeg != null || tid.kneeKamaeDeg != null));
 
   // --- 連続信号（カリーフォワードで欠損を補完） ---
   const upright: number[] = [];   // 姿勢のまっすぐさ（肩-腰の水平ズレ）
@@ -100,7 +133,7 @@ export function analyzeSkeleton(frames: Frame[], { ageCategory = 'adult' }: { ag
       cHipX = hipMid.x;
     } else {
       upright.push(50);
-      leanDeg.push(IDEAL.torsoLeanDeg);
+      leanDeg.push(ID.torsoLeanDeg);
     }
     hipX.push(cHipX);
 
@@ -148,9 +181,9 @@ export function analyzeSkeleton(frames: Frame[], { ageCategory = 'adult' }: { ag
   const kamaeStability = clamp(100 - std(hipX.slice(0, kamaeLen)) * 900);           // 構えの不動
   const kneeKamae = (() => {
     const k = notNull(kneeAng.slice(0, kamaeLen));
-    return k.length ? scoreNear(avg(k), IDEAL.kneeKamaeDeg, IDEAL.kneeKamaeTol) : 50;
+    return k.length ? scoreNear(avg(k), ID.kneeKamaeDeg, ID.kneeKamaeTol) : 50;
   })();
-  const leanScore = scoreNear(avg(leanDeg), IDEAL.torsoLeanDeg, IDEAL.torsoLeanTol);
+  const leanScore = scoreNear(avg(leanDeg), ID.torsoLeanDeg, ID.torsoLeanTol);
   const postureUpright = orDef(avg(upright));
   const kamae = round((kamaeStability + kneeKamae + leanScore + postureUpright) / 4);
 
@@ -161,7 +194,7 @@ export function analyzeSkeleton(frames: Frame[], { ageCategory = 'adult' }: { ag
     return vals.length ? Math.max(...vals) : null;
   })();
   const strikeForm = elbowExt != null
-    ? round((scoreNear(elbowExt, IDEAL.elbowStrikeDeg, IDEAL.elbowStrikeTol) + clamp(range(wristY) * 250)) / 2)
+    ? round((scoreNear(elbowExt, ID.elbowStrikeDeg, ID.elbowStrikeTol) + clamp(range(wristY) * 250)) / 2)
     : round(clamp(range(wristY) * 250));
 
   const rom = round(clamp(range(wristY) * 250));                                    // 振りの大きさ（可動域）
@@ -176,7 +209,7 @@ export function analyzeSkeleton(frames: Frame[], { ageCategory = 'adult' }: { ag
   const seme = round(clamp(Math.abs(avg(hipX.slice(strikeIdx)) - avg(hipX.slice(0, kamaeLen))) * 600 + 40, 20, 100));
   // 運動連鎖：踏み込み（下半身）→打突（上半身）の順序とタイミング
   const kineticLead = strikeIdx - fumikomiIdx;
-  const kinetic = round(n > 3 ? scoreNear(kineticLead, IDEAL.kineticLead, 6) : 50);
+  const kinetic = round(n > 3 ? scoreNear(kineticLead, ID.kineticLead, 6) : 50);
 
   // --- 体（フィジカル）---
   const powerWrist = clamp((n > 1 ? Math.max(...wristVel) : 0) * 1100);
@@ -242,7 +275,12 @@ export function analyzeSkeleton(frames: Frame[], { ageCategory = 'adult' }: { ag
 
   const scoreDetails: any = {
     total_score: total,
-    method: '関節角度・運動連鎖・八段基準との近さで採点（心技体）',
+    method: usedTemplate
+      ? `登録した基準テンプレ（${tpl?.master || 'お手本'}）の実測角度を基準に採点（心技体）`
+      : '八段の理想レンジを基準に採点（心技体）',
+    scoringBasis: usedTemplate
+      ? { template: true, master: tpl?.master || '', technique: tpl?.technique || '' }
+      : { template: false },
     categories: [
       { name: '心（メンタル）', key: 'shin', score: shin, items: withComment(shinItems) },
       { name: '技（フォーム・技術）', key: 'gi', score: gi, items: withComment(giItems) },
