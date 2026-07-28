@@ -4,7 +4,7 @@
 // 手法を剣道に応用し、心技体で評価する。各指標は「剣道八段（範士）が理想とする形」の
 // 基準値との近さで採点する（下記 IDEAL_* が古文書・高段者の教えに基づく理想レンジ）。
 import { pickTeaching } from './kendoTeachings';
-import { analyzeMatch, computeAbilities } from './matchAnalysis';
+import { analyzeMatch, analyzeMatchBoth, computeAbilities } from './matchAnalysis';
 import { pickTemplateForTechnique } from './poseTemplate';
 import type { Frame, Pose } from './types';
 
@@ -294,6 +294,7 @@ export function analyzeSkeleton(frames: Frame[], { ageCategory = 'adult', templa
   [...giItems, ...taiItems, ...shinItems].forEach((i) => { namedScores[i.name] = i.score; });
   try {
     scoreDetails.matchAnalysis = { ...analyzeMatch(frames), abilities: computeAbilities(namedScores) };
+    scoreDetails.playerCounts = analyzeMatchBoth(frames); // 左（選手①）/右（選手②）別のカウント
   } catch (e) { console.error('試合分析に失敗:', e); }
 
   const allItems = scoreDetails.categories.flatMap((c: any) => c.items);

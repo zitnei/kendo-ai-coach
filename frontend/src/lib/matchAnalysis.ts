@@ -29,6 +29,9 @@ export interface MatchAnalysis {
   bySimple: { men: number; kote: number; do: number; kotemen: number };
   byCategory: { shikake: TechCount; oji: TechCount; hiki: TechCount };
   chances: { debana: number; itsuki: number; uke: number; ato: number; sagari: number; unknown: number };
+  zanshinCount: number;         // 決める力＝打突後に静止（残心）できた回数
+  maai: number | null;          // 間合＝相手との平均水平距離（正規化, 相手がいる時のみ）
+  powers: { miru: number | null; semeru: number; utsu: number; kimeru: number }; // 力のカウント（観るは判定困難=null）
 }
 
 // 拳の高さ信号（小さいほど高い）と、下向き速度のピーク＝打突を検出するための系列を作る。
@@ -96,9 +99,9 @@ function estimateTech(wristY: number, noseY: number, shoulderY: number, hipY: nu
   return '胴';                                           // 腰より低い＝胴
 }
 
-export function analyzeMatch(frames: Frame[], fps = 10): MatchAnalysis {
-  const s = buildSignals(frames, 0);
-  const opp = buildSignals(frames, 1);
+export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0): MatchAnalysis {
+  const s = buildSignals(frames, playerIdx);
+  const opp = buildSignals(frames, 1 - playerIdx);
   const hasOpponent = opp.seen;
   const durationSec = frames.length / (fps || 10);
 
@@ -157,6 +160,27 @@ export function analyzeMatch(frames: Frame[], fps = 10): MatchAnalysis {
     else chances.unknown++;
   });
 
+  // 決める力＝残心: 打突後 ~0.6秒、重心の動きが小さければ残心ありとみなす
+  const zanshinWin = Math.round(fps * 0.6);
+  let zanshinCount = 0;
+  for (const st of strikes) {
+    const a = st.frame + 2;
+    const b = Math.min(s.hipX.length - 1, a + zanshinWin);
+    let mv = 0;
+    for (let j = a + 1; j <= b; j++) mv = Math.max(mv, Math.abs(s.hipX[j] - s.hipX[j - 1]));
+    if (b > a && mv < 0.02) zanshinCount++;
+  }
+  // 間合: 相手がいれば水平距離の平均
+  let maai: number | null = null;
+  if (hasOpponent && s.hipX.length) {
+    let sum = 0;
+    for (let i = 0; i < s.hipX.length; i++) sum += Math.abs(s.hipX[i] - opp.hipX[i]);
+    maai = +(sum / s.hipX.length).toFixed(2);
+  }
+  // 力（カウント）: 観る=判定困難(null) / 攻め=仕掛け技数 / 打つ=打突数 / 決める=残心数
+  const shikakeCount = byCategory.shikake.men + byCategory.shikake.kote + byCategory.shikake.do;
+  const powers = { miru: null as number | null, semeru: shikakeCount, utsu: strikes.length, kimeru: zanshinCount };
+
   return {
     estimated: true,
     hasOpponent,
@@ -166,7 +190,18 @@ export function analyzeMatch(frames: Frame[], fps = 10): MatchAnalysis {
     bySimple,
     byCategory,
     chances,
+    zanshinCount,
+    maai,
+    powers,
   };
+}
+
+// 2人分（左=選手①/右=選手②）を別々に解析する。相手(2人目)が写っていれば右も返す。
+export function analyzeMatchBoth(frames: Frame[], fps = 10): { left: MatchAnalysis; right: MatchAnalysis | null; hasRight: boolean } {
+  const left = analyzeMatch(frames, fps, 0);
+  const hasRight = left.hasOpponent; // 選手①の相手＝選手②が写っている
+  const right = hasRight ? analyzeMatch(frames, fps, 1) : null;
+  return { left, right, hasRight };
 }
 
 // 既存の心技体スコアから「5つの力（観る/攻める/打つ/決める/守る）」を合成する（スコアの再構成＝比較的確実）。

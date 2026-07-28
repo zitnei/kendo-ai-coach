@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import FaceCloseup from '@/components/kendo/FaceCloseup';
 import AnalysisReferences from '@/components/kendo/AnalysisReferences';
 import MatchAnalysisSection from '@/components/kendo/MatchAnalysisSection';
+import PlayerCountsSection from '@/components/kendo/PlayerCountsSection';
 import StrengthsWeaknesses from '@/components/kendo/StrengthsWeaknesses';
 import ShinGiTaiSection from '@/components/kendo/ShinGiTaiSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
@@ -173,6 +174,9 @@ export default function AnalysisDetail() {
 
       {/* 試合分析（打突回数・技種推定・3分類・好機・5つの力） */}
       <MatchAnalysisSection match={scoreDetails?.matchAnalysis} />
+
+      {/* 選手別カウント（左＝選手①/右＝選手②） */}
+      <PlayerCountsSection playerCounts={scoreDetails?.playerCounts} />
 
       {/* 選手の顔ドアップ（骨格から自動検出） */}
       {videoUrl && skeleton && skeleton.length > 0 && (
