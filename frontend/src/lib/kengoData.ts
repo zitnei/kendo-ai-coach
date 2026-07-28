@@ -48,6 +48,7 @@ export const KENGO = [
     links: [
       { label: 'Wikipedia（柳生宗矩）', url: 'https://ja.wikipedia.org/wiki/柳生宗矩', kind: 'wiki' },
       { label: 'Wikipedia（兵法家伝書）', url: 'https://ja.wikipedia.org/wiki/兵法家伝書', kind: 'wiki' },
+      { label: '兵法家伝書 解題（松岡正剛 千夜千冊）', url: 'https://1000ya.isis.ne.jp/0829.html', kind: 'commentary' },
     ],
   },
   {
@@ -64,6 +65,7 @@ export const KENGO = [
     links: [
       { label: 'Wikipedia（柳生宗厳）', url: 'https://ja.wikipedia.org/wiki/柳生宗厳', kind: 'wiki' },
       { label: 'Wikipedia（新陰流）', url: 'https://ja.wikipedia.org/wiki/新陰流', kind: 'wiki' },
+      { label: '新陰流の型の変遷（学術論文・J-STAGE）', url: 'https://www.jstage.jst.go.jp/article/santhropology/2015/17/2015_01/_article/-char/ja', kind: 'paper' },
     ],
   },
   {
@@ -80,6 +82,7 @@ export const KENGO = [
     links: [
       { label: 'Wikipedia（上泉信綱）', url: 'https://ja.wikipedia.org/wiki/上泉信綱', kind: 'wiki' },
       { label: 'Wikipedia（新陰流）', url: 'https://ja.wikipedia.org/wiki/新陰流', kind: 'wiki' },
+      { label: '新陰流の型の変遷（学術論文・J-STAGE）', url: 'https://www.jstage.jst.go.jp/article/santhropology/2015/17/2015_01/_article/-char/ja', kind: 'paper' },
     ],
   },
   {
@@ -113,6 +116,7 @@ export const KENGO = [
     links: [
       { label: 'Wikipedia（伊東一刀斎）', url: 'https://ja.wikipedia.org/wiki/伊東一刀斎', kind: 'wiki' },
       { label: 'Wikipedia（一刀流）', url: 'https://ja.wikipedia.org/wiki/一刀流', kind: 'wiki' },
+      { label: '一刀流の型の変遷（学術論文・J-STAGE）', url: 'https://www.jstage.jst.go.jp/article/santhropology/2015/17/2015_01/_article/-char/ja', kind: 'paper' },
     ],
   },
   {
