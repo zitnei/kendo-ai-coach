@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3, Users, Scroll, Quote, MessageCircle } from 'lucide-react';
+import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3, Users, Scroll, Quote, MessageCircle, Lightbulb } from 'lucide-react';
 import logo from '@/assets/logo1.png';
 import { KENGO_TEACHINGS } from '@/lib/kengoData';
+import { TRIVIA } from '@/lib/kendoTrivia';
 
 // hex色を暗くして立体感のあるグラデーションを作る
 function darken(hex, amount = 0.18) {
@@ -41,6 +42,8 @@ function pickRandomTeachings(all, n) {
 export default function Home() {
   // 入る度（マウント毎）にランダムで3つ選ぶ
   const [homeTeachings] = useState(() => pickRandomTeachings(KENGO_TEACHINGS, 3));
+  // 豆知識も入る度にランダム。ボタンで次の豆知識に切り替えられる
+  const [triviaIdx, setTriviaIdx] = useState(() => Math.floor(Math.random() * TRIVIA.length));
 
   return (
     <div className="flex flex-col" style={{ minHeight: 'calc(100vh - 120px)' }}>
@@ -122,6 +125,24 @@ export default function Home() {
               <p className="text-[11px] text-stone-400">{tc.source}</p>
             </Link>
           ))}
+        </div>
+      </section>
+
+      {/* 豆知識 */}
+      <section className="w-full max-w-3xl mx-auto mb-6">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="flex items-center gap-2 font-display text-lg font-bold text-stone-800">
+            <Lightbulb className="h-5 w-5 text-brand-600" /> 豆知識
+          </h2>
+          <button
+            onClick={() => setTriviaIdx((i) => (i + 1) % TRIVIA.length)}
+            className="inline-flex items-center gap-1 text-sm text-brand-700 font-medium hover:underline">
+            別の豆知識 <ArrowRight className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="bg-white rounded-xl border border-stone-100 p-4 sm:p-5">
+          <p className="font-display text-base font-bold text-stone-800 mb-1.5">{TRIVIA[triviaIdx].title}</p>
+          <p className="text-sm text-stone-600 leading-relaxed">{TRIVIA[triviaIdx].body}</p>
         </div>
       </section>
     </div>);
