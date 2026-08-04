@@ -26,8 +26,32 @@ export async function backendAvailable() {
   return cachedAvailable;
 }
 
-// 動画ファイルをバックエンドに送って骨格フレーム配列を得る
-export async function extractPoseFramesRemote(file, { fps = 10, maxSeconds = 30, targets = null, model = null }: any = {}) {
+// 解析する最大秒数の既定。数分の動画も扱える（サーバー実測: 3分/5fps で約80秒）。
+export const DEFAULT_MAX_SECONDS = 300;
+
+// これを超える長さはジョブAPI（非同期・進捗つき）を使う。短い動画は同期の方が速い。
+const JOB_THRESHOLD_SECONDS = 45;
+const JOB_POLL_INTERVAL_MS = 1500;
+
+// 動画の長さを調べる（同期処理とジョブ処理のどちらを使うか決めるため）。
+// 取得できなければ 0 を返し、呼び出し側は同期処理にフォールバックする。
+function probeDuration(url): Promise<number> {
+  return new Promise((resolve) => {
+    if (!url) return resolve(0);
+    const v = document.createElement('video');
+    const done = (sec: number) => { v.removeAttribute('src'); resolve(sec); };
+    const timer = setTimeout(() => done(0), 4000);
+    v.preload = 'metadata';
+    v.onloadedmetadata = () => {
+      clearTimeout(timer);
+      done(Number.isFinite(v.duration) ? v.duration : 0);
+    };
+    v.onerror = () => { clearTimeout(timer); done(0); };
+    v.src = url;
+  });
+}
+
+function buildForm(file, { fps, maxSeconds, targets, model }) {
   const form = new FormData();
   form.append('file', file);
   form.append('fps', String(fps));
@@ -35,18 +59,65 @@ export async function extractPoseFramesRemote(file, { fps = 10, maxSeconds = 30,
   form.append('targets', targets && targets.length ? JSON.stringify(targets) : '');
   // 選択中のモデルティア(t/s/m/l/x)。未指定なら保存済みの選択を使う
   form.append('model', model || getPoseModelParam());
+  return form;
+}
+
+function toFrames(json) {
+  const frames = json.frames || [];
+  // サーバーの処理時間上限（Vercel等のCPU環境）に達した場合、そこまでの部分結果が返る。
+  // 配列に印だけ付けて呼び出し側（VideoUpload）で利用者に知らせられるようにする。
+  if (json.truncated) (frames as any).truncated = true;
+  if (json.diagnostics) (frames as any).diagnostics = json.diagnostics;
+  return frames;
+}
+
+// 動画ファイルをバックエンドに送って骨格フレーム配列を得る（同期・短い動画向け）
+export async function extractPoseFramesRemote(file, { fps = 10, maxSeconds = DEFAULT_MAX_SECONDS, targets = null, model = null }: any = {}) {
+  const form = buildForm(file, { fps, maxSeconds, targets, model });
   const res = await fetch(`${BACKEND}/extract`, { method: 'POST', body: form });
   if (!res.ok) throw new Error(`骨格サーバーエラー: ${res.status}`);
-  const json = await res.json();
-  return json.frames || [];
+  return toFrames(await res.json());
+}
+
+// 長い動画向け：ジョブを作って進捗をポーリングし、完了後に結果を取得する。
+// 接続を掴んだままにしないので、数分の動画でもタイムアウトせず進捗も出せる。
+export async function extractPoseFramesJob(file, { fps = 10, maxSeconds = DEFAULT_MAX_SECONDS, targets = null, model = null, onProgress }: any = {}) {
+  const form = buildForm(file, { fps, maxSeconds, targets, model });
+  const created = await fetch(`${BACKEND}/jobs`, { method: 'POST', body: form });
+  if (!created.ok) throw new Error(`骨格サーバーエラー: ${created.status}`);
+  const { jobId } = await created.json();
+
+  // 完了/失敗まで進捗を見に行く
+  for (;;) {
+    await new Promise((r) => setTimeout(r, JOB_POLL_INTERVAL_MS));
+    const res = await fetch(`${BACKEND}/jobs/${jobId}`);
+    if (!res.ok) throw new Error(`ジョブ状態の取得に失敗: ${res.status}`);
+    const st = await res.json();
+    if (onProgress && typeof st.progress === 'number') onProgress(st.progress);
+    if (st.status === 'error') throw new Error(st.error || '骨格解析に失敗しました');
+    if (st.status === 'done') break;
+  }
+
+  const resultRes = await fetch(`${BACKEND}/jobs/${jobId}/result`);
+  if (!resultRes.ok) throw new Error(`結果の取得に失敗: ${resultRes.status}`);
+  const json = await resultRes.json();
+  // 受け取ったらサーバー側のメモリを解放（失敗しても一定時間で自動削除される）
+  fetch(`${BACKEND}/jobs/${jobId}`, { method: 'DELETE' }).catch(() => {});
+  return toFrames(json);
 }
 
 // バックエンドが使えればそちら、無ければブラウザ処理で骨格抽出する統合関数
-export async function extractPose({ file, url, fps = 10, maxSeconds = 30, targets = null, model = null, onStage, onProgress }: any = {}) {
+export async function extractPose({ file, url, fps = 10, maxSeconds = DEFAULT_MAX_SECONDS, targets = null, model = null, onStage, onProgress, durationSec = 0 }: any = {}) {
   if (file && (await backendAvailable())) {
     try {
       if (onStage) onStage('server');
-      return await extractPoseFramesRemote(file, { fps, maxSeconds, targets, model });
+      // 長い動画は非同期ジョブ（進捗が出る）、短い動画は同期（往復が少なく速い）
+      const dur = durationSec || (await probeDuration(url));
+      const span = Math.min(dur || maxSeconds, maxSeconds);
+      const useJob = span > JOB_THRESHOLD_SECONDS;
+      return useJob
+        ? await extractPoseFramesJob(file, { fps, maxSeconds, targets, model, onProgress })
+        : await extractPoseFramesRemote(file, { fps, maxSeconds, targets, model });
     } catch (err) {
       console.error('骨格サーバー失敗。ブラウザ処理にフォールバック:', err);
     }

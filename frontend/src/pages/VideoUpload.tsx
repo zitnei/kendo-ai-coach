@@ -107,6 +107,13 @@ export default function VideoUpload() {
             onProgress: (p) => setAnalyzeStatus(`(${i + 1}/${videos.length}) 骨格抽出中... ${p}%`),
           });
           setSkeletonData((prev) => ({ ...prev, [video.id]: frames }));
+          if ((frames as any).truncated) {
+            toast({
+              title: `${video.title}: 動画の一部のみ解析されました`,
+              description: 'サーバーの処理時間制限のため途中で打ち切られました。短い動画や軽量モデルでの再試行をお試しください。',
+              variant: 'destructive',
+            });
+          }
         }
 
         const result = analyzeSkeleton(frames, { ageCategory });
@@ -194,7 +201,7 @@ export default function VideoUpload() {
             <Upload className="h-6 w-6 text-stone-300" />
             <div>
               <span className="text-sm font-medium text-stone-600">クリックして動画を選択</span>
-              <p className="text-xs text-stone-400">複数可・30秒以内推奨（端末内で処理）</p>
+              <p className="text-xs text-stone-400">複数可・骨格サーバー起動時は数分の動画も可（未起動時は30秒程度を推奨）</p>
             </div>
             <input type="file" accept="video/mp4,video/*" multiple onChange={handleFileSelect} className="hidden" />
           </label>
