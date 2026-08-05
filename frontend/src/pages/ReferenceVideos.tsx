@@ -14,7 +14,7 @@ import { KengoGrid } from '@/components/kendo/KengoCard';
 
 const KENGO_TAB = '剣豪・古文書';
 
-// 固定のお手本動画（バックエンド登録不要で常に表示）
+// 固定のお手本動画/スライド資料（バックエンド登録不要で常に表示）
 const STATIC_REF_VIDEOS = [
   { master: '東良美 範士八段', grade: '範士八段', ids: ['9ECDr9m7BgI'] },
   { master: '中村孝則八段', grade: '八段', ids: ['hVMBmRoVfUY', 'X1khQT_lepo', 'UDO6rQWaGrY', '7D09AqXxTsE', 'QESrNzoNLFk'] },
@@ -100,7 +100,7 @@ export default function ReferenceVideos() {
         source_url: sourceUrl,
         status: 'uploaded'
       });
-      toast({ title: 'お手本動画を登録しました' });
+      toast({ title: 'お手本動画/スライド資料を登録しました' });
       setTitle('');
       setGrade('');
       setDescription('');
@@ -274,8 +274,8 @@ export default function ReferenceVideos() {
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="flex items-end justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-stone-900 mb-1">お手本動画管理</h1>
-          <p className="text-stone-500 text-sm">権利確認済みのお手本動画を登録・管理します</p>
+          <h1 className="text-2xl font-bold text-stone-900 mb-1">お手本動画/スライド資料管理</h1>
+          <p className="text-stone-500 text-sm">権利確認済みのお手本動画/スライド資料を登録・管理します</p>
         </div>
         <Button
           variant="outline"
@@ -454,7 +454,7 @@ export default function ReferenceVideos() {
           </div> :
         <div className="text-center py-12 bg-white rounded-2xl border border-stone-100">
             <Video className="h-10 w-10 text-stone-200 mx-auto mb-3" />
-            <p className="text-stone-400">お手本動画はまだ登録されていません</p>
+            <p className="text-stone-400">お手本動画/スライド資料はまだ登録されていません</p>
           </div>
         }
       </section>

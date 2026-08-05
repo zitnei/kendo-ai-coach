@@ -455,15 +455,15 @@ body.rail-collapsed .ctrl{margin-right:0}
         </section>
 
         <!-- STEP5 REFERENCE -->
-        <section class="screen" data-menu="お手本動画" data-tap="next">
-          <div class="appbar" data-active="お手本動画"></div>
+        <section class="screen" data-menu="お手本動画/スライド資料" data-tap="next">
+          <div class="appbar" data-active="お手本動画/スライド資料"></div>
           <div class="ph-body">
             <div class="x-row">
-              <div><div class="x-h1">お手本動画管理</div><div class="x-sub">権利確認済みのお手本を登録</div></div>
+              <div><div class="x-h1">お手本動画/スライド資料管理</div><div class="x-sub">権利確認済みのお手本を登録</div></div>
               <button class="btn btn-outline clk"><svg><use href="#i-upload"/></svg>新規登録</button>
             </div>
             <div class="note-blue"><svg><use href="#i-video"/></svg><div><b>ここは任意です。</b>未選択ならAIが自動でお手本を選定します。先生のお手本がある時だけ登録すればOK。</div></div>
-            <div class="empty"><svg><use href="#i-video"/></svg><p>お手本動画はまだ登録されていません</p></div>
+            <div class="empty"><svg><use href="#i-video"/></svg><p>お手本動画/スライド資料はまだ登録されていません</p></div>
           </div>
         </section>
 
@@ -477,7 +477,7 @@ body.rail-collapsed .ctrl{margin-right:0}
                 <div class="field"><label>選手</label><div class="inp sel clk">山田 太郎 (三段)<svg><use href="#i-arrow"/></svg></div></div>
                 <div class="field"><label>技</label><div class="inp sel clk">面<svg><use href="#i-arrow"/></svg></div></div>
               </div>
-              <div class="field" style="margin-top:9px"><label>お手本動画（任意・未選択でAI自動選定）</label><div class="inp sel clk">AIが自動で選定<svg><use href="#i-arrow"/></svg></div></div>
+              <div class="field" style="margin-top:9px"><label>お手本動画/スライド資料（任意・未選択でAI自動選定）</label><div class="inp sel clk">AIが自動で選定<svg><use href="#i-arrow"/></svg></div></div>
               <div class="drop clk" style="margin-top:9px"><svg><use href="#i-upload"/></svg><div><b>クリックしてMP4を選択</b><span>複数可・1本3分まで</span></div></div>
             </div>
           </div>
@@ -700,7 +700,7 @@ body.rail-collapsed .ctrl{margin-right:0}
 
 <script>
 (function(){
-  const NAV=[['ホーム','i-home'],['動画アップロード','i-upload'],['選手管理','i-users'],['分析一覧','i-list'],['成長推移','i-trend'],['お手本動画','i-video'],['剣豪・古文書','i-scroll']];
+  const NAV=[['ホーム','i-home'],['動画アップロード','i-upload'],['選手管理','i-users'],['分析一覧','i-list'],['成長推移','i-trend'],['お手本動画/スライド資料','i-video'],['剣豪・古文書','i-scroll']];
   const META=[
     {menu:'',title:'はじめに｜<span class="em">タップ</span>で進むツアー',cmt:'// guide.start()',
      body:'アプリを開いてから <b>AI分析の結果</b>を見るまでを、実際の画面で案内します。<b>朱色に光る所</b>をタップすると次に進みます。',
@@ -714,12 +714,12 @@ body.rail-collapsed .ctrl{margin-right:0}
     {menu:'選手管理',title:'名前を入れて<span class="em">「登録」</span>',cmt:'// players.save()',
      body:'<b>「名前」だけ必須</b>です。段位や身長は任意で、入れるほど分析が正確に。入力したら <b>「登録」</b> をタップ。',
      tip:'身長と体重を入れるとBMIも自動計算されます。'},
-    {menu:'お手本動画',title:'お手本動画は<span class="em">任意</span>',cmt:'// reference (optional)',
+    {menu:'お手本動画/スライド資料',title:'お手本動画/スライド資料は<span class="em">任意</span>',cmt:'// reference (optional)',
      body:'登録しなくてもOK。未選択なら <b>AIが自動でお手本を選定</b> します。ここは <b>「つぎへ」</b> で飛ばしましょう。',
-     tip:'先生のお手本動画がある時だけ、ここから登録できます。'},
+     tip:'先生のお手本動画/スライド資料がある時だけ、ここから登録できます。'},
     {menu:'動画アップロード',title:'<span class="em">「選手」と「技」</span>を選ぶ',cmt:'// upload.setup()',
      body:'さきほどの <b>山田太郎</b> さんと、練習した <b>技（面・小手・胴・突き）</b> を選びます。',
-     tip:'お手本動画の欄は「AIが自動で選定」のままでOK。'},
+     tip:'お手本動画/スライド資料の欄は「AIが自動で選定」のままでOK。'},
     {menu:'動画アップロード',title:'<span class="em">MP4を選択</span>（1本3分まで）',cmt:'// upload.pickFile()',
      body:'<b>「クリックしてMP4を選択」</b> で練習動画を選びます。<b>動画は1本3分まで</b>。選んだ動画はその場でプレビューできます。',
      tip:'複数本まとめて選び、一度に分析することもできます。'},
