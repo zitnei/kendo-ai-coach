@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, ScrollText, User, Award, Info } from 'lucide-react';
+import { ExternalLink, ScrollText, User, Award, Info, GraduationCap } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import VideoThumbnail from '@/components/kendo/VideoThumbnail';
 import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
+import SlideDeckViewer from '@/components/kendo/SlideDeckViewer';
 import { findKengoByTeaching } from '@/lib/kengoData';
 import { EIGHTDAN_FALLBACK, AJKF_CHANNEL } from '@/lib/referenceLinks';
 import type { Analysis, Teaching, Frame } from '@/lib/types';
+import type { ScienceRef } from '@/lib/kendoScience';
 
 const TECH_LABEL: Record<string, string> = { men: '面', kote: '小手', do: '胴', tsuki: '突き' };
 
@@ -13,15 +15,17 @@ const TECH_LABEL: Record<string, string> = { men: '面', kote: '小手', do: '�
 const is8dan = (grade?: string) => /8\s*段|八段|範士/.test(grade || '');
 
 // 分析結果の「左＝8段お手本 ／ 中＝古文書（剣豪の教え）／ 右＝自分」を並べた見比べセクション。
-export default function AnalysisReferences({ analysis, teaching, videoUrl, skeleton, templateComparison }: {
+export default function AnalysisReferences({ analysis, teaching, scienceRef, videoUrl, skeleton, templateComparison }: {
   analysis: Analysis;
   teaching?: Teaching | null;
+  scienceRef?: ScienceRef | null;
   videoUrl: string | null;
   skeleton: Frame[] | null;
   templateComparison?: any;
 }) {
   const compared = templateComparison && templateComparison.overall != null;
   const [ref8, setRef8] = useState<any>(null);
+  const [scienceOpen, setScienceOpen] = useState(false);
 
   // 登録済みお手本（8段・同じ技を優先）を探す。取得失敗時は既定フォールバックを使う。
   useEffect(() => {
@@ -55,6 +59,12 @@ export default function AnalysisReferences({ analysis, teaching, videoUrl, skele
         registered: true,
       }
     : { ...EIGHTDAN_FALLBACK, registered: false };
+
+  // 剣道サイエンスの解説スライドを、ビューアで開けるよう画像一覧に組み立てる
+  const scienceDeck = scienceRef ? {
+    title: scienceRef.deckTitle,
+    slides: Array.from({ length: scienceRef.slideCount }, (_, i) => `/slides/${scienceRef.deckSlug}/${String(i + 1).padStart(2, '0')}.jpg`),
+  } : null;
 
   return (
     <section className="bg-white rounded-2xl border border-stone-100 p-4 sm:p-6">
@@ -168,6 +178,35 @@ export default function AnalysisReferences({ analysis, teaching, videoUrl, skele
           <p className="text-xs text-stone-500">総合スコア {analysis.total_score}/100</p>
         </div>
       </div>
+
+      {scienceRef && (
+        <div className="mt-4 rounded-xl bg-brand-50/60 border border-brand-100 p-4">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-brand-700 mb-2">
+            <GraduationCap className="h-3.5 w-3.5" /> 剣道サイエンス（スライド資料）より
+          </div>
+          <p className="text-sm text-stone-800 leading-relaxed">「{scienceRef.text}」</p>
+          <p className="text-xs text-stone-600 mt-1.5 leading-relaxed">{scienceRef.modern}</p>
+          <div className="mt-2.5 flex items-center justify-between gap-2">
+            <p className="text-[10px] text-stone-400">
+              出典: {scienceRef.deckTitle}（スライド{scienceRef.slideNum}/{scienceRef.slideCount}）
+            </p>
+            <button
+              onClick={() => setScienceOpen(true)}
+              className="shrink-0 text-xs font-medium text-brand-700 hover:underline"
+            >
+              このスライドを見る →
+            </button>
+          </div>
+        </div>
+      )}
+
+      {scienceDeck && (
+        <SlideDeckViewer
+          deck={scienceOpen ? scienceDeck : null}
+          initialIndex={(scienceRef?.slideNum || 1) - 1}
+          onClose={() => setScienceOpen(false)}
+        />
+      )}
     </section>
   );
 }

@@ -4,6 +4,7 @@
 // 手法を剣道に応用し、心技体で評価する。各指標は「剣道八段（範士）が理想とする形」の
 // 基準値との近さで採点する（下記 IDEAL_* が古文書・高段者の教えに基づく理想レンジ）。
 import { pickTeaching } from './kendoTeachings';
+import { pickScienceRef } from './kendoScience';
 import { analyzeMatch, analyzeMatchBoth, computeAbilities } from './matchAnalysis';
 import { pickTemplateForTechnique } from './poseTemplate';
 import type { Frame, Pose } from './types';
@@ -344,7 +345,10 @@ export function analyzeSkeleton(frames: Frame[], { ageCategory = 'adult', templa
   // 弱点に合った剣豪の教え（古文書）を選び、コメントと結果に添える
   const teaching = pickTeaching(scoreDetails);
   scoreDetails.teaching = teaching;
-  const aiComment = `【総合評価】\n${overall}\n\n【練習アドバイス】\n${advice}\n\n【剣豪の教え（古文書）】\n「${teaching.text}」（${teaching.source}）\n${teaching.modern}`;
+  // 弱点・試合分析の傾向に合った「剣道サイエンス」スライド資料の解説も選び、該当スライドへのリンクを添える
+  const science = pickScienceRef(scoreDetails);
+  scoreDetails.scienceRef = science;
+  const aiComment = `【総合評価】\n${overall}\n\n【練習アドバイス】\n${advice}\n\n【剣豪の教え（古文書）】\n「${teaching.text}」（${teaching.source}）\n${teaching.modern}\n\n【剣道サイエンスより】\n「${science.text}」（${science.deckTitle} スライド${science.slideNum}/${science.slideCount}）\n${science.modern}`;
 
   return {
     age_category: ageCategory,

@@ -168,6 +168,7 @@ export default function AnalysisDetail() {
       <AnalysisReferences
         analysis={analysis}
         teaching={scoreDetails?.teaching}
+        scienceRef={scoreDetails?.scienceRef}
         videoUrl={videoUrl}
         skeleton={skeleton}
         templateComparison={scoreDetails?.templateComparison} />

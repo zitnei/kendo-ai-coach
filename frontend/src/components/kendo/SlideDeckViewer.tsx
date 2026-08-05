@@ -2,11 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { X, ChevronLeft, ChevronRight } from 'lucide-react';
 
 // スライド資料（画像埋め込み）の全画面ビューア。矢印キー/クリックで送り、Escで閉じる。
-export default function SlideDeckViewer({ deck, onClose }) {
-  const [index, setIndex] = useState(0);
+export default function SlideDeckViewer({ deck, initialIndex = 0, onClose }) {
+  const [index, setIndex] = useState(initialIndex);
   const slides = deck?.slides || [];
 
-  useEffect(() => { setIndex(0); }, [deck]);
+  useEffect(() => { setIndex(initialIndex); }, [deck, initialIndex]);
 
   useEffect(() => {
     if (!deck) return;
