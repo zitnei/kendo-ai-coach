@@ -364,11 +364,11 @@ export default function ReferenceVideos() {
           <label className="flex-1 border-2 border-dashed border-stone-200 rounded-lg px-4 py-3 cursor-pointer hover:border-brand-300 transition-all flex items-center gap-2">
             <Video className="h-4 w-4 text-stone-400" />
             <span className="text-sm text-stone-500">
-              {file ? file.name : 'MP4ファイルを選択'}
+              {file ? file.name : 'MP4 / PPTX ファイルを選択'}
             </span>
             <input
               type="file"
-              accept="video/mp4,video/*"
+              accept="video/mp4,video/*,.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               className="hidden" />
             

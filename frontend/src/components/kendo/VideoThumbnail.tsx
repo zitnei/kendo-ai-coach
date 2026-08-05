@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Youtube, ExternalLink, ListVideo } from 'lucide-react';
+import { Youtube, ExternalLink, ListVideo, Presentation } from 'lucide-react';
 
 export function getYouTubeId(url) {
   if (!url) return null;
@@ -20,6 +20,12 @@ export function isYouTubePlaylist(url) {
   // A URL with a video ID + list param is a video in a playlist context, not a pure playlist
   if (getYouTubeId(url)) return false;
   return url.includes('list=');
+}
+
+// pptx等のスライド資料か。動画ではないので再生せず、開く/ダウンロードのリンクにする。
+// 保存URLの拡張子で判定する（エンティティに項目を増やさないため）。
+export function isSlideFile(url) {
+  return !!url && /\.pptx?(\?|#|$)/i.test(url);
 }
 
 export async function checkYouTubeVideo(url) {
@@ -120,6 +126,24 @@ export default function VideoThumbnail({ url, title }) {
             <span className="text-xs font-medium mt-1">再生リスト</span>
           </div>
         )}
+        <ExternalLink className="absolute top-1.5 right-1.5 h-3.5 w-3.5 text-white/80" />
+      </a>
+    );
+  }
+
+  if (isSlideFile(url)) {
+    return (
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="block relative group w-full aspect-video rounded-lg overflow-hidden bg-gradient-to-br from-orange-500 to-amber-600 flex-shrink-0"
+      >
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-white group-hover:bg-black/10 transition-colors">
+          <Presentation className="h-8 w-8 mb-1" />
+          <span className="text-xs font-medium">スライド資料（PPTX）</span>
+          <span className="text-[10px] text-white/80 mt-0.5">クリックで開く</span>
+        </div>
         <ExternalLink className="absolute top-1.5 right-1.5 h-3.5 w-3.5 text-white/80" />
       </a>
     );

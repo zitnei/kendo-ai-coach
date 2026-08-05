@@ -1,11 +1,13 @@
 import React from 'react';
 import { Trash2, CheckCircle, Ruler, Loader2, Link2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import VideoThumbnail from '@/components/kendo/VideoThumbnail';
+import VideoThumbnail, { isSlideFile } from '@/components/kendo/VideoThumbnail';
 
 export default function VideoCard({ video, techniqueLabel, onDelete, onMakeTemplate, templateBusy, templateLines }) {
   const url = video.source_url || video.video_url;
   const hasTemplate = templateLines && templateLines.length > 0;
+  // スライド資料（pptx等）は骨格抽出・基準テンプレの対象外なので、それ用のUIは出さない
+  const isSlide = isSlideFile(video.video_url) || isSlideFile(video.source_url);
 
   return (
     <div className="bg-white rounded-xl border border-stone-100 overflow-hidden flex flex-col">
@@ -26,18 +28,20 @@ export default function VideoCard({ video, techniqueLabel, onDelete, onMakeTempl
         </div>
         <div className="flex items-center flex-wrap gap-1.5 mt-1.5">
           <span className="text-xs bg-brand-50 text-brand-700 px-1.5 py-0.5 rounded">
-            {techniqueLabel}
+            {isSlide ? 'スライド資料' : techniqueLabel}
           </span>
           {video.grade && (
             <span className="text-xs bg-stone-50 text-stone-600 px-1.5 py-0.5 rounded">
               {video.grade}
             </span>
           )}
-          <span className={`text-xs px-1.5 py-0.5 rounded flex items-center gap-0.5
-            ${video.status === 'ready' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-            {video.status === 'ready' && <CheckCircle className="h-3 w-3" />}
-            {video.status === 'ready' ? '完了' : '未抽出'}
-          </span>
+          {!isSlide && (
+            <span className={`text-xs px-1.5 py-0.5 rounded flex items-center gap-0.5
+              ${video.status === 'ready' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+              {video.status === 'ready' && <CheckCircle className="h-3 w-3" />}
+              {video.status === 'ready' ? '完了' : '未抽出'}
+            </span>
+          )}
           {hasTemplate && (
             <span className="text-xs bg-brand-600 text-white px-1.5 py-0.5 rounded flex items-center gap-0.5">
               <Ruler className="h-3 w-3" />基準テンプレ有
@@ -61,7 +65,7 @@ export default function VideoCard({ video, techniqueLabel, onDelete, onMakeTempl
           </a>
         )}
 
-        {onMakeTemplate && (
+        {onMakeTemplate && !isSlide && (
           <div className="mt-2.5">
             <Button
               variant="outline"
