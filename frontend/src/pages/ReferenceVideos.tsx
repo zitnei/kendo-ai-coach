@@ -11,6 +11,7 @@ import { extractPose } from '@/lib/poseBackend';
 import { buildTemplate, describeTemplate, saveTemplate, listTemplates } from '@/lib/poseTemplate';
 import { KENGO } from '@/lib/kengoData';
 import { KengoGrid } from '@/components/kendo/KengoCard';
+import SlideDeckViewer from '@/components/kendo/SlideDeckViewer';
 
 const KENGO_TAB = '剣豪・古文書';
 
@@ -33,6 +34,24 @@ const STATIC_REF_VIDEOS = [
   category: 'training',
   status: 'uploaded',
 })));
+
+// 固定のスライド資料（元がpptx。全スライドを画像として埋め込み、バックエンド登録不要で常に表示）
+const STATIC_SLIDE_DECKS = [
+  { slug: 'datotsu-no-koki', title: '昇段審査に合格する「攻め方」', description: '八段審査合否の要点から考察する、剣道における「打突の好機」の科学', count: 10 },
+  { slug: 'seme', title: '静と動の設計図：「上下の攻め」の極意', description: '試合と審査ー2つの道を統合する「合気」の戦術論', count: 13 },
+  { slug: 'kendo-game', title: '剣道はゲームである：「攻め」を完全解剖する', description: '見えないビーム（念）を捨て、論理とシステムで戦局を支配する戦術プレイブック', count: 13 },
+  { slug: 'kamei-hachidan', title: '攻めの設計図：亀井徹先生に学ぶ「構え」の解剖学', description: '', count: 10 },
+  { slug: 'kaku-hachidan', title: '昇段審査 虎の巻：「攻め」の正体', description: '範士八段・角先生の教えから紐解く、相手を動かすメカニズム', count: 10 },
+  { slug: 'nakahara-hachidan', title: '中原泉八段の剣道：究極の「力まない」一撃', description: '生体力学と心理戦が織りなす、見えない技術の解体新書', count: 10 },
+].map(d => ({
+  id: `slide-${d.slug}`,
+  _staticSlides: true,
+  title: d.title,
+  description: d.description,
+  master_name: '剣道サイエンス',
+  category: 'training',
+  slides: Array.from({ length: d.count }, (_, i) => `/slides/${d.slug}/${String(i + 1).padStart(2, '0')}.jpg`),
+}));
 
 export default function ReferenceVideos() {
   const { toast } = useToast();
@@ -218,6 +237,11 @@ export default function ReferenceVideos() {
       const yid = getYouTubeId(v.video_url);
       if (yid) staticIds.add(yid);
     });
+    STATIC_SLIDE_DECKS.forEach((v) => {
+      const key = v.master_name || 'その他';
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(v);
+    });
     const filtered = validIds ? videos.filter(v => validIds[v.id]) : [];
     filtered.forEach((v) => {
       const yid = getYouTubeId(v.video_url) || getYouTubeId(v.source_url);
@@ -246,6 +270,7 @@ export default function ReferenceVideos() {
   const masterTabs = [...masterNames, KENGO_TAB];
   const [activeMaster, setActiveMaster] = useState('');
   const [showUploadForm, setShowUploadForm] = useState(false);
+  const [viewerDeck, setViewerDeck] = useState<any>(null);
 
   useEffect(() => {
     if (masterNames.length > 0 && !activeMaster) {
@@ -441,10 +466,11 @@ export default function ReferenceVideos() {
                 key={video.id}
                 video={video}
                 techniqueLabel={TECHNIQUE_LABELS[video.technique_type] || video.technique_type}
-                onDelete={video._static ? undefined : handleDelete}
-                onMakeTemplate={video._static ? undefined : handleMakeTemplate}
+                onDelete={video._static || video._staticSlides ? undefined : handleDelete}
+                onMakeTemplate={video._static || video._staticSlides ? undefined : handleMakeTemplate}
                 templateBusy={templateBusy === video.id}
                 templateLines={templateLines[video.id]}
+                onOpenSlides={setViewerDeck}
               />
             ))}
           </div> :
@@ -458,6 +484,8 @@ export default function ReferenceVideos() {
           </div>
         }
       </section>
+
+      <SlideDeckViewer deck={viewerDeck} onClose={() => setViewerDeck(null)} />
     </div>);
 
 }

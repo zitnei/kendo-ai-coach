@@ -1,17 +1,40 @@
 import React from 'react';
-import { Trash2, CheckCircle, Ruler, Loader2, Link2 } from 'lucide-react';
+import { Trash2, CheckCircle, Ruler, Loader2, Link2, Images } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import VideoThumbnail, { isSlideFile } from '@/components/kendo/VideoThumbnail';
 
-export default function VideoCard({ video, techniqueLabel, onDelete, onMakeTemplate, templateBusy, templateLines }) {
+export default function VideoCard({ video, techniqueLabel, onDelete, onMakeTemplate, templateBusy, templateLines, onOpenSlides }) {
   const url = video.source_url || video.video_url;
   const hasTemplate = templateLines && templateLines.length > 0;
-  // スライド資料（pptx等）は骨格抽出・基準テンプレの対象外なので、それ用のUIは出さない
-  const isSlide = isSlideFile(video.video_url) || isSlideFile(video.source_url);
+  const isSlideDeck = Array.isArray(video.slides) && video.slides.length > 0;
+  // スライド資料（pptx埋め込み画像・PPTXリンク）は骨格抽出・基準テンプレの対象外なので、それ用のUIは出さない
+  const isSlide = isSlideDeck || isSlideFile(video.video_url) || isSlideFile(video.source_url);
 
   return (
     <div className="bg-white rounded-xl border border-stone-100 overflow-hidden flex flex-col">
-      <VideoThumbnail url={url} title={video.title} />
+      {isSlideDeck ? (
+        <button
+          onClick={() => onOpenSlides && onOpenSlides(video)}
+          className="block relative group w-full aspect-video overflow-hidden bg-stone-900 flex-shrink-0"
+        >
+          <img
+            src={video.slides[0]}
+            alt={video.title}
+            className="w-full h-full object-cover group-hover:opacity-80 transition-opacity"
+            loading="lazy"
+          />
+          <div className="absolute inset-0 flex items-center justify-center group-hover:bg-black/30 transition-colors pointer-events-none">
+            <div className="w-10 h-10 rounded-full bg-brand-600/90 flex items-center justify-center shadow-lg">
+              <Images className="h-5 w-5 text-white" />
+            </div>
+          </div>
+          <span className="absolute bottom-1.5 right-1.5 text-[10px] font-semibold bg-black/60 text-white px-1.5 py-0.5 rounded">
+            全{video.slides.length}枚
+          </span>
+        </button>
+      ) : (
+        <VideoThumbnail url={url} title={video.title} />
+      )}
       <div className="p-3 flex-1 flex flex-col">
         <div className="flex items-start justify-between gap-1">
           <h3 className="font-medium text-stone-900 text-sm leading-tight">{video.title}</h3>
