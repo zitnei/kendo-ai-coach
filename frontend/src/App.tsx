@@ -16,6 +16,7 @@ import AnalysisList from '@/pages/AnalysisList';
 import AnalysisDetail from '@/pages/AnalysisDetail';
 import Players from '@/pages/Players';
 import Kengo from '@/pages/Kengo';
+import Trivia from '@/pages/Trivia';
 // 「成長推移」ページは「分析一覧」に統合済み（/progress は互換のためリダイレクト）
 import Chat from '@/pages/Chat';
 
@@ -53,6 +54,7 @@ const AuthenticatedApp = () => {
         <Route path="/analysis/:id" element={<AnalysisDetail />} />
         <Route path="/progress" element={<Navigate to="/analyses" replace />} />
         <Route path="/kengo" element={<Kengo />} />
+        <Route path="/trivia" element={<Trivia />} />
         <Route path="/chat" element={<Chat />} />
       </Route>
       <Route path="*" element={<PageNotFound />} />

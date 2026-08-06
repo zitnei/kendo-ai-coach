@@ -1,7 +1,7 @@
 import React from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
-import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle } from 'lucide-react';
+import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import logo from '@/assets/logo1.png';
 
@@ -13,6 +13,7 @@ const NAV_ITEMS = [
   { path: '/reference-videos', label: 'お手本動画/スライド資料', icon: Video },
   { path: '/chat', label: 'AIチャット', icon: MessageCircle },
   { path: '/kengo', label: '剣豪・古文書', icon: Scroll },
+  { path: '/trivia', label: '豆知識', icon: Lightbulb },
 ];
 
 export default function AppLayout() {
