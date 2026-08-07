@@ -14,7 +14,7 @@ const REASONS: { key: string; label: string; note: string; color: string }[] = [
 
 export default function VisibilitySection({ visibility, playerLabel }: { visibility?: any; playerLabel?: string }) {
   if (!visibility || !visibility.total) return null;
-  const { total, trackedRate, counts } = visibility;
+  const { total, trackedRate, visibleRate, counts } = visibility;
   const rows = REASONS
     .map((r) => ({ ...r, n: counts?.[r.key] || 0 }))
     .filter((r) => r.n > 0);
@@ -22,17 +22,27 @@ export default function VisibilitySection({ visibility, playerLabel }: { visibil
 
   // 「見えていないので分析できない」分（＝解析の失敗ではない）
   const hidden = (counts?.clinch || 0) + (counts?.occluded || 0) + (counts?.out_of_view || 0);
+  // 見えていたフレームだけで見た精度。隠れている分を分母から外した、解析そのものの成績。
+  const mainRate = visibleRate != null ? visibleRate : trackedRate;
 
   return (
     <section className="bg-white rounded-2xl border border-stone-100 p-4 sm:p-6 space-y-4">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-start justify-between gap-2">
         <h3 className="font-bold text-stone-900 flex items-center gap-2">
-          <Eye className="h-4 w-4 text-brand-600" /> 骨格を取得できた割合
+          <Eye className="h-4 w-4 text-brand-600" /> 骨格の取得精度
           {playerLabel && (
             <span className="text-xs font-semibold text-brand-700 bg-brand-50 border border-brand-100 px-2 py-0.5 rounded-full">{playerLabel}</span>
           )}
         </h3>
-        <span className="text-lg font-bold text-brand-700">{trackedRate}<span className="text-xs text-stone-500 font-normal">%</span></span>
+        <div className="text-right shrink-0">
+          <p className="text-2xl font-bold text-brand-700 leading-none">
+            {mainRate}<span className="text-xs text-stone-500 font-normal">%</span>
+          </p>
+          <p className="text-[10px] text-stone-400 mt-0.5">映っていた区間のうち</p>
+          {visibleRate != null && (
+            <p className="text-[10px] text-stone-400">動画全体では {trackedRate}%</p>
+          )}
+        </div>
       </div>
 
       {/* 内訳を1本の帯で表す */}
@@ -58,9 +68,10 @@ export default function VisibilitySection({ visibility, playerLabel }: { visibil
       {hidden > 0 && (
         <p className="text-[11px] text-stone-500 bg-stone-50 rounded-lg p-3 flex items-start gap-1.5 leading-relaxed">
           <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-          このうち{Math.round((hidden / total) * 100)}%は、選手が相手や審判に隠れてカメラに写っていない区間です。
-          映っていない部分は解析できないため、分析結果は「見えていた区間」に基づいています。
-          1組だけを近くから撮ると、この割合を大きく減らせます。
+          動画全体の{Math.round((hidden / total) * 100)}%は、選手が相手や審判に隠れてカメラに写っていない区間です。
+          写っていないものは解析できないため、上の精度はこの分を除いた「見えていた区間」で計算しています
+          （分析結果自体も見えていた区間に基づきます）。
+          1組だけを近くから撮ると、隠れる区間を大きく減らせます。
         </p>
       )}
     </section>

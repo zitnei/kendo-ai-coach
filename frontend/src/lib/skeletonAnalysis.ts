@@ -56,7 +56,21 @@ function summarizeVisibility(frames: Frame[], playerIdx = 0) {
   }
   if (!hasStatus) return null;
   const tracked = counts.tracked || 0;
-  return { total, tracked, trackedRate: Math.round((tracked / total) * 100), counts };
+  // カメラに写っていないフレーム（相手と重なる・他の人に隠れる・画面外）は、
+  // どんな解析でも取得できない。これを分母から外した割合が、解析そのものの精度になる。
+  const hidden = (counts.clinch || 0) + (counts.occluded || 0) + (counts.out_of_view || 0);
+  const visible = Math.max(0, total - hidden);
+  return {
+    total,
+    tracked,
+    hidden,
+    visible,
+    /** 動画全体に対する割合（隠れている分も分母に含む） */
+    trackedRate: Math.round((tracked / total) * 100),
+    /** 映っていた区間だけに対する割合＝解析そのものの精度 */
+    visibleRate: visible > 0 ? Math.round((tracked / visible) * 1000) / 10 : null,
+    counts,
+  };
 }
 function mid(a: any, b: any) {
   if (!a || !b) return null;
