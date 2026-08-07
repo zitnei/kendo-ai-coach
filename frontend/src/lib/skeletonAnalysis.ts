@@ -33,6 +33,31 @@ function primary(frame: Frame): Pose | null {
   if (f && Array.isArray(f.poses) && f.poses.length) return f.poses[0];
   return f && typeof f === 'object' ? (f as Pose) : null;
 }
+
+/**
+ * 骨格が「何フレーム取れて、取れなかった分は何が理由か」を集計する。
+ *
+ * 欠測を黙って空白にすると、解析の失敗なのか、そもそも映っていないのかが分からない。
+ * 剣道では鍔迫り合いのように「重なって見えない」場面こそ大事なので、理由を残して示す。
+ * 理由はバックエンドが各フレームに付ける（旧データには無いので、その場合は null を返す）。
+ */
+function summarizeVisibility(frames: Frame[], playerIdx = 0) {
+  const total = frames?.length || 0;
+  if (!total) return null;
+  const counts: Record<string, number> = {};
+  let hasStatus = false;
+  for (const f of frames) {
+    const st = (f as any)?.status;
+    if (Array.isArray(st) && st.length > playerIdx) {
+      hasStatus = true;
+      const k = st[playerIdx] || 'unknown';
+      counts[k] = (counts[k] || 0) + 1;
+    }
+  }
+  if (!hasStatus) return null;
+  const tracked = counts.tracked || 0;
+  return { total, tracked, trackedRate: Math.round((tracked / total) * 100), counts };
+}
 function mid(a: any, b: any) {
   if (!a || !b) return null;
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -296,6 +321,8 @@ export function analyzeSkeleton(frames: Frame[], { ageCategory = 'adult', templa
   try {
     scoreDetails.matchAnalysis = { ...analyzeMatch(frames), abilities: computeAbilities(namedScores) };
     scoreDetails.playerCounts = analyzeMatchBoth(frames); // 左（選手①）/右（選手②）別のカウント
+    // 骨格をどれだけ取得できたか（取れなかった分は重なり・遮蔽などの理由つき）
+    scoreDetails.visibility = summarizeVisibility(frames, 0);
   } catch (e) { console.error('試合分析に失敗:', e); }
 
   const allItems = scoreDetails.categories.flatMap((c: any) => c.items);

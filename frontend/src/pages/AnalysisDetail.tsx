@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import FaceCloseup from '@/components/kendo/FaceCloseup';
 import AnalysisReferences from '@/components/kendo/AnalysisReferences';
 import MatchAnalysisSection from '@/components/kendo/MatchAnalysisSection';
+import VisibilitySection from '@/components/kendo/VisibilitySection';
 import PlayerCountsSection from '@/components/kendo/PlayerCountsSection';
 import StrengthsWeaknesses from '@/components/kendo/StrengthsWeaknesses';
 import ShinGiTaiSection from '@/components/kendo/ShinGiTaiSection';
@@ -172,6 +173,9 @@ export default function AnalysisDetail() {
         videoUrl={videoUrl}
         skeleton={skeleton}
         templateComparison={scoreDetails?.templateComparison} />
+
+      {/* 骨格をどれだけ取得できたか。取れなかった分は理由（重なり・遮蔽など）まで示す */}
+      <VisibilitySection visibility={scoreDetails?.visibility} />
 
       {/* 試合分析（打突回数・技種推定・3分類・好機・5つの力） */}
       <MatchAnalysisSection match={scoreDetails?.matchAnalysis} />

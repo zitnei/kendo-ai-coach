@@ -12,10 +12,25 @@ export interface Joint {
 /** 1人分の骨格（関節名 → Joint） */
 export type Pose = Record<string, Joint>;
 
+/**
+ * 骨格が出せなかったフレームの理由。
+ * 空欄のまま見せると「解析に失敗した」のか「そもそも映っていない」のか区別できないため、
+ * 理由を添えて伝える（剣道では鍔迫り合いで重なる場面こそ重要なので、その旨を明示する）。
+ */
+export type PoseStatus =
+  | 'tracked'       // 骨格あり
+  | 'clinch'        // 相手と重なって見えない（鍔迫り合い等）
+  | 'occluded'      // 審判など他の人に隠れて見えない
+  | 'out_of_view'   // 画面の外へ出た
+  | 'undetected'    // 映っているはずだが検出できなかった
+  | 'unknown';      // 判定材料が無い（試合開始前など）
+
 /** 1フレーム。先頭選手の関節を直接持ち、全選手を poses に格納する */
 export interface Frame {
   poses?: Pose[];
-  [joint: string]: Joint | Pose[] | undefined;
+  /** 選手①/選手② それぞれの状態。骨格が無いときの理由が分かる */
+  status?: PoseStatus[];
+  [joint: string]: Joint | Pose[] | PoseStatus[] | undefined;
 }
 
 export type AgeCategory = 'adult' | 'child';
