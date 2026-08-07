@@ -470,7 +470,10 @@ def select_player_pair(summaries, assignments, min_presence=0.10, top_k=8):
 
 
 # --- 選手ロック（見失い時の再取得）のパラメータ -----------------------
-HOLD_FRAMES = 12            # 見失っても直前の骨格を保持するフレーム数
+# 見失っても直前の骨格を保持するフレーム数。長く保持すると、選手が移動した後も
+# 古い骨格が誰も居ない場所に残り続ける（実測: 75秒地点で空中に浮いて見えた）。
+# 精度優先のため短くし、確証が無い間は出さない方針にする。
+HOLD_FRAMES = 3
 LOST_TOLERANCE = 4          # これを超えて見失ったら、近くの人物へ乗り換えてよい
 REACQUIRE_DIST = 0.22       # 再取得を許す距離（最後に見た位置から）
 REACQUIRE_SIZE_RANGE = (0.6, 1.7)
@@ -542,6 +545,221 @@ def _plausible(prev, cand, gap, max_court_move=None):
     return _dist(prev, cand) <= ratio_limit * prev["h"]
 
 
+SKIP_PENALTY = 0.06        # 1フレーム見送るごとの費用。小さすぎると欠測だらけ、大きすぎると無理に繋ぐ
+# 選手2人は必ず別人。1人を先に決めてから他方を決める方式だと、先に決めた側が
+# 誤って審判を掴んだ場合に止められない（実測: 15秒地点で2人とも審判に重なった）。
+# そこで「2人の組」を1つの状態として同時に最適化する。組の費用には、
+# 対戦者らしい間隔から外れることへの罰則も入れる。
+PAIR_SAME_PERSON_PENALTY = 1e6    # 2人が同じ人物を指す組は事実上禁止
+PAIR_DIST_IDEAL_RATIO = 1.2       # 対戦者の自然な間隔（身長比）
+PAIR_DIST_WEIGHT = 0.35           # 間隔が不自然な組への罰則の重み
+
+
+def _dp_walk(assignments, start_i, start_det, step, banned, reserved, max_court_move=None):
+    """起点から step 方向へ、動画全体で最も無理のない経路を動的計画法で選ぶ。
+
+    1フレームずつ「その場で一番近い人」を貪欲に選ぶと、一度の誤りが後々まで尾を引く。
+    ここでは「移動量の合計＋見送った回数の罰則」が最小になる経路を、後戻りありで
+    まとめて決める。局所判断ではなく全体最適なので、混雑した映像でも取り違えにくい。
+
+    費用: 移動量÷身長（遠近に依らない尺度）＋ 見送ったフレーム数×SKIP_PENALTY
+    物理的にありえない移動（_plausible が偽）はそもそも辺を張らないので選ばれない。
+    """
+    n = len(assignments)
+    # 探索対象のフレーム列（step方向）
+    order = list(range(start_i + step, n, step)) if step > 0 else list(range(start_i + step, -1, step))
+    if not order:
+        return {}
+
+    # 各フレームの候補（除外済み・相手が使用中の人物は最初から外す）
+    cands = {}
+    for i in order:
+        lst = []
+        for tid, det in assignments[i].items():
+            if (i, tid) in banned or reserved.get(i) == tid:
+                continue
+            lst.append((tid, det))
+        cands[i] = lst
+
+    # best[(i,tid)] = (最小費用, 直前ノード)
+    best: dict = {}
+    # 起点からの辺を張る
+    for i in order[:WALK_MAX_HOLD]:
+        gap = abs(i - start_i)
+        for tid, det in cands.get(i, []):
+            if not _plausible(start_det, det, gap, max_court_move):
+                continue
+            c = _dist(start_det, det) / max(1e-6, start_det["h"]) + SKIP_PENALTY * (gap - 1)
+            key = (i, tid)
+            if key not in best or c < best[key][0]:
+                best[key] = (c, None)
+
+    # 順に緩和していく
+    for idx, i in enumerate(order):
+        for tid, det in cands.get(i, []):
+            cur = best.get((i, tid))
+            if cur is None:
+                continue
+            base = cur[0]
+            for j in order[idx + 1: idx + 1 + WALK_MAX_HOLD]:
+                gap = abs(j - i)
+                for tid2, det2 in cands.get(j, []):
+                    if not _plausible(det, det2, gap, max_court_move):
+                        continue
+                    c = base + _dist(det, det2) / max(1e-6, det["h"]) + SKIP_PENALTY * (gap - 1)
+                    key = (j, tid2)
+                    if key not in best or c < best[key][0]:
+                        best[key] = (c, (i, tid))
+
+    if not best:
+        return {}
+    # 最も遠くまで到達した経路のうち費用が最小のものを採用（＝取りこぼしが少なく無理もない）
+    far = max(abs(i - start_i) for (i, _) in best)
+    ends = [k for k in best if abs(k[0] - start_i) >= far * 0.9]
+    end = min(ends, key=lambda k: best[k][0] / max(1, abs(k[0] - start_i)))
+
+    out = {}
+    node = end
+    while node is not None:
+        i, tid = node
+        out[i] = (tid, assignments[i][tid])
+        node = best[node][1]
+    return out
+
+
+DUP_PERSON_RATIO = 0.35   # 身長比でこれ未満しか離れていない2つの検出は「同じ人」とみなす
+DUP_CENTER_DIST = 0.06    # 出力する骨格どうしが、この距離より近ければ同じ人に重なっている
+
+
+def _joints_center(joints):
+    """骨格の中心（腰）を返す。取れなければ肩、それも無ければ None。"""
+    if not joints:
+        return None
+    for a, b in (("left_hip", "right_hip"), ("left_shoulder", "right_shoulder")):
+        pa, pb = joints.get(a), joints.get(b)
+        if pa and pb:
+            return ((pa["x"] + pb["x"]) / 2.0, (pa["y"] + pb["y"]) / 2.0)
+    return None
+
+
+def _center_close(a, b):
+    return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5 < DUP_CENTER_DIST
+
+
+def _same_person(da, db):
+    """2つの検出が、実質同じ人物を指しているか（同一人物が二重に検出される場合がある）。
+
+    IDの一致だけでは判定できない。混雑した映像では1人の人物に対して
+    別々のIDの検出枠が同時に立つことがあり、その両方を選手A/Bに割り当てると
+    「2人分の骨格が同じ人に重なる」という誤りになる（実測: 90秒地点）。
+    """
+    mean_h = (da["h"] + db["h"]) / 2.0
+    if mean_h <= 0:
+        return True
+    return _dist(da, db) / mean_h < DUP_PERSON_RATIO
+
+
+def _pair_cost(da, db):
+    """2人を「対戦している組」として見たときの不自然さ。小さいほど自然。"""
+    if _same_person(da, db):
+        return PAIR_SAME_PERSON_PENALTY
+    mean_h = (da["h"] + db["h"]) / 2.0
+    if mean_h <= 0:
+        return PAIR_SAME_PERSON_PENALTY
+    gap_ratio = _dist(da, db) / mean_h
+    # 近すぎ（＝同一人物の二重検出）も、離れすぎ（＝別の試合の人）も不自然
+    return abs(gap_ratio - PAIR_DIST_IDEAL_RATIO) * PAIR_DIST_WEIGHT
+
+
+def _dp_walk_pair(assignments, start_i, det_a, det_b, step, banned, max_court_move=None):
+    """2人を「組」のまま同時に最適化して、start_i から step 方向へ辿る。
+
+    片方ずつ順に決めると、先に決めた側が審判を掴んだ時に他方も引きずられる
+    （実測: 15秒地点で2人とも審判に重なる／90秒地点で2人が同一人物に重なる）。
+    ここでは「(Aの人物, Bの人物)」の組を1つの状態とし、
+      移動費用(A) + 移動費用(B) + 組としての不自然さ + 見送り罰則
+    の合計が最小になる経路をまとめて選ぶ。2人が同じ人物になる組は費用が極大なので
+    構造的に発生しない。
+    """
+    n = len(assignments)
+    order = list(range(start_i + step, n, step)) if step > 0 else list(range(start_i + step, -1, step))
+    if not order:
+        return {}, {}
+
+    cands = {}
+    for i in order:
+        cands[i] = [(tid, det) for tid, det in assignments[i].items() if (i, tid) not in banned]
+
+    # best[(i, ta, tb)] = (費用, 直前キー)
+    best: dict = {}
+
+    def relax(from_key, from_a, from_b, from_i):
+        base = best[from_key][0] if from_key is not None else 0.0
+        idx = order.index(from_i) if from_i in order else -1
+        for j in order[idx + 1: idx + 1 + WALK_MAX_HOLD]:
+            gap = abs(j - from_i)
+            lst = cands.get(j, [])
+            for ta, dka in lst:
+                if not _plausible(from_a, dka, gap, max_court_move):
+                    continue
+                ca = _dist(from_a, dka) / max(1e-6, from_a["h"])
+                for tb, dkb in lst:
+                    if tb == ta:
+                        continue
+                    if not _plausible(from_b, dkb, gap, max_court_move):
+                        continue
+                    c = (base + ca + _dist(from_b, dkb) / max(1e-6, from_b["h"])
+                         + _pair_cost(dka, dkb) + SKIP_PENALTY * (gap - 1) * 2)
+                    key = (j, ta, tb)
+                    if key not in best or c < best[key][0]:
+                        best[key] = (c, from_key)
+
+    # 起点からの辺
+    for j in order[:WALK_MAX_HOLD]:
+        gap = abs(j - start_i)
+        lst = cands.get(j, [])
+        for ta, dka in lst:
+            if not _plausible(det_a, dka, gap, max_court_move):
+                continue
+            ca = _dist(det_a, dka) / max(1e-6, det_a["h"])
+            for tb, dkb in lst:
+                if tb == ta:
+                    continue
+                if not _plausible(det_b, dkb, gap, max_court_move):
+                    continue
+                c = (ca + _dist(det_b, dkb) / max(1e-6, det_b["h"])
+                     + _pair_cost(dka, dkb) + SKIP_PENALTY * (gap - 1) * 2)
+                key = (j, ta, tb)
+                if key not in best or c < best[key][0]:
+                    best[key] = (c, None)
+
+    # 順に緩和
+    for idx, i in enumerate(order):
+        for ta, dka in cands.get(i, []):
+            for tb, dkb in cands.get(i, []):
+                if tb == ta:
+                    continue
+                key = (i, ta, tb)
+                if key not in best:
+                    continue
+                relax(key, dka, dkb, i)
+
+    if not best:
+        return {}, {}
+    far = max(abs(k[0] - start_i) for k in best)
+    ends = [k for k in best if abs(k[0] - start_i) >= far * 0.9]
+    end = min(ends, key=lambda k: best[k][0] / max(1, abs(k[0] - start_i)))
+
+    out_a, out_b = {}, {}
+    node = end
+    while node is not None:
+        i, ta, tb = node
+        out_a[i] = (ta, assignments[i][ta])
+        out_b[i] = (tb, assignments[i][tb])
+        node = best[node][1]
+    return out_a, out_b
+
+
 def _walk(assignments, start_i, start_det, step, banned, reserved, max_court_move=None):
     """start_i から step 方向（+1=未来 / -1=過去）へ、妥当な人物だけを繋ぐ。
 
@@ -576,6 +794,40 @@ def _walk(assignments, start_i, start_det, step, banned, reserved, max_court_mov
     return out
 
 
+SEED_WINDOW = 100                 # 起点を置く間隔（フレーム）。10fpsなら約10秒ごと
+
+
+def _seed_score(da, db):
+    """その フレームを起点にする価値。姿勢の確からしさと体格の揃い具合で見る。"""
+    hi, lo = max(da["h"], db["h"]), min(da["h"], db["h"])
+    return (da.get("kconf", 0) + db.get("kconf", 0)) + (lo / hi if hi > 0 else 0)
+
+
+def _seed_frames(assignments, id_a, id_b, window=SEED_WINDOW):
+    """起点を動画全体に分散して複数選ぶ。
+
+    起点が1つだけだと、そこから遠い時間帯ほど長く遡ることになり誤差が積み上がる
+    （実測: 起点49.7秒に対し、冒頭付近で飛びが多発）。一定間隔ごとに
+    「2人が同時に写る最も確かなフレーム」を起点にすれば、どの時刻も近くの起点から
+    短い距離で辿れる。精度優先のため計算量は増えるが、そのぶん確実になる。
+    """
+    seeds = []
+    n = len(assignments)
+    for w0 in range(0, n, window):
+        best, best_sc = None, None
+        for i in range(w0, min(n, w0 + window)):
+            fr = assignments[i]
+            da, db = fr.get(id_a), fr.get(id_b)
+            if da is None or db is None:
+                continue
+            sc = _seed_score(da, db)
+            if best_sc is None or sc > best_sc:
+                best_sc, best = sc, i
+        if best is not None:
+            seeds.append(best)
+    return seeds
+
+
 def _seed_frame(assignments, id_a, id_b):
     """2人が同時に写っていて、かつ検出が安定しているフレームを起点に選ぶ。"""
     best, best_score = None, None
@@ -583,9 +835,7 @@ def _seed_frame(assignments, id_a, id_b):
         da, db = fr.get(id_a), fr.get(id_b)
         if da is None or db is None:
             continue
-        # 姿勢推定の確からしさと、体格の揃い具合が良いフレームを優先
-        hi, lo = max(da["h"], db["h"]), min(da["h"], db["h"])
-        sc = (da.get("kconf", 0) + db.get("kconf", 0)) + (lo / hi if hi > 0 else 0)
+        sc = _seed_score(da, db)
         if best_score is None or sc > best_score:
             best_score, best = sc, i
     return best
@@ -601,30 +851,67 @@ def track_players_multipass(assignments, id_a, id_b, max_court_move=None):
 
     戻り値: ({frame: det} のA/B、診断情報)
     """
-    seed = _seed_frame(assignments, id_a, id_b)
-    if seed is None:
+    seeds = _seed_frames(assignments, id_a, id_b)
+    if not seeds:
         return None, None, {"reason": "2人が同時に写るフレームが無い"}
 
     banned: set = set()
     passes = 0
     traj_a = traj_b = None
     for passes in range(1, MAX_TRACK_PASSES + 1):
-        det_a = assignments[seed][id_a]
-        det_b = assignments[seed][id_b]
+        # 各起点から前後へ辿り、フレームごとに「最も近い起点の結果」を採用する。
+        # 遡る距離が短いほど誤りが入りにくいので、近い起点を優先するのが最も確か。
+        best_src: dict[int, dict[str, int]] = {}   # frame -> {role: 起点からの距離}
+        traj_a, traj_b = {}, {}
 
-        # 先にAを引いてからBを引く（Bは各フレームでAが使う人物を避ける）
-        a_fwd = _walk(assignments, seed, det_a, +1, banned, {}, max_court_move)
-        a_bwd = _walk(assignments, seed, det_a, -1, banned, {}, max_court_move)
-        traj_a = {seed: (id_a, det_a)}
-        traj_a.update(a_fwd)
-        traj_a.update(a_bwd)
+        for seed in seeds:
+            det_a = assignments[seed].get(id_a)
+            det_b = assignments[seed].get(id_b)
+            if det_a is None or det_b is None:
+                continue
 
-        reserved = {i: t for i, (t, _) in traj_a.items()}
-        b_fwd = _walk(assignments, seed, det_b, +1, banned, reserved, max_court_move)
-        b_bwd = _walk(assignments, seed, det_b, -1, banned, reserved, max_court_move)
-        traj_b = {seed: (id_b, det_b)}
-        traj_b.update(b_fwd)
-        traj_b.update(b_bwd)
+            # 2人を「組」のまま同時に最適化する。
+            # 片方ずつ決めると、先に決めた側が審判を掴んだときに他方も引きずられ、
+            # 2人分の骨格が同じ人物に重なる／両方が審判に乗る、という誤りが出る（実測）。
+            # 組で確定できるのは両者が同時に検出されたフレームだけになるが、
+            # 確証のないフレームは出力しない方が、誤った骨格を見せるより有用と判断する。
+            a_seg = {seed: (id_a, det_a)}
+            b_seg = {seed: (id_b, det_b)}
+            pair_confirmed = {seed}      # 組として同時に確定できたフレーム（信頼度が高い）
+            for step in (+1, -1):
+                sa, sb = _dp_walk_pair(assignments, seed, det_a, det_b, step, banned, max_court_move)
+                a_seg.update(sa)
+                b_seg.update(sb)
+                pair_confirmed |= set(sa)
+
+            # 組で確定できるのは両者が同時に検出されたフレームだけ。
+            # 片方しか写らないフレーム（相手が遮蔽された等）は単独の経路探索で補う。
+            # ただし相手が使っている人物は避け、最後に重複を必ず取り除く（下の照合）。
+            for step in (+1, -1):
+                for role, seg, other in (("A", a_seg, b_seg), ("B", b_seg, a_seg)):
+                    base = det_a if role == "A" else det_b
+                    solo = _dp_walk(assignments, seed, base, step, banned,
+                                    {i: t for i, (t, _) in other.items()}, max_court_move)
+                    for i, hit in solo.items():
+                        if i not in seg:
+                            seg[i] = hit
+
+            # 同じフレームで2人が同一人物を指していたら、片方を取り消す。
+            # 「誤った骨格を見せる」より「その分は出さない」方が有用なため。
+            for i in list(a_seg):
+                if i in b_seg and _same_person(a_seg[i][1], b_seg[i][1]):
+                    if i in pair_confirmed:
+                        continue          # 組で確定済みなら本来重複しない（保険）
+                    a_seg.pop(i, None)    # 単独補完どうしの衝突は、両方消して誤りを残さない
+                    b_seg.pop(i, None)
+
+            for role, seg, traj in (("A", a_seg, traj_a), ("B", b_seg, traj_b)):
+                for i, hit in seg.items():
+                    d = abs(i - seed)
+                    cur = best_src.setdefault(i, {}).get(role)
+                    if cur is None or d < cur:
+                        best_src[i][role] = d
+                        traj[i] = hit
 
         bad = set()
         # (1) 同じ人物を2人が掴んでいたら、その人物を除外してやり直す
@@ -646,8 +933,21 @@ def track_players_multipass(assignments, id_a, id_b, max_court_move=None):
             break
         banned |= bad
 
+    # --- 最終検査: 全フレームで「2人が同じ人物を指していない」ことを保証する ---
+    # 複数の起点の結果を統合した後にも衝突は起こりうるので、ここで必ず取り除く。
+    # 誤った骨格を見せるより、そのフレームを出さない方が有用という判断。
+    dropped = 0
+    if traj_a and traj_b:
+        for i in list(traj_a):
+            if i in traj_b and _same_person(traj_a[i][1], traj_b[i][1]):
+                traj_a.pop(i, None)
+                traj_b.pop(i, None)
+                dropped += 1
+
     info = {
-        "seed_frame": seed,
+        "conflicts_dropped": dropped,
+        "seeds": len(seeds),
+        "seed_frames": seeds[:12],
         "passes": passes,
         "banned": len(banned),
         "coverage_a": round(len(traj_a) / max(1, len(assignments)), 3) if traj_a else 0,
@@ -725,7 +1025,7 @@ def emit_frames(assignments, id_a, id_b, max_court_move=None):
         last = {"A": None, "B": None}
         miss = {"A": 0, "B": 0}
         for i in range(len(assignments)):
-            poses = []
+            emitted = {}
             for role, traj in (("A", traj_a), ("B", traj_b)):
                 hit = traj.get(i) if traj else None
                 if hit is not None:
@@ -734,7 +1034,22 @@ def emit_frames(assignments, id_a, id_b, max_court_move=None):
                 else:
                     miss[role] += 1
                 if last[role] is not None and miss[role] <= HOLD_FRAMES:
-                    poses.append(last[role])
+                    emitted[role] = (last[role], miss[role])
+
+            # 見失い中は直前の骨格を保持するが、その保持した骨格が相手と同じ人物に
+            # 重なってしまうことがある。その場合は「保持している側」を出さない
+            # （新しく検出できている側を優先し、誤った重なりを見せない）。
+            if "A" in emitted and "B" in emitted:
+                ja, ma = emitted["A"]
+                jb, mb = emitted["B"]
+                da = _joints_center(ja)
+                db = _joints_center(jb)
+                if da and db and _center_close(da, db):
+                    drop = "A" if ma >= mb else "B"
+                    if ma > 0 or mb > 0:      # どちらかが保持中のときだけ落とす
+                        emitted.pop(drop, None)
+
+            poses = [emitted[r][0] for r in ("A", "B") if r in emitted]
             out.append({**poses[0], "poses": poses} if poses else {"poses": []})
         return out, {"multipass": mp_info, "reacquired_a": 0, "reacquired_b": 0}
 
