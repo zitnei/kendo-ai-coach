@@ -685,6 +685,51 @@ DUP_PERSON_RATIO = 0.35   # 身長比でこれ未満しか離れていない2つ
 DUP_CENTER_DIST = 0.06    # 出力する骨格どうしが、この距離より近ければ同じ人に重なっている
 
 
+# 骨格が出せなかったフレームの理由コード。
+# 黙って空白にすると「解析が失敗した」のか「そもそも見えていない」のか区別できない。
+# 剣道では鍔迫り合いで重なる場面こそ重要なので、理由を明示して伝える。
+STATUS_TRACKED = "tracked"            # 骨格あり
+STATUS_CLINCH = "clinch"              # 相手と密着して重なり、見えない（鍔迫り合い等）
+STATUS_OCCLUDED = "occluded"          # 審判など他の人に隠れて見えない
+STATUS_OUT_OF_VIEW = "out_of_view"    # 画面の外／解析範囲の外に出た
+STATUS_UNDETECTED = "undetected"      # 映ってはいるはずだが検出できなかった
+STATUS_UNKNOWN = "unknown"            # 判定材料が無い（開始前など）
+
+OCCLUDER_NEAR_RATIO = 1.2   # 最後に見た位置からこの距離（身長比）以内に居れば「隠している人」の候補
+EDGE_MARGIN = 0.06          # 画面端からこの範囲は「画面外へ出た」とみなす
+
+
+def _classify_missing(last_pos, last_h, frame_assign, other_det):
+    """骨格が出せなかった理由を推定する。
+
+    last_pos: その選手を最後に見た位置 / last_h: そのときの体の大きさ
+    frame_assign: そのフレームの {track_id: 検出}
+    other_det: 相手選手がこのフレームで掴んでいる検出（無ければ None）
+    """
+    if last_pos is None or not last_h:
+        return STATUS_UNKNOWN
+    x, y = last_pos
+    if x < EDGE_MARGIN or x > 1.0 - EDGE_MARGIN or y < EDGE_MARGIN or y > 1.0 - EDGE_MARGIN:
+        return STATUS_OUT_OF_VIEW
+
+    near_limit = OCCLUDER_NEAR_RATIO * last_h
+    # 相手選手が最後に見た位置のすぐそばに居る＝重なって隠れている（鍔迫り合い）
+    if other_det is not None:
+        d = ((other_det["cx"] - x) ** 2 + (other_det["cy"] - y) ** 2) ** 0.5
+        if d <= near_limit:
+            return STATUS_CLINCH
+
+    # 近くに別の人物（審判・観客など）が居る＝その人の陰に入っている
+    for det in frame_assign.values():
+        if other_det is not None and det is other_det:
+            continue
+        d = ((det["cx"] - x) ** 2 + (det["cy"] - y) ** 2) ** 0.5
+        if d <= near_limit:
+            return STATUS_OCCLUDED
+
+    return STATUS_UNDETECTED
+
+
 def _joints_center(joints):
     """骨格の中心（腰）を返す。取れなければ肩、それも無ければ None。"""
     if not joints:
@@ -1077,13 +1122,19 @@ def emit_frames(assignments, id_a, id_b, max_court_move=None):
     if traj_a is not None:
         out = []
         last = {"A": None, "B": None}
+        last_pos = {"A": None, "B": None}
+        last_h = {"A": None, "B": None}
         miss = {"A": 0, "B": 0}
         for i in range(len(assignments)):
             emitted = {}
+            cur_det = {"A": None, "B": None}
             for role, traj in (("A", traj_a), ("B", traj_b)):
                 hit = traj.get(i) if traj else None
                 if hit is not None:
                     last[role] = hit[1]["joints"]
+                    last_pos[role] = (hit[1]["cx"], hit[1]["cy"])
+                    last_h[role] = hit[1]["h"]
+                    cur_det[role] = hit[1]
                     miss[role] = 0
                 else:
                     miss[role] += 1
@@ -1103,8 +1154,22 @@ def emit_frames(assignments, id_a, id_b, max_court_move=None):
                     if ma > 0 or mb > 0:      # どちらかが保持中のときだけ落とす
                         emitted.pop(drop, None)
 
+            # 骨格を出せなかった選手について、その理由を残す
+            status = {}
+            for ri, role in enumerate(("A", "B")):
+                if role in emitted:
+                    status[role] = STATUS_TRACKED
+                else:
+                    other = "B" if role == "A" else "A"
+                    status[role] = _classify_missing(
+                        last_pos[role], last_h[role], assignments[i], cur_det[other]
+                    )
+
             poses = [emitted[r][0] for r in ("A", "B") if r in emitted]
-            out.append({**poses[0], "poses": poses} if poses else {"poses": []})
+            frame_out = {**poses[0], "poses": poses} if poses else {"poses": []}
+            # 選手①=A / 選手②=B の順で、各フレームの状態を並べる
+            frame_out["status"] = [status["A"], status["B"]]
+            out.append(frame_out)
         return out, {"multipass": mp_info, "reacquired_a": 0, "reacquired_b": 0}
 
     # 多段解析が使えない場合（2人が同時に写らない等）は従来の逐次追跡にフォールバック

@@ -753,6 +753,19 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
             "wrist_conf_avg": round(_mean([p["wrist"] for p in flat]), 3) if flat else 0.0,
             "tracking": tracking_info,
         }
+        # 骨格が出せなかった理由の内訳（選手ごと）。UIで「なぜ見えないか」を示すために使う。
+        try:
+            reasons = [{}, {}]
+            for fr in frames_out:
+                st = fr.get("status")
+                if not st:
+                    continue
+                for i in range(min(2, len(st))):
+                    reasons[i][st[i]] = reasons[i].get(st[i], 0) + 1
+            diagnostics["status_counts"] = reasons
+        except Exception:
+            pass
+
         result = {"frames": frames_out, "truncated": truncated, "diagnostics": diagnostics}
 
         # debug=1 のときだけ、人物ごとの明細を返す（重いので既定は返さない）。
