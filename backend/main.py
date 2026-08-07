@@ -262,6 +262,75 @@ def pose_batch(pose_model, frame, bboxes):
     return keypoints, vals
 
 
+def appearance_feature(frame, bbox_px, w, h):
+    """人物の「見た目の指紋」（色ヒストグラム）を返す。追跡で本人を識別し続けるために使う。
+
+    位置の近さだけで追うと、会場全体を映した引きの映像（1フレームに10〜20人）では、
+    見失った瞬間に隣の試合の別人へ乗り移ってしまう。そこで胴体まわりの色分布を持たせ、
+    「近いか」だけでなく「同じ見た目か」でも判定できるようにする。
+
+    剣道は全員が黒い防具で似て見えるが、ゼッケン（赤/白）・袴の色味・体格の差が出るため、
+    完全一致でなくても「明らかな別人」を弾く役には立つ。
+
+    HSVのH(色相)16bin × S(彩度)4bin の結合ヒストグラムを、正規化して返す。
+    暗すぎる画素(V<40)は色が定まらないので除外する。判定不能なら None。
+    """
+    try:
+        x1, y1, x2, y2 = bbox_px
+        bw, bh = x2 - x1, y2 - y1
+        if bw <= 2 or bh <= 2:
+            return None
+        # 胴体（上端20%〜65%）に絞る。頭部は面で真っ黒、脚は床の映り込みが混ざるため。
+        ty1 = int(max(0, min(h - 1, y1 + bh * 0.20)))
+        ty2 = int(max(0, min(h, y1 + bh * 0.65)))
+        tx1 = int(max(0, min(w - 1, x1 + bw * 0.15)))
+        tx2 = int(max(0, min(w, x1 + bw * 0.85)))
+        if tx2 - tx1 < 2 or ty2 - ty1 < 2:
+            return None
+        patch = frame[ty1:ty2, tx1:tx2]
+        if patch.size == 0:
+            return None
+        hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
+        mask = (hsv[..., 2] >= 40).astype("uint8")   # 暗すぎる画素は除外
+        if int(mask.sum()) < 20:
+            return None
+        hist = cv2.calcHist([hsv], [0, 1], mask, [16, 4], [0, 180, 0, 256])
+        total = float(hist.sum())
+        if total <= 0:
+            return None
+        return (hist / total).flatten().tolist()
+    except Exception:
+        return None
+
+
+# 見た目（色ヒストグラム）の一致判定パラメータ
+APPEARANCE_MIN_SIM = 0.35    # これ未満は「明らかな別人」として弾く
+APPEARANCE_WEIGHT = 0.10     # 割当コストで見た目をどれだけ重視するか（距離と同じ尺度に換算）
+APPEARANCE_BLEND = 0.85      # 見た目の更新率（大きいほど過去を重視＝急な乗り移りに強い）
+
+
+def appearance_similarity(a, b):
+    """2つの色ヒストグラムの一致度（0〜1）。どちらか無ければ None（判定不能）。
+
+    バタチャリヤ係数（重なり具合の総和）を使う。同一人物なら概ね 0.5 以上、
+    別人だと下がる。剣道は全員が似た黒い防具なので、絶対値での断定はせず
+    「明らかに違う相手を弾く」用途に留める。
+    """
+    if not a or not b or len(a) != len(b):
+        return None
+    return float(sum((x * y) ** 0.5 for x, y in zip(a, b)))
+
+
+def blend_appearance(prev, cur):
+    """見た目の指紋を緩やかに更新する（急に別人へ引っ張られないように）。"""
+    if not cur:
+        return prev
+    if not prev or len(prev) != len(cur):
+        return list(cur)
+    k = APPEARANCE_BLEND
+    return [k * p + (1.0 - k) * c for p, c in zip(prev, cur)]
+
+
 def _mean(values, default=0.0):
     """numpy配列/リストどちらでも平均を返す小ヘルパー。"""
     try:
@@ -311,16 +380,113 @@ def models():
     }
 
 
-def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progress_cb=None):
+# 剣道の試合場は規格で一辺9〜11mの正方形（全日本剣道連盟 試合・審判規則）。
+# 四隅を指定してもらえば、画面の座標を「床の上の実寸(メートル)」へ変換できる。
+COURT_SIZE_DEFAULT = 11.0
+# 人が1秒間に移動しうる現実的な上限(m/s)。踏み込みの瞬間でもこれを超えることはない。
+# 画面上のピクセル距離と違い、実寸なら遠近に関わらず同じ基準で判定できる。
+MAX_PLAYER_SPEED_MPS = 9.0
+
+
+def build_court_homography(corners_norm, w, h, court_w, court_h):
+    """試合場の四隅（画面の正規化座標）から、画面→床の実寸(m)への変換行列を作る。
+
+    corners_norm は左上→右上→右下→左下 の順の [(x,y), ...]（0〜1）。
+    カメラが動かない映像なら、この1つの行列を動画全体で使い回せる。
+    """
+    if not corners_norm or len(corners_norm) != 4:
+        return None
+    try:
+        src = np.array([[float(x) * w, float(y) * h] for x, y in corners_norm], dtype=np.float32)
+        dst = np.array(
+            [[0.0, 0.0], [court_w, 0.0], [court_w, court_h], [0.0, court_h]], dtype=np.float32
+        )
+        return cv2.getPerspectiveTransform(src, dst)
+    except Exception:
+        return None
+
+
+def floor_horizon_y(H, w):
+    """床面の消失線（地平線）の画面上のY座標を、変換行列から求める。
+
+    床の上に立つ人は、カメラから遠いほど小さく写り、その見た目の身長は
+    「足元Y − 地平線Y」にほぼ比例する（ピンホールカメラの性質）。
+    この関係を使うと、手前に立つ審判のように“床の上に居るはずがない大きさ”の
+    人物を、物理的な根拠をもって除外できる。
+
+    実装: 床(y=∞方向)の消失点は H の逆行列で無限遠点を写すことで得られる。
+    画面左右2点ぶん求めて平均する（レンズ歪み等のばらつきを均すため）。
+    """
+    if H is None:
+        return None
+    try:
+        Hi = np.linalg.inv(H)
+        ys = []
+        for X in (0.0, 1.0):
+            # 床座標の無限遠方向 (X, 1, 0) を画面へ写す＝消失点
+            v = Hi @ np.array([X, 1.0, 0.0], dtype=np.float64)
+            if abs(v[2]) > 1e-9:
+                ys.append(v[1] / v[2])
+        if not ys:
+            return None
+        return float(sum(ys) / len(ys))
+    except Exception:
+        return None
+
+
+def to_court_xy(H, px, py):
+    """画面上の点(ピクセル)を床の実寸(m)へ。H が無ければ None。"""
+    if H is None:
+        return None
+    try:
+        v = H @ np.array([px, py, 1.0], dtype=np.float64)
+        if abs(v[2]) < 1e-9:
+            return None
+        return (float(v[0] / v[2]), float(v[1] / v[2]))
+    except Exception:
+        return None
+
+
+def in_court(court_xy, court_w, court_h, margin=1.5):
+    """床の実寸座標が試合場の中（少しの余白込み）にあるか。
+
+    余白を持たせるのは、境界際で打ち合う場面や、四隅の指定が多少ずれても
+    選手を取りこぼさないため。審判は通常この余白より外側に立つ。
+    """
+    if court_xy is None:
+        return True                      # 変換できないときは絞り込まない（従来通り）
+    x, y = court_xy
+    return -margin <= x <= court_w + margin and -margin <= y <= court_h + margin
+
+
+def in_roi(cx, foot_y, roi):
+    """検出した人物が、指定された試合場エリアの中にいるか。
+
+    判定は「足元（bboxの下端中央）」で行う。頭や竹刀が枠から出ていても、
+    立っている位置がコート内なら対象にしたいため。roi が None なら常に True。
+    """
+    if not roi:
+        return True
+    x1, y1, x2, y2 = roi
+    return x1 <= cx <= x2 and y1 <= foot_y <= y2
+
+
+def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progress_cb=None, roi=None,
+                   court_corners=None, court_w=COURT_SIZE_DEFAULT, court_h=COURT_SIZE_DEFAULT):
     """動画1本を解析して結果dictを返す（処理の本体・同期）。
 
     短い動画は /extract から、長い動画（数分）は /jobs のバックグラウンド処理から呼ばれる。
     progress_cb(processed, total) を渡すと、サンプリング1フレームごとに進捗を通知する。
+    roi=(x1,y1,x2,y2) を渡すと、その範囲（試合場）に足元がある人物だけを解析対象にする。
+    会場全体を映した映像では、隣のコートの選手や審判・観客が大量に写り込んで追跡が
+    乱れるため、コートを指定できると精度が大きく上がる（実測: 平均16.3人→4.6人）。
     """
     det_model = get_det()
     pose_model = get_pose(tier)
 
     cap = None
+    court_H = None      # 画面→床の実寸(m) 変換。四隅が指定された時だけ作る
+    horizon_y = None    # 床面の消失線（Y座標, px）。見た目の身長の妥当性判定に使う
     try:
         cap = cv2.VideoCapture(video_path)
         vfps = cap.get(cv2.CAP_PROP_FPS) or 30
@@ -346,6 +512,9 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                 break
             if idx % step == 0:
                 h, w = frame.shape[:2]
+                if court_H is None and court_corners:
+                    court_H = build_court_homography(court_corners, w, h, court_w, court_h)
+                    horizon_y = floor_horizon_y(court_H, w)
                 # 人物検出(YOLOX) → 検出枠ごとに姿勢推定(RTMPose)。追跡は自前で行う。
                 bboxes = det_model(frame)  # (N,4) xyxy（画素座標）
                 det = []
@@ -354,9 +523,18 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                     for i in range(len(bboxes)):
                         kxy = keypoints[i]  # (17,2)
                         x1, y1, x2, y2 = (float(v) for v in bboxes[i])
-                        joints = kpts_to_joints(kxy, scores[i], w, h)
                         cx = ((x1 + x2) / 2.0) / w
                         cy = ((y1 + y2) / 2.0) / h
+                        # 試合場エリアが指定されていれば、その外に立っている人物は無視する。
+                        # （隣のコートの選手・審判・観客を最初から候補に入れないため）
+                        if not in_roi(cx, y2 / h, roi):
+                            continue
+                        # 四隅指定があれば、足元を床の実寸(m)に変換して試合場の内外で絞る。
+                        # 画面上の矩形と違い、遠近が補正されるので奥のコートを正しく除外できる。
+                        cxy = to_court_xy(court_H, (x1 + x2) / 2.0, y2)
+                        if court_H is not None and not in_court(cxy, court_w, court_h):
+                            continue
+                        joints = kpts_to_joints(kxy, scores[i], w, h)
                         skin = face_skin_ratio(frame, kxy, w, h)
                         wrist = _mean([
                             joints["left_wrist"]["visibility"],
@@ -371,6 +549,18 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                             "cy": cy,
                             "h": (y2 - y1) / h,
                             "bbox": (x1 / w, y1 / h, x2 / w, y2 / h),  # 追跡のIoU計算用（正規化）
+                            # 見た目の指紋（服装の色分布）。混雑した映像で本人を識別し続けるために使う
+                            "appearance": appearance_feature(frame, (x1, y1, x2, y2), w, h),
+                            # 床の上の実寸位置(m)。四隅を指定した時だけ入る。
+                            # 遠近によらず同じ尺度で距離・速度を測れるので、追跡の判定が安定する。
+                            "court_xy": cxy,
+                            # 見た目の身長 ÷ (足元Y − 地平線Y)。床に立つ人なら誰でもほぼ同じ値になる。
+                            # 手前を横切る審判のようにカメラに近すぎる人物は、この値が大きく外れる。
+                            "height_ratio": (
+                                (y2 - y1) / (y2 - horizon_y)
+                                if horizon_y is not None and (y2 - horizon_y) > 1e-6
+                                else None
+                            ),
                             # --- 診断情報（除外には使わない） ---
                             "skin": skin,                                   # 顔の肌色率。高い=素顔(審判/観客)の疑い
                             "bare": (skin is not None and skin > BARE_FACE_THR),
@@ -384,6 +574,27 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
             idx += 1
         cap.release()
 
+        # --- 床に立つ人として不自然な大きさの人物を除外する（四隅指定がある時だけ）---
+        # 床に立つ人は「見た目の身長 ÷ (足元Y − 地平線Y)」がほぼ一定になる。
+        # カメラのすぐ手前を横切る審判・観客はこの値が大きく外れるので、
+        # 全体の中央値から離れすぎるものを落とす。遠近を正しく考慮した判定になる。
+        height_outliers = 0
+        if court_H is not None and horizon_y is not None:
+            ratios = [p["height_ratio"] for d in per_frame for p in d if p.get("height_ratio")]
+            if len(ratios) >= 20:
+                ratios.sort()
+                med = ratios[len(ratios) // 2]
+                lo, hi = med * 0.55, med * 1.9
+                for d in per_frame:
+                    keep = []
+                    for p in d:
+                        r = p.get("height_ratio")
+                        if r is not None and not (lo <= r <= hi):
+                            height_outliers += 1
+                            continue
+                        keep.append(p)
+                    d[:] = keep
+
         # タップした各選手を、前フレームの位置に近い人物で追跡。
         # まずタップ位置から開始し、追跡中のIDが消えても近い人物へ付け直す（再取得）。
         # 近すぎない人物（審判等）を拾わないよう、再取得は radius 以内のみ。
@@ -391,25 +602,44 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         frames_out = []
         tracking_info = {"mode": "tap_targets"}  # 追跡・選手選定の結果（診断用）
         if tgts:
-            state = [{"pos": (tg["x"], tg["y"]), "size": None, "last": None, "miss": 0} for tg in tgts]
+            state = [
+                {"pos": (tg["x"], tg["y"]), "size": None, "last": None, "miss": 0, "appear": None}
+                for tg in tgts
+            ]
+            appear_rejects = 0   # 見た目が違うとして弾いた回数（診断用）
             for det in per_frame:
-                # 各選手(①②)×各検出の候補ペアを作り、近い順に重複なく割り当てる。
-                # これにより2つの骨格が同じ人物に重ならず、競合時は近い方が取り、もう一方は保持で待つ。
+                # 各選手(①②)×各検出の候補ペアを作り、「近さ＋見た目の一致度」で重複なく割り当てる。
+                # これにより2つの骨格が同じ人物に重ならず、競合時は良い方が取り、もう一方は保持で待つ。
                 pairs = []
                 for ti, st in enumerate(state):
-                    radius = 0.20 if st["size"] is None else 0.15
+                    # 探索範囲は選手の体格（画面上の高さ）に比例させる。固定値だと、会場全体を映す
+                    # 引きの画角で選手が小さく写る場合、その人の身長ほどの範囲を毎フレーム探すことになり、
+                    # 隣で別の試合をしている人を誤って掴みやすい。
+                    radius = 0.20 if st["size"] is None else max(0.05, min(0.15, st["size"] * 0.8))
+                    # 見失っている間は少しずつ探索を広げる（本人が動いた先で拾い直せるように）
+                    if st["miss"] > 0:
+                        radius = min(0.25, radius * (1.0 + 0.15 * st["miss"]))
                     for di, info in enumerate(det):
                         if st["size"] and st["size"] > 0:
                             ratio = info["h"] / st["size"]
                             if ratio < 0.5 or ratio > 2.2:  # 極端に大きさが違う人物のみ除外
                                 continue
                         d = ((info["cx"] - st["pos"][0]) ** 2 + (info["cy"] - st["pos"][1]) ** 2) ** 0.5
-                        if d < radius:
-                            pairs.append((d, ti, di))
+                        if d >= radius:
+                            continue
+                        # 見た目（服装の色分布）の一致度で「明らかな別人」を弾く。
+                        # 混雑した映像では、近いだけの別人を掴むのが誤追跡の主因。
+                        sim = appearance_similarity(st["appear"], info.get("appearance"))
+                        if sim is not None and sim < APPEARANCE_MIN_SIM:
+                            appear_rejects += 1
+                            continue
+                        # 距離が近いほど、見た目が似ているほど良い割当（小さいほど良いコスト）
+                        cost = d - (sim if sim is not None else 0.0) * APPEARANCE_WEIGHT
+                        pairs.append((cost, ti, di))
                 pairs.sort()
                 assigned = {}
                 used_det = set()
-                for d, ti, di in pairs:
+                for cost, ti, di in pairs:
                     if ti in assigned or di in used_det:
                         continue
                     assigned[ti] = di
@@ -422,6 +652,8 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                         st["size"] = det[di]["h"]
                         st["last"] = det[di]["joints"]
                         st["miss"] = 0
+                        # 見た目は少しずつ更新（照明や向きの変化に追随しつつ、急な乗り移りは防ぐ）
+                        st["appear"] = blend_appearance(st["appear"], det[di].get("appearance"))
                         poses.append(det[di]["joints"])
                     else:
                         # 見失い中は直前の骨格を保持（すぐ消さない）
@@ -429,13 +661,16 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                         if st["miss"] <= HOLD and st["last"] is not None:
                             poses.append(st["last"])
                 frames_out.append({**poses[0], "poses": poses} if poses else {"poses": []})
+            tracking_info["appearance_rejects"] = appear_rejects
         else:
             # 指定なし：全員にIDを付けて追跡し、履歴から「対戦しているペア」を選んで固定する。
             # フレームごとに選び直さないので、選手が途中で入れ替わらない。
-            assignments, summaries, merged = run_tracking(per_frame)
+            # 四隅が指定されていれば、1フレームで人が動ける実寸の上限で足切りする
+            max_move = (MAX_PLAYER_SPEED_MPS / max(1e-6, fps)) if court_H is not None else None
+            assignments, summaries, merged = run_tracking(per_frame, max_court_move=max_move)
             id_a, id_b, pair_debug = select_player_pair(summaries, assignments)
             if id_a is not None:
-                frames_out, lock_info = emit_frames(assignments, id_a, id_b)
+                frames_out, lock_info = emit_frames(assignments, id_a, id_b, max_court_move=max_move)
                 tracking_info = {
                     "mode": "auto_pair",
                     "player_a_track_id": id_a,
@@ -450,7 +685,7 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                 ranked = sorted(summaries.values(), key=score_track, reverse=True)[:2]
                 ids = [s["track_id"] for s in ranked]
                 if ids:
-                    frames_out, _ = emit_frames(assignments, ids[0], ids[-1])
+                    frames_out, _ = emit_frames(assignments, ids[0], ids[-1], max_court_move=max_move)
                 else:
                     frames_out = [{"poses": []} for _ in per_frame]
                 tracking_info = {
@@ -467,6 +702,16 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         diagnostics = {
             "det_score_thr": DET_SCORE_THR,
             "bare_face_thr": BARE_FACE_THR,
+            "roi": list(roi) if roi else None,
+            "court": (
+                {
+                    "used": court_H is not None,
+                    "size_m": court_w,
+                    "horizon_y": round(horizon_y, 1) if horizon_y is not None else None,
+                    "height_outliers_removed": height_outliers,
+                }
+                if court_corners else None
+            ),
             "tier": tier,
             "device": _actual_device["value"],
             "sampled_frames": len(per_frame),
@@ -530,6 +775,47 @@ def _cleanup(path: str):
         pass
 
 
+def parse_court(court_str):
+    """試合場の四隅 "[[x,y],[x,y],[x,y],[x,y]]"（正規化・左上→右上→右下→左下）を読む。"""
+    s = (court_str or "").strip()
+    if not s:
+        return None
+    try:
+        pts = json.loads(s)
+        if not isinstance(pts, list) or len(pts) != 4:
+            return None
+        out = []
+        for p in pts:
+            if isinstance(p, dict):
+                x, y = float(p["x"]), float(p["y"])
+            else:
+                x, y = float(p[0]), float(p[1])
+            out.append((x, y))
+        return out
+    except Exception:
+        return None
+
+
+def parse_roi(roi_str):
+    """"x1,y1,x2,y2"（正規化0〜1）を受け取り、正規化タプルにする。不正なら None。"""
+    s = (roi_str or "").strip()
+    if not s:
+        return None
+    try:
+        vals = json.loads(s) if s.startswith("[") else [float(v) for v in s.split(",")]
+        if len(vals) != 4:
+            return None
+        x1, y1, x2, y2 = (float(v) for v in vals)
+        x1, x2 = min(x1, x2), max(x1, x2)
+        y1, y2 = min(y1, y2), max(y1, y2)
+        # 明らかに範囲外／面積ゼロの指定は無効扱い（全体を対象にする）
+        if not (0.0 <= x1 < x2 <= 1.0 and 0.0 <= y1 < y2 <= 1.0):
+            return None
+        return (x1, y1, x2, y2)
+    except Exception:
+        return None
+
+
 @app.post("/extract")
 async def extract(
     file: UploadFile = File(...),
@@ -538,6 +824,9 @@ async def extract(
     targets: str = Form(""),
     model: str = Form(""),
     debug: str = Form(""),
+    roi: str = Form(""),
+    court: str = Form(""),
+    court_size: float = Form(COURT_SIZE_DEFAULT),
 ):
     """同期版。接続したまま処理するので、長い動画は /jobs を使うこと。"""
     want_debug = str(debug).strip().lower() in ("1", "true", "yes", "on")
@@ -545,7 +834,11 @@ async def extract(
     tier = resolve_tier(model)
     path = await _save_upload(file)
     try:
-        return _process_video(path, fps, max_seconds, tgts, tier, want_debug)
+        return _process_video(
+            path, fps, max_seconds, tgts, tier, want_debug,
+            roi=parse_roi(roi), court_corners=parse_court(court),
+            court_w=court_size, court_h=court_size,
+        )
     finally:
         _cleanup(path)
 
@@ -564,7 +857,7 @@ _jobs: dict = {}          # job_id -> 状態
 JOB_KEEP_SECONDS = 3600   # 完了したジョブを保持する時間（メモリ解放のため）
 
 
-def _run_job(job_id: str, path: str, fps, max_seconds, tgts, tier, want_debug):
+def _run_job(job_id: str, path: str, fps, max_seconds, tgts, tier, want_debug, roi=None):
     job = _jobs.get(job_id)
     if job is None:
         _cleanup(path)
@@ -578,7 +871,7 @@ def _run_job(job_id: str, path: str, fps, max_seconds, tgts, tier, want_debug):
         job["progress"] = round(done / total * 100) if total else 0
 
     try:
-        job["result"] = _process_video(path, fps, max_seconds, tgts, tier, want_debug, on_progress)
+        job["result"] = _process_video(path, fps, max_seconds, tgts, tier, want_debug, on_progress, roi=roi)
         job["status"] = "done"
         job["progress"] = 100
     except Exception as e:  # 失敗も状態として残す（クライアントが理由を出せるように）
@@ -607,11 +900,13 @@ async def create_job(
     targets: str = Form(""),
     model: str = Form(""),
     debug: str = Form(""),
+    roi: str = Form(""),
 ):
     """動画を受け取り、解析ジョブを開始して jobId を返す（すぐ返る）。"""
     want_debug = str(debug).strip().lower() in ("1", "true", "yes", "on")
     tgts = json.loads(targets) if targets else []
     tier = resolve_tier(model)
+    roi_t = parse_roi(roi)
     path = await _save_upload(file)
 
     job_id = uuid.uuid4().hex
@@ -623,7 +918,7 @@ async def create_job(
         "total": 0,
         "created_at": time.time(),
     }
-    background_tasks.add_task(_run_job, job_id, path, fps, max_seconds, tgts, tier, want_debug)
+    background_tasks.add_task(_run_job, job_id, path, fps, max_seconds, tgts, tier, want_debug, roi_t)
     return {"jobId": job_id, "status": "queued"}
 
 

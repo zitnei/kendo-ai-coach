@@ -63,6 +63,7 @@ class Track:
     cy: float
     h: float
     bbox: tuple
+    court_xy: tuple | None = None   # 床の上の実寸位置(m)。四隅指定がある時だけ入る
     hits: int = 1
     misses: int = 0
     # 履歴（frame_index -> 観測値）。選手選定のスコア計算に使う。
@@ -76,6 +77,8 @@ class Track:
     def observe(self, frame_idx, det):
         self.cx, self.cy, self.h = det["cx"], det["cy"], det["h"]
         self.bbox = det["bbox"]
+        if det.get("court_xy"):
+            self.court_xy = det["court_xy"]
         self.hits += 1
         self.misses = 0
         self.seen_frames.append(frame_idx)
@@ -98,8 +101,13 @@ class PersonTracker:
         self.tracks: dict[int, Track] = {}
         self._next_id = 1
 
-    def update(self, frame_idx, detections):
-        """1フレーム分の検出を既存トラックへ割り当てる。戻り値は {track_id: 検出}。"""
+    def update(self, frame_idx, detections, max_court_move=None):
+        """1フレーム分の検出を既存トラックへ割り当てる。戻り値は {track_id: 検出}。
+
+        max_court_move を渡すと、床の実寸(m)での移動量でも足切りする。画面上の
+        ピクセル距離は遠近で意味が変わる（奥の人は同じ実速度でも数ピクセルしか動かない）
+        ため、実寸で見るほうが「別人への乗り移り」をはるかに正確に防げる。
+        """
         pairs = []
         for tid, tr in self.tracks.items():
             for di, det in enumerate(detections):
@@ -107,6 +115,12 @@ class PersonTracker:
                 ratio = det["h"] / tr.h if tr.h > 0 else 0.0
                 if not (SIZE_RATIO_RANGE[0] <= ratio <= SIZE_RATIO_RANGE[1]):
                     continue
+                # 床の実寸で「人が物理的に動ける範囲」を超える相手は同一人物ではない
+                cw = det.get("court_xy")
+                if max_court_move and cw and tr.court_xy:
+                    move = ((cw[0] - tr.court_xy[0]) ** 2 + (cw[1] - tr.court_xy[1]) ** 2) ** 0.5
+                    if move > max_court_move:
+                        continue
                 iou = _iou(tr.bbox, det["bbox"])
                 dist = ((det["cx"] - tr.cx) ** 2 + (det["cy"] - tr.cy) ** 2) ** 0.5
                 if iou < IOU_MATCH_THR and dist > MAX_CENTER_MOVE:
@@ -138,7 +152,8 @@ class PersonTracker:
                 continue
             tid = self._next_id
             self._next_id += 1
-            tr = Track(track_id=tid, cx=det["cx"], cy=det["cy"], h=det["h"], bbox=det["bbox"])
+            tr = Track(track_id=tid, cx=det["cx"], cy=det["cy"], h=det["h"], bbox=det["bbox"],
+                       court_xy=det.get("court_xy"))
             tr.seen_frames.append(frame_idx)
             tr.cx_hist.append(det["cx"])
             tr.cy_hist.append(det["cy"])
@@ -158,7 +173,7 @@ STITCH_MAX_DIST = 0.22      # 途切れ前後の位置がこの距離以内な�
 STITCH_SIZE_RANGE = (0.6, 1.7)   # 途切れ前後で大きさがこの比の範囲なら同一人物
 
 
-def stitch_tracks(assignments, hist):
+def stitch_tracks(assignments, hist, max_court_move=None):
     """途切れて別IDになった同一人物のトラックを繋ぎ直す。
 
     打突の踏み込みなどで人物が速く動くと、1フレームの移動量やbboxの高さが
@@ -170,6 +185,7 @@ def stitch_tracks(assignments, hist):
     for tid, h in hist.items():
         if not h["frames"]:
             continue
+        cw = h.get("court")
         spans[tid] = {
             "start": h["frames"][0],
             "end": h["frames"][-1],
@@ -177,6 +193,8 @@ def stitch_tracks(assignments, hist):
             "end_pos": (h["cx"][-1], h["cy"][-1]),
             "start_h": h["h"][0],
             "end_h": h["h"][-1],
+            "start_court": (cw[0] if cw else None),
+            "end_court": (cw[-1] if cw else None),
         }
 
     # 統合先を union-find 風に解決する（A→B→C と繋がる場合に備える）
@@ -207,6 +225,13 @@ def stitch_tracks(assignments, hist):
             ratio = spans[b]["start_h"] / spans[a]["end_h"] if spans[a]["end_h"] > 0 else 0.0
             if not (STITCH_SIZE_RANGE[0] <= ratio <= STITCH_SIZE_RANGE[1]):
                 continue
+            # 床の実寸で「その空白時間に人が到達できる距離」を超えていたら別人。
+            # 画面上の距離だけで繋ぐと、奥で別の試合をしている人と繋がってしまう。
+            ca, cb = spans[a]["end_court"], spans[b]["start_court"]
+            if max_court_move and ca and cb:
+                move = ((cb[0] - ca[0]) ** 2 + (cb[1] - ca[1]) ** 2) ** 0.5
+                if move > max_court_move * max(1, gap):
+                    continue
             cands.append((dist + gap * 0.01, a, b))
 
     cands.sort()
@@ -235,7 +260,7 @@ def stitch_tracks(assignments, hist):
         for tid, h in hist.items():
             root = find(tid)
             dst = new_hist.setdefault(
-                root, {"frames": [], "cx": [], "cy": [], "h": [], "kconf": [], "skin": []}
+                root, {"frames": [], "cx": [], "cy": [], "h": [], "kconf": [], "skin": [], "court": []}
             )
             for key in dst:
                 dst[key].extend(h[key])
@@ -244,13 +269,29 @@ def stitch_tracks(assignments, hist):
                 order_idx = sorted(range(len(h["frames"])), key=lambda k: h["frames"][k])
                 for key in ("frames", "cx", "cy", "h", "kconf"):
                     h[key] = [h[key][k] for k in order_idx]
+                # 同じフレーム番号が重複していたら1つに減らす。
+                # 統合が連鎖（A→B→C）したとき、時間的に重なる区間が二重に数えられ、
+                # presence（写っていた割合）が1.0を超えて選手選定が壊れるため。
+                seen = set()
+                keep = []
+                for k, fno in enumerate(h["frames"]):
+                    if fno in seen:
+                        continue
+                    seen.add(fno)
+                    keep.append(k)
+                if len(keep) != len(h["frames"]):
+                    for key in ("frames", "cx", "cy", "h", "kconf"):
+                        h[key] = [h[key][k] for k in keep]
         hist = new_hist
 
     return assignments, hist, len(merged_into)
 
 
-def run_tracking(per_frame):
+def run_tracking(per_frame, max_court_move=None):
     """全フレームに追跡を通す。
+
+    max_court_move: 1解析フレームで人が動ける実寸の上限(m)。試合場の四隅が
+    指定されている時だけ有効で、遠近によらない物理的な足切りになる。
 
     戻り値:
         assignments: [ {track_id: 検出}, ... ]  フレームごとの割当
@@ -262,10 +303,12 @@ def run_tracking(per_frame):
     hist: dict[int, dict] = {}
 
     for i, dets in enumerate(per_frame):
-        res = tracker.update(i, dets)
+        res = tracker.update(i, dets, max_court_move=max_court_move)
         assignments.append(res)
         for tid, det in res.items():
-            h = hist.setdefault(tid, {"frames": [], "cx": [], "cy": [], "h": [], "kconf": [], "skin": []})
+            h = hist.setdefault(tid, {"frames": [], "cx": [], "cy": [], "h": [], "kconf": [], "skin": [], "court": []})
+            if det.get("court_xy"):
+                h["court"].append(det["court_xy"])
             h["frames"].append(i)
             h["cx"].append(det["cx"])
             h["cy"].append(det["cy"])
@@ -275,7 +318,7 @@ def run_tracking(per_frame):
                 h["skin"].append(det["skin"])
 
     # 断片化したトラック（同じ選手に別IDが振られたもの）を繋ぎ直す
-    assignments, hist, merged_count = stitch_tracks(assignments, hist)
+    assignments, hist, merged_count = stitch_tracks(assignments, hist, max_court_move=max_court_move)
 
     total = max(1, len(per_frame))
     summaries = {}
@@ -303,8 +346,14 @@ def score_track(s):
     """1人ぶんの「剣道選手らしさ」。ここでは落とさず、順位付けにのみ使う。"""
     score = 0.0
     score += s["presence"] * 3.0                      # 長く写り続けているか
-    # 大きさの妥当性：手前の観客(大きすぎ)も背景(小さすぎ)も選手ではない
+    # 大きさの妥当性：手前の観客(大きすぎ)も背景(小さすぎ)も選手ではない。
     hgt = s["h"]
+    # 試合前後の蹲踞・正座では立位の半分ほどにしか写らず、平均だけ見ると
+    # 「小さい＝背景の人」と誤判定されて座位の区間が丸ごと欠落する。
+    # そこで平均が小さいトラックに限り、最大値でも評価して良い方を採る。
+    # （手前の審判のように元から大きい人物は、この救済で得をしないようにする）
+    if hgt < PLAYER_H_MIN:
+        hgt = max(hgt, min(PLAYER_H_MAX, s.get("h_max", 0.0) * 0.75))
     if PLAYER_H_MIN <= hgt <= PLAYER_H_MAX:
         score += 2.0
     elif hgt > PLAYER_H_MAX:
@@ -319,13 +368,44 @@ def score_track(s):
     return score
 
 
+def pair_gap(a, b, assignments):
+    """2人の「実際の離れ具合」を、同時に写っているフレームだけで測る。
+
+    【重要】平均位置同士の差で測ってはいけない。剣道の対戦者は向かい合って
+    同じコート内を行き来するため、動画全体で平均すると2人とも中央付近になり、
+    差がほぼ0になる。それを「近すぎる＝同一人物の二重検出」と誤判定すると、
+    正しいペアほど弾かれ、遠くに立つ審判が相方に選ばれてしまう（実測で発生）。
+
+    戻り値: (同時フレームでの平均間隔, 同時に写っていたフレーム数)
+    """
+    ta, tb = a["track_id"], b["track_id"]
+    gaps = []
+    for fr in assignments:
+        da, db = fr.get(ta), fr.get(tb)
+        if da is not None and db is not None:
+            gaps.append(abs(da["cx"] - db["cx"]))
+    if not gaps:
+        return None, 0
+    return sum(gaps) / len(gaps), len(gaps)
+
+
 def score_pair(a, b, assignments):
     """2人を「対戦しているペア」として評価する。単独スコアより審判を弾きやすい。"""
-    gap = abs(a["cx"] - b["cx"])
+    gap, both_n = pair_gap(a, b, assignments)
+    if gap is None:
+        return float("-inf")                            # 同時に写ったことがない＝対戦していない
     if gap < PAIR_GAP_MIN or gap > PAIR_GAP_MAX:
         return float("-inf")                            # 近すぎ＝二重検出／離れすぎ＝別々の人
 
     score = score_track(a) + score_track(b)
+    # 試合前後の「蹲踞・正座」では、同じ選手でも立位の半分ほどの高さにしか写らない。
+    # 単独スコアは立位を基準にしているため座位が不当に低く出るが、
+    # 「2人が同じくらいの高さで、同じ床面に、向かい合って居る」なら座っていても対戦ペア。
+    # そこで座位らしい状況をここで加点し直す（実測: 座位 h≈0.18〜0.23 / 立位 h≈0.33〜0.53）。
+    if max(a["h"], b["h"]) < PLAYER_H_MIN * 2.2:
+        hi, lo = max(a["h"], b["h"]), min(a["h"], b["h"])
+        if hi > 0 and (lo / hi) > 0.6 and abs(a["cy"] - b["cy"]) < 0.12:
+            score += 2.0
 
     # 間合いとして自然な距離ほど高い。画面上の絶対値ではなく体格に対する比で見るので、
     # 寄りの映像（2人が画面いっぱい）でも引きの映像（試合場全体）でも同じ基準で判定できる。
@@ -337,9 +417,9 @@ def score_pair(a, b, assignments):
     score += (lo / hi if hi > 0 else 0.0) * 2.0
     # 同じ床面に立っているか（足元の高さが揃う）
     score += (1.0 - min(1.0, abs(a["cy"] - b["cy"]) / 0.25)) * 1.5
-    # 同時に写っているフレームの割合（別々の時間に出てくる2人は対戦していない）
-    both = sum(1 for fr in assignments if a["track_id"] in fr and b["track_id"] in fr)
-    score += (both / max(1, len(assignments))) * 3.0
+    # 同時に写っているフレームの割合（別々の時間に出てくる2人は対戦していない）。
+    # 対戦者は試合中ずっと同じ画面に居るので、ここは強く効かせる。
+    score += (both_n / max(1, len(assignments))) * 4.0
     # 2人の中点が画面中央に近いほど、試合場を捉えている
     mid = (a["cx"] + b["cx"]) / 2.0
     score += (1.0 - min(1.0, abs(mid - 0.5) / 0.4)) * 1.0
@@ -419,19 +499,257 @@ class LockedPlayer:
         self.miss = 0
 
 
-def emit_frames(assignments, id_a, id_b):
+# --- 多段解析（マルチパス）による選手固定 -----------------------------
+# 方針: 速度より精度。物理的にありえない移動は絶対に採用せず、
+#       妥当な相手が居ない間は「その場で保持」して別人へは飛ばない。
+#       飛び移りを見つけたらその人物を除外して、何度でも解析し直す。
+MAX_TRACK_PASSES = 8              # 除外しながら解析し直す最大回数
+# 剣道で最も速い踏み込みでも概ね5m/s。10fpsなら1フレーム0.5m＝身長(1.7m)の約0.3倍。
+# 余裕を見て0.35とする。これを超える移動は「別人に飛び移った」とみなす。
+MOVE_BODY_RATIO_PER_FRAME = 0.35  # 1フレームで動ける上限（身長の何倍か）
+# 見失っている間も上限は伸びるが、無制限に伸ばすと「40フレーム保持＝身長40倍まで許可」に
+# なって別人への飛び移りを止められない。実際には見失っても同じ辺りに居るので上限を設ける。
+MOVE_BODY_RATIO_MAX = 1.5         # 何フレーム見失っても、この倍率（身長比）は超えさせない
+SIZE_JUMP_RANGE = (0.6, 1.7)      # 同一人物とみなせる大きさの比
+WALK_MAX_HOLD = 40                # 見失ったまま探し続けてよいフレーム数
+
+
+def _dist(a, b):
+    return ((a["cx"] - b["cx"]) ** 2 + (a["cy"] - b["cy"]) ** 2) ** 0.5
+
+
+def _plausible(prev, cand, gap, max_court_move=None):
+    """prev の人物が、gapフレーム後に cand の位置へ移動しうるか（同一人物として自然か）。
+
+    判定は遠近に依らない尺度で行う:
+      - 大きさの比（急に体格が変わる＝別人）
+      - 実寸(m)での移動速度（試合場の四隅が指定されている場合。最も正確）
+      - 身長に対する移動量の比（実寸が無い場合の代替。画面の絶対値より遥かに妥当）
+    """
+    if prev["h"] <= 0:
+        return False
+    ratio = cand["h"] / prev["h"]
+    if not (SIZE_JUMP_RANGE[0] <= ratio <= SIZE_JUMP_RANGE[1]):
+        return False
+    g = max(1, gap)
+    ca, cb = prev.get("court_xy"), cand.get("court_xy")
+    if max_court_move and ca and cb:
+        move = ((cb[0] - ca[0]) ** 2 + (cb[1] - ca[1]) ** 2) ** 0.5
+        # 実寸でも同様に、見失い時間に比例して無制限に広がらないよう頭打ちにする
+        if move > min(max_court_move * g, max_court_move * 25):
+            return False
+    ratio_limit = min(MOVE_BODY_RATIO_PER_FRAME * g, MOVE_BODY_RATIO_MAX)
+    return _dist(prev, cand) <= ratio_limit * prev["h"]
+
+
+def _walk(assignments, start_i, start_det, step, banned, reserved, max_court_move=None):
+    """start_i から step 方向（+1=未来 / -1=過去）へ、妥当な人物だけを繋ぐ。
+
+    妥当な相手が居ないフレームは「保持」して飛ばさない（別人に移らないため）。
+    banned に入っている (フレーム, トラックID) は候補から外す（＝飛び移り先の除外）。
+    """
+    out = {}
+    prev = start_det
+    last_i = start_i
+    i = start_i + step
+    n = len(assignments)
+    while 0 <= i < n:
+        gap = abs(i - last_i)
+        if gap > WALK_MAX_HOLD:
+            break                     # 長く見失ったら、無理に繋がず打ち切る
+        best, best_d = None, None
+        for tid, det in assignments[i].items():
+            if (i, tid) in banned:
+                continue
+            if reserved.get(i) == tid:
+                continue              # 相手選手が使っている人物は奪わない
+            if not _plausible(prev, det, gap, max_court_move):
+                continue
+            d = _dist(prev, det)
+            if best_d is None or d < best_d:
+                best_d, best = d, (tid, det)
+        if best is not None:
+            out[i] = best
+            prev = best[1]
+            last_i = i
+        i += step
+    return out
+
+
+def _seed_frame(assignments, id_a, id_b):
+    """2人が同時に写っていて、かつ検出が安定しているフレームを起点に選ぶ。"""
+    best, best_score = None, None
+    for i, fr in enumerate(assignments):
+        da, db = fr.get(id_a), fr.get(id_b)
+        if da is None or db is None:
+            continue
+        # 姿勢推定の確からしさと、体格の揃い具合が良いフレームを優先
+        hi, lo = max(da["h"], db["h"]), min(da["h"], db["h"])
+        sc = (da.get("kconf", 0) + db.get("kconf", 0)) + (lo / hi if hi > 0 else 0)
+        if best_score is None or sc > best_score:
+            best_score, best = sc, i
+    return best
+
+
+def track_players_multipass(assignments, id_a, id_b, max_court_move=None):
+    """2人を、飛び移りを許さずに動画全体へ広げる（多段解析）。
+
+    1) 2人が同時に写る最も確かなフレームを起点にする
+    2) そこから未来・過去の両方向へ、物理的に妥当な人物だけを繋いでいく
+    3) 2人が同じ人物を掴んでいたら、その人物を除外して解析し直す
+    4) 変化がなくなるまで繰り返す
+
+    戻り値: ({frame: det} のA/B、診断情報)
+    """
+    seed = _seed_frame(assignments, id_a, id_b)
+    if seed is None:
+        return None, None, {"reason": "2人が同時に写るフレームが無い"}
+
+    banned: set = set()
+    passes = 0
+    traj_a = traj_b = None
+    for passes in range(1, MAX_TRACK_PASSES + 1):
+        det_a = assignments[seed][id_a]
+        det_b = assignments[seed][id_b]
+
+        # 先にAを引いてからBを引く（Bは各フレームでAが使う人物を避ける）
+        a_fwd = _walk(assignments, seed, det_a, +1, banned, {}, max_court_move)
+        a_bwd = _walk(assignments, seed, det_a, -1, banned, {}, max_court_move)
+        traj_a = {seed: (id_a, det_a)}
+        traj_a.update(a_fwd)
+        traj_a.update(a_bwd)
+
+        reserved = {i: t for i, (t, _) in traj_a.items()}
+        b_fwd = _walk(assignments, seed, det_b, +1, banned, reserved, max_court_move)
+        b_bwd = _walk(assignments, seed, det_b, -1, banned, reserved, max_court_move)
+        traj_b = {seed: (id_b, det_b)}
+        traj_b.update(b_fwd)
+        traj_b.update(b_bwd)
+
+        bad = set()
+        # (1) 同じ人物を2人が掴んでいたら、その人物を除外してやり直す
+        for i, (ta, _) in traj_a.items():
+            tb = traj_b.get(i, (None, None))[0]
+            if tb is not None and tb == ta:
+                bad.add((i, ta))
+        # (2) 出来上がった軌跡を見直し、不自然に飛んでいる箇所があれば
+        #     「飛んだ先の人物」を除外して解析し直す（利用者の要望どおりの挙動）
+        for traj in (traj_a, traj_b):
+            keys = sorted(traj)
+            for k in range(1, len(keys)):
+                i_prev, i_cur = keys[k - 1], keys[k]
+                _, dp = traj[i_prev]
+                tc, dc = traj[i_cur]
+                if not _plausible(dp, dc, i_cur - i_prev, max_court_move):
+                    bad.add((i_cur, tc))
+        if not bad or bad <= banned:
+            break
+        banned |= bad
+
+    info = {
+        "seed_frame": seed,
+        "passes": passes,
+        "banned": len(banned),
+        "coverage_a": round(len(traj_a) / max(1, len(assignments)), 3) if traj_a else 0,
+        "coverage_b": round(len(traj_b) / max(1, len(assignments)), 3) if traj_b else 0,
+    }
+    return traj_a, traj_b, info
+
+
+def extend_backward(assignments, id_a, id_b, max_court_move=None):
+    """選ばれた2人を、トラックが始まる前の時間へ遡って延長する。
+
+    ペア選定は動画全体を見て「最も対戦ペアらしい2つのトラック」を選ぶが、
+    そのトラック自体は途中から始まっていることが多い（試合開始で動きが激しくなり、
+    そこで新しいIDが振られるため）。開始前の区間は、スロットが「最後に見た位置」を
+    持たないので前向きの再取得も働かず、丸ごと欠測になる（実測: 冒頭50秒が欠落）。
+
+    そこで、各トラックの最初の観測から時間を逆向きにたどり、直前フレームで
+    最も近い（かつ大きさと実寸移動量が矛盾しない）人物を繋いでいく。
+    戻り値: {frame_index: {role: 検出}} の補完データ。
+    """
+    filled: dict[int, dict] = {}
+    for role, tid in (("A", id_a), ("B", id_b)):
+        if tid is None:
+            continue
+        # このトラックが最初に現れるフレーム
+        start = next((i for i, fr in enumerate(assignments) if tid in fr), None)
+        if start is None or start == 0:
+            continue
+        cur = assignments[start][tid]
+        pos = (cur["cx"], cur["cy"])
+        size = cur["h"]
+        court = cur.get("court_xy")
+        used_by_other = None
+        for i in range(start - 1, -1, -1):
+            fr = assignments[i]
+            # 相手スロットが同じフレームで使っている人物は奪わない
+            other_tid = id_b if role == "A" else id_a
+            taken = {other_tid}
+            best, best_d = None, REACQUIRE_DIST
+            for t2, det in fr.items():
+                if t2 in taken:
+                    continue
+                ratio = det["h"] / size if size else 0.0
+                if not (REACQUIRE_SIZE_RANGE[0] <= ratio <= REACQUIRE_SIZE_RANGE[1]):
+                    continue
+                cw = det.get("court_xy")
+                if max_court_move and cw and court:
+                    move = ((cw[0] - court[0]) ** 2 + (cw[1] - court[1]) ** 2) ** 0.5
+                    if move > max_court_move:
+                        continue
+                d = ((det["cx"] - pos[0]) ** 2 + (det["cy"] - pos[1]) ** 2) ** 0.5
+                if d < best_d:
+                    best_d, best = d, det
+            if best is None:
+                break                      # 遡れなくなったら打ち切り（無理に繋がない）
+            filled.setdefault(i, {})[role] = best
+            pos = (best["cx"], best["cy"])
+            size = best["h"]
+            if best.get("court_xy"):
+                court = best["court_xy"]
+    return filled
+
+
+def emit_frames(assignments, id_a, id_b, max_court_move=None):
     """固定した2人のトラックIDから、フレームごとの骨格を出力する。
 
     IDで引くのでフレームごとに人物が入れ替わらない。担当トラックが途切れた場合は、
     LOST_TOLERANCE を超えてから、最後に見た位置の近くにいる同程度の大きさの人物へ
     引き継ぐ（相手スロットが使っている人物は奪わない）。
     """
+    # --- 多段解析で、飛び移りを許さずに2人を動画全体へ広げる（精度優先）---
+    traj_a, traj_b, mp_info = track_players_multipass(assignments, id_a, id_b, max_court_move)
+    if traj_a is not None:
+        out = []
+        last = {"A": None, "B": None}
+        miss = {"A": 0, "B": 0}
+        for i in range(len(assignments)):
+            poses = []
+            for role, traj in (("A", traj_a), ("B", traj_b)):
+                hit = traj.get(i) if traj else None
+                if hit is not None:
+                    last[role] = hit[1]["joints"]
+                    miss[role] = 0
+                else:
+                    miss[role] += 1
+                if last[role] is not None and miss[role] <= HOLD_FRAMES:
+                    poses.append(last[role])
+            out.append({**poses[0], "poses": poses} if poses else {"poses": []})
+        return out, {"multipass": mp_info, "reacquired_a": 0, "reacquired_b": 0}
+
+    # 多段解析が使えない場合（2人が同時に写らない等）は従来の逐次追跡にフォールバック
     slots = [LockedPlayer("A", id_a), LockedPlayer("B", id_b)]
+    # 選ばれたトラックが始まる前の区間を、時間を遡って埋める
+    back = extend_backward(assignments, id_a, id_b, max_court_move=max_court_move)
     out = []
-    for fr in assignments:
+    for fi, fr in enumerate(assignments):
         # 1) まず担当トラックがこのフレームに居るかを見る
         for sl in slots:
             det = fr.get(sl.track_id)
+            if det is None:
+                # 担当トラックが始まる前なら、遡って繋いだ人物を使う
+                det = back.get(fi, {}).get(sl.role)
             if det is not None:
                 sl.take(det)
             else:
