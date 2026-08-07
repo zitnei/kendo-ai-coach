@@ -287,6 +287,26 @@ def stitch_tracks(assignments, hist, max_court_move=None):
     return assignments, hist, len(merged_into)
 
 
+# 胴体の明度による「審判らしさ」の判定。
+# 剣道の審判は白シャツ、選手は黒い防具。ただし稽古着の映像では選手も明るいので、
+# 絶対値ではなく「その動画の中で暗い側の集団」を基準にした相対判定にする。
+BRIGHT_REF_MARGIN = 45.0    # 暗い側の代表値からこれ以上明るければ審判・観客の疑い
+BRIGHT_PENALTY = 3.0        # 疑わしい人物への減点（選手選定のスコアに効かせる）
+
+
+def dark_reference(per_frame):
+    """その動画における「選手らしい暗さ」の基準値（下位30%点）を返す。
+
+    防具の映像なら低い値になり、白シャツの審判が明確に浮く。
+    稽古着で全員明るい映像なら基準値も高くなるので、誰も不当に減点されない。
+    """
+    vals = [p["torso_v"] for d in per_frame for p in d if p.get("torso_v") is not None]
+    if len(vals) < 20:
+        return None
+    vals.sort()
+    return vals[int(len(vals) * 0.30)]
+
+
 def run_tracking(per_frame, max_court_move=None):
     """全フレームに追跡を通す。
 
@@ -306,9 +326,11 @@ def run_tracking(per_frame, max_court_move=None):
         res = tracker.update(i, dets, max_court_move=max_court_move)
         assignments.append(res)
         for tid, det in res.items():
-            h = hist.setdefault(tid, {"frames": [], "cx": [], "cy": [], "h": [], "kconf": [], "skin": [], "court": []})
+            h = hist.setdefault(tid, {"frames": [], "cx": [], "cy": [], "h": [], "kconf": [], "skin": [], "court": [], "torso_v": []})
             if det.get("court_xy"):
                 h["court"].append(det["court_xy"])
+            if det.get("torso_v") is not None:
+                h["torso_v"].append(det["torso_v"])
             h["frames"].append(i)
             h["cx"].append(det["cx"])
             h["cy"].append(det["cy"])
@@ -338,7 +360,14 @@ def run_tracking(per_frame, max_court_move=None):
             "motion": motion,
             "kconf": _mean(h["kconf"]),
             "skin": _mean(h["skin"]) if h["skin"] else None,
+            "torso_v": _mean(h["torso_v"]) if h.get("torso_v") else None,
         }
+    # 「その動画で暗い側＝選手」の基準を求め、各トラックの明るさ超過分を記録する
+    ref = dark_reference(per_frame)
+    for s in summaries.values():
+        s["bright_excess"] = (
+            max(0.0, s["torso_v"] - ref) if (ref is not None and s["torso_v"] is not None) else 0.0
+        )
     return assignments, summaries, merged_count
 
 
@@ -365,6 +394,11 @@ def score_track(s):
     score += 1.0 if edge > 0.15 else -1.5
     score += s["kconf"] * 1.0                          # 姿勢推定の確からしさ
     score += min(s["motion"] / 0.02, 1.0) * 0.5        # 静止しっぱなしより動く方が選手らしい
+    # 白シャツの審判・観客は、防具の選手より胴体がはっきり明るい（実測: 選手26〜64 / 審判86〜225）。
+    # その動画で暗い側を基準にした相対判定なので、稽古着の映像では効かない（誤って減点しない）。
+    excess = s.get("bright_excess", 0.0)
+    if excess > BRIGHT_REF_MARGIN:
+        score -= BRIGHT_PENALTY * min(1.0, (excess - BRIGHT_REF_MARGIN) / 60.0 + 0.5)
     return score
 
 
@@ -473,7 +507,7 @@ def select_player_pair(summaries, assignments, min_presence=0.10, top_k=8):
 # 見失っても直前の骨格を保持するフレーム数。長く保持すると、選手が移動した後も
 # 古い骨格が誰も居ない場所に残り続ける（実測: 75秒地点で空中に浮いて見えた）。
 # 精度優先のため短くし、確証が無い間は出さない方針にする。
-HOLD_FRAMES = 3
+HOLD_FRAMES = 10
 LOST_TOLERANCE = 4          # これを超えて見失ったら、近くの人物へ乗り換えてよい
 REACQUIRE_DIST = 0.22       # 再取得を許す距離（最後に見た位置から）
 REACQUIRE_SIZE_RANGE = (0.6, 1.7)
@@ -507,18 +541,36 @@ class LockedPlayer:
 #       妥当な相手が居ない間は「その場で保持」して別人へは飛ばない。
 #       飛び移りを見つけたらその人物を除外して、何度でも解析し直す。
 MAX_TRACK_PASSES = 8              # 除外しながら解析し直す最大回数
-# 剣道で最も速い踏み込みでも概ね5m/s。10fpsなら1フレーム0.5m＝身長(1.7m)の約0.3倍。
-# 余裕を見て0.35とする。これを超える移動は「別人に飛び移った」とみなす。
-MOVE_BODY_RATIO_PER_FRAME = 0.35  # 1フレームで動ける上限（身長の何倍か）
+# 1フレームで動ける上限（身長の何倍か）。剣道の踏み込みは概ね5m/s（=身長の約0.3倍/フレーム）
+# だが、検出枠の中心は姿勢によって揺れるため、実測でこの値まで許した方が追跡が途切れにくい。
+# 32通りの総当たり比較で決定（重なり0%を保ったまま取得率が最良だった値）。
+MOVE_BODY_RATIO_PER_FRAME = 0.55
 # 見失っている間も上限は伸びるが、無制限に伸ばすと「40フレーム保持＝身長40倍まで許可」に
 # なって別人への飛び移りを止められない。実際には見失っても同じ辺りに居るので上限を設ける。
-MOVE_BODY_RATIO_MAX = 1.5         # 何フレーム見失っても、この倍率（身長比）は超えさせない
+MOVE_BODY_RATIO_MAX = 3.0         # 何フレーム見失っても、この倍率（身長比）は超えさせない
 SIZE_JUMP_RANGE = (0.6, 1.7)      # 同一人物とみなせる大きさの比
+# 胴体の明るさがこれ以上変わったら別人。実測: 防具の選手26〜64 / 白シャツの審判86〜225。
+# 同じ人物なら照明や向きで多少変わっても50程度には収まる。
+TORSO_JUMP_MAX = 50.0
 WALK_MAX_HOLD = 40                # 見失ったまま探し続けてよいフレーム数
 
 
 def _dist(a, b):
     return ((a["cx"] - b["cx"]) ** 2 + (a["cy"] - b["cy"]) ** 2) ** 0.5
+
+
+def _torso_compatible(prev, cand):
+    """胴体の明るさが大きく変わっていないか（＝服装が変わる＝別人ではないか）。
+
+    選手選定そのものは正しくても、経路をたどる途中で本人が検出されていない瞬間に、
+    近くの審判へ乗り換えてしまうことがある（実測: 45秒地点）。
+    黒い防具の選手と白シャツの審判では胴体の明るさが大きく違うので、
+    その差が極端なら「同じ人ではない」と判断して繋がない。
+    """
+    a, b = prev.get("torso_v"), cand.get("torso_v")
+    if a is None or b is None:
+        return True                    # 測れない場合は制限しない
+    return abs(a - b) <= TORSO_JUMP_MAX
 
 
 def _plausible(prev, cand, gap, max_court_move=None):
@@ -534,6 +586,8 @@ def _plausible(prev, cand, gap, max_court_move=None):
     ratio = cand["h"] / prev["h"]
     if not (SIZE_JUMP_RANGE[0] <= ratio <= SIZE_JUMP_RANGE[1]):
         return False
+    if not _torso_compatible(prev, cand):
+        return False
     g = max(1, gap)
     ca, cb = prev.get("court_xy"), cand.get("court_xy")
     if max_court_move and ca and cb:
@@ -545,7 +599,7 @@ def _plausible(prev, cand, gap, max_court_move=None):
     return _dist(prev, cand) <= ratio_limit * prev["h"]
 
 
-SKIP_PENALTY = 0.06        # 1フレーム見送るごとの費用。小さすぎると欠測だらけ、大きすぎると無理に繋ぐ
+SKIP_PENALTY = 0.10        # 1フレーム見送るごとの費用。小さすぎると欠測だらけ、大きすぎると無理に繋ぐ
 # 選手2人は必ず別人。1人を先に決めてから他方を決める方式だと、先に決めた側が
 # 誤って審判を掴んだ場合に止められない（実測: 15秒地点で2人とも審判に重なった）。
 # そこで「2人の組」を1つの状態として同時に最適化する。組の費用には、

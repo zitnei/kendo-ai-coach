@@ -262,6 +262,31 @@ def pose_batch(pose_model, frame, bboxes):
     return keypoints, vals
 
 
+def torso_brightness(frame, bbox_px, w, h):
+    """胴体まわりの明度（0〜255）。剣道の選手と審判を見分けるのに使う。
+
+    実測（大会映像）: 黒い防具の選手は 26〜64 / 白シャツの審判・観客は 86〜225。
+    ただし稽古着や普段着で稽古する映像では選手も明るいので、絶対値で切ってはいけない。
+    「その動画の中で相対的に暗い側が選手」という使い方をする（呼び出し側で判定）。
+    """
+    try:
+        x1, y1, x2, y2 = bbox_px
+        bw, bh = x2 - x1, y2 - y1
+        ty1 = int(max(0, min(h - 1, y1 + bh * 0.20)))
+        ty2 = int(max(0, min(h, y1 + bh * 0.60)))
+        tx1 = int(max(0, min(w - 1, x1 + bw * 0.25)))
+        tx2 = int(max(0, min(w, x1 + bw * 0.75)))
+        if tx2 - tx1 < 2 or ty2 - ty1 < 2:
+            return None
+        patch = frame[ty1:ty2, tx1:tx2]
+        if patch.size == 0:
+            return None
+        hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
+        return float(np.median(hsv[..., 2]))
+    except Exception:
+        return None
+
+
 def appearance_feature(frame, bbox_px, w, h):
     """人物の「見た目の指紋」（色ヒストグラム）を返す。追跡で本人を識別し続けるために使う。
 
@@ -551,6 +576,8 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                             "bbox": (x1 / w, y1 / h, x2 / w, y2 / h),  # 追跡のIoU計算用（正規化）
                             # 見た目の指紋（服装の色分布）。混雑した映像で本人を識別し続けるために使う
                             "appearance": appearance_feature(frame, (x1, y1, x2, y2), w, h),
+                            # 胴体の明度。防具の選手は暗く、白シャツの審判は明るい
+                            "torso_v": torso_brightness(frame, (x1, y1, x2, y2), w, h),
                             # 床の上の実寸位置(m)。四隅を指定した時だけ入る。
                             # 遠近によらず同じ尺度で距離・速度を測れるので、追跡の判定が安定する。
                             "court_xy": cxy,
