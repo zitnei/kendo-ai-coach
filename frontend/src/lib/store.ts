@@ -1,0 +1,151 @@
+// 分析・選手データの保存先。メタデータ（スコア等）は Base44、動画と骨格フレームは
+// この端末の IndexedDB という組み合わせを、このモジュールが隠す。
+//
+// 動画・骨格をサーバーに上げないのは、容量と待ち時間の割に得るものが無いため。
+// 分析詳細は動画が無くても成立するように既に作られている（AnalysisDetail の !videoUrl 分岐）。
+//
+// 呼び出し側は localStore と同じ感覚で使えるが、すべて async になる。
+
+import { base44 } from '@/api/base44Client';
+import {
+  putLocalVideo,
+  putLocalSkeleton,
+  getLocalVideoUrl,
+  getLocalSkeleton,
+  deleteLocalVideo,
+} from '@/lib/localStore';
+import {
+  visibleDemoAnalyses,
+  visibleDemoPlayers,
+  isDemoId,
+  deleteDemo,
+  renameDemo,
+  dismissAllDemo,
+} from '@/lib/demoSeed';
+import type { Analysis, Player, Frame } from '@/lib/types';
+
+// list() の既定 limit は 50。明示しないと51件目以降が黙って消える。
+const LIST_LIMIT = 500;
+
+/**
+ * 動画・骨格を IndexedDB から引くためのキー。
+ * 移行した分析は blob が旧IDのまま残っているので local_id を優先する。
+ */
+export function mediaKey(a: Analysis): string {
+  return a.local_id || a.id;
+}
+
+/**
+ * 並び替えに使う日時。移行した分析は created_date がサーバー採番の「今日」になるため、
+ * アプリ側で持つ performed_date を優先しないと成長グラフが縦線に潰れる。
+ */
+export function analysisDate(a: Analysis): string {
+  return a.performed_date || a.created_date;
+}
+
+function byDateDesc(a: Analysis, b: Analysis): number {
+  return new Date(analysisDate(b)).getTime() - new Date(analysisDate(a)).getTime();
+}
+
+// ---- 分析 ----
+
+export async function listAnalyses(): Promise<Analysis[]> {
+  const rows = (await base44.entities.Analysis.list('-created_date', LIST_LIMIT)) as Analysis[];
+  // 実データが無い利用者にだけ「例」を見せる（サーバーには書かない）
+  if (rows.length === 0) return visibleDemoAnalyses();
+  return [...rows].sort(byDateDesc);
+}
+
+export async function getAnalysis(id: string): Promise<Analysis | null> {
+  if (isDemoId(id)) return visibleDemoAnalyses().find((a) => a.id === id) || null;
+  try {
+    return await base44.entities.Analysis.get(id);
+  } catch (err) {
+    // 他人の分析・削除済みは 404/403。画面側は「見つかりません」を出すので throw しない
+    console.error(err);
+    return null;
+  }
+}
+
+export async function createAnalysis(data: Partial<Analysis>): Promise<Analysis> {
+  return await base44.entities.Analysis.create(data);
+}
+
+export async function updateAnalysis(a: Analysis, patch: Partial<Analysis>): Promise<void> {
+  if (isDemoId(a.id)) {
+    if (patch.title) renameDemo(a.id, patch.title);
+    return;
+  }
+  await base44.entities.Analysis.update(a.id, patch);
+}
+
+export async function deleteAnalysis(a: Analysis): Promise<void> {
+  if (isDemoId(a.id)) {
+    deleteDemo(a.id);
+    return;
+  }
+  await base44.entities.Analysis.delete(a.id);
+  await deleteLocalVideo(mediaKey(a));
+}
+
+/** 分析一覧の「すべて削除」 */
+export async function clearAnalyses(): Promise<void> {
+  dismissAllDemo();
+  // 1回の list() では LIST_LIMIT 件しか返らないので、空になるまで繰り返す。
+  // 消した分だけ次のページが繰り上がるため skip は使わない。
+  for (;;) {
+    const rows = (await base44.entities.Analysis.list('-created_date', LIST_LIMIT)) as Analysis[];
+    if (rows.length === 0) break;
+    for (const a of rows) {
+      await base44.entities.Analysis.delete(a.id);
+      await deleteLocalVideo(mediaKey(a));
+    }
+  }
+}
+
+// ---- 選手 ----
+
+export async function listPlayers(): Promise<Player[]> {
+  const rows = (await base44.entities.Player.list('-created_date', LIST_LIMIT)) as Player[];
+  if (rows.length === 0) return visibleDemoPlayers();
+  return rows;
+}
+
+export async function savePlayer(player: Partial<Player> & { id?: string }): Promise<Player> {
+  const { id, ...payload } = player;
+  // デモ選手は編集すると実データとして作られる（サーバーに偽データを残さないため上書きしない）
+  if (id && !isDemoId(id)) return await base44.entities.Player.update(id, payload);
+  return await base44.entities.Player.create(payload);
+}
+
+export async function deletePlayer(id: string): Promise<void> {
+  if (isDemoId(id)) {
+    deleteDemo(id);
+    return;
+  }
+  await base44.entities.Player.delete(id);
+}
+
+// ---- メディア（この端末内） ----
+
+export async function putAnalysisMedia(id: string, blob: Blob, frames: Frame[]): Promise<void> {
+  try {
+    await putLocalVideo(id, blob);
+  } catch (e) {
+    console.error(e);
+  }
+  try {
+    await putLocalSkeleton(id, frames);
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+/** 別の端末で作られた分析ではメディアが無い。null を返し、画面側が案内を出す */
+export async function getAnalysisVideoUrl(a: Analysis): Promise<string | null> {
+  return await getLocalVideoUrl(mediaKey(a));
+}
+
+export async function getAnalysisSkeleton(a: Analysis): Promise<Frame[] | null> {
+  return await getLocalSkeleton(mediaKey(a));
+}

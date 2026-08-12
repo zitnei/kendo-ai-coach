@@ -7,8 +7,13 @@ import PageNotFound from './lib/PageNotFound';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 
 import ScrollToTop from './components/ScrollToTop';
-import { seedDemoData } from '@/lib/demoSeed';
+import ProtectedRoute from '@/components/ProtectedRoute';
+import { runMigration } from '@/lib/migrate';
 import AppLayout from '@/components/kendo/AppLayout';
+import Login from '@/pages/Login';
+import Register from '@/pages/Register';
+import ForgotPassword from '@/pages/ForgotPassword';
+import ResetPassword from '@/pages/ResetPassword';
 import Home from '@/pages/Home';
 import VideoUpload from '@/pages/VideoUpload';
 import ReferenceVideos from '@/pages/ReferenceVideos';
@@ -19,6 +24,7 @@ import Kengo from '@/pages/Kengo';
 import Trivia from '@/pages/Trivia';
 // 「成長推移」ページは「分析一覧」に統合済み（/progress は互換のためリダイレクト）
 import Chat from '@/pages/Chat';
+import Admin from '@/pages/Admin';
 
 // 最初の画面は使い方ガイド（public/guide.html）。/ にアクセスしたらガイドへ。
 const GuideRedirect = () => {
@@ -27,10 +33,10 @@ const GuideRedirect = () => {
 };
 
 const AuthenticatedApp = () => {
-  const { isLoadingAuth, isLoadingPublicSettings } = useAuth();
+  const { isLoadingAuth, isLoadingPublicSettings, isAuthenticated } = useAuth();
 
-  // 初回のみ、架空選手のサンプルデータ（分析一覧・成長推移などの例）を投入する
-  useEffect(() => { seedDemoData(); }, []);
+  // ログイン後に一度だけ、この端末に残っている旧データ（localStorage）をサーバーへ移す
+  useEffect(() => { if (isAuthenticated) runMigration(); }, [isAuthenticated]);
 
   // Show loading spinner while checking app public settings or auth
   if (isLoadingPublicSettings || isLoadingAuth) {
@@ -45,17 +51,24 @@ const AuthenticatedApp = () => {
   return (
     <Routes>
       <Route path="/" element={<GuideRedirect />} />
-      <Route element={<AppLayout />}>
-        <Route path="/home" element={<Home />} />
-        <Route path="/upload" element={<VideoUpload />} />
-        <Route path="/reference-videos" element={<ReferenceVideos />} />
-        <Route path="/players" element={<Players />} />
-        <Route path="/analyses" element={<AnalysisList />} />
-        <Route path="/analysis/:id" element={<AnalysisDetail />} />
-        <Route path="/progress" element={<Navigate to="/analyses" replace />} />
-        <Route path="/kengo" element={<Kengo />} />
-        <Route path="/trivia" element={<Trivia />} />
-        <Route path="/chat" element={<Chat />} />
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
+      <Route element={<ProtectedRoute unauthenticatedElement={<Navigate to="/login" replace />} />}>
+        <Route element={<AppLayout />}>
+          <Route path="/home" element={<Home />} />
+          <Route path="/upload" element={<VideoUpload />} />
+          <Route path="/reference-videos" element={<ReferenceVideos />} />
+          <Route path="/players" element={<Players />} />
+          <Route path="/analyses" element={<AnalysisList />} />
+          <Route path="/analysis/:id" element={<AnalysisDetail />} />
+          <Route path="/progress" element={<Navigate to="/analyses" replace />} />
+          <Route path="/kengo" element={<Kengo />} />
+          <Route path="/trivia" element={<Trivia />} />
+          <Route path="/chat" element={<Chat />} />
+          <Route path="/admin" element={<Admin />} />
+        </Route>
       </Route>
       <Route path="*" element={<PageNotFound />} />
     </Routes>

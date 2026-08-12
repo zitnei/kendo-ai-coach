@@ -5,11 +5,13 @@ import { Eye, Info } from 'lucide-react';
 // 「解析の失敗」と「そもそも映っていない」を区別して伝えるのが目的。
 const REASONS: { key: string; label: string; note: string; color: string }[] = [
   { key: 'tracked', label: '骨格を取得', note: '分析に使えたフレーム', color: 'bg-emerald-500' },
+  { key: 'interpolated', label: '重なり中（位置を推定）', note: '鍔迫り合いの間は前後の位置から推定して表示', color: 'bg-amber-300' },
   { key: 'clinch', label: '相手と重なって見えない', note: '鍔迫り合いなど、相手と密着して隠れている', color: 'bg-amber-500' },
   { key: 'occluded', label: '他の人に隠れて見えない', note: '審判などが手前を横切っている', color: 'bg-orange-500' },
   { key: 'out_of_view', label: '画面の外', note: 'カメラの写る範囲から出ている', color: 'bg-stone-400' },
   { key: 'undetected', label: '検出できず', note: '映っているはずだが見つけられなかった', color: 'bg-red-400' },
   { key: 'unknown', label: '判定できず', note: '試合開始前など、比較する材料が無い', color: 'bg-stone-300' },
+  { key: 'not_filmed', label: '対象外（写っていない）', note: 'カメラを下ろした後など、選手が画角に入っていない', color: 'bg-stone-200' },
 ];
 
 export default function VisibilitySection({ visibility, playerLabel }: { visibility?: any; playerLabel?: string }) {

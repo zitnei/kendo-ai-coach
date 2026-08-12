@@ -4,7 +4,7 @@ import { Play, Loader2, User } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
 import { extractPose } from '@/lib/poseBackend';
 import { analyzeSkeleton } from '@/lib/skeletonAnalysis';
-import { newLocalId, saveLocalAnalysis, putLocalVideo, putLocalSkeleton } from '@/lib/localStore';
+import { createAnalysis, putAnalysisMedia } from '@/lib/store';
 import { PRESETS, type Preset } from '@/lib/presets';
 
 // 固定の3選手（小太郎/三郎/小次郎）を「骨格分析」ボタンで本格骨格分析するセクション。
@@ -35,14 +35,11 @@ export default function PresetAnalysisSection({ onDone }: { onDone?: () => void 
       setStatus('心技体を分析中...');
       const result = analyzeSkeleton(frames, { ageCategory: preset.ageCategory });
 
-      const id = newLocalId();
-      try { await putLocalVideo(id, blob); } catch (e) { console.error(e); }
-      try { await putLocalSkeleton(id, frames); } catch (e) { console.error(e); }
-      saveLocalAnalysis({
-        id,
-        created_date: new Date().toISOString(),
+      // 先に分析を作ってサーバー採番のIDを得る。動画・骨格はそのIDで端末内に保存する
+      const saved = await createAnalysis({
         status: 'completed',
         title: preset.name,
+        performed_date: new Date().toISOString(),
         age_category: result.age_category,
         total_score: result.total_score,
         gi_score: result.gi_score,
@@ -52,10 +49,11 @@ export default function PresetAnalysisSection({ onDone }: { onDone?: () => void 
         practice_menu: JSON.stringify(result.practice_menu),
         ai_comment: result.ai_comment,
       });
+      await putAnalysisMedia(saved.id, blob, frames);
       URL.revokeObjectURL(url);
       toast({ title: `${preset.name} の本格分析が完了しました` });
       if (onDone) onDone();
-      navigate(`/analysis/${id}`);
+      navigate(`/analysis/${saved.id}`);
     } catch (err: any) {
       console.error(err);
       toast({ title: '分析に失敗しました', description: err?.message, variant: 'destructive' });

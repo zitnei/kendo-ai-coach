@@ -14,7 +14,10 @@ export default function FaceCloseup({ videoUrl, skeletonData, fps = 10 }: { vide
 
     const poseOf = (f: Frame): Pose | null => {
       const anyF = f as any;
-      return anyF?.poses?.[0] || (anyF && typeof anyF === 'object' ? anyF : null);
+      // poses は選手①/②の位置で固定。写っていない選手は null なので、
+      // 顔を探すときは写っている方を使う
+      if (Array.isArray(anyF?.poses)) return anyF.poses.find((p: Pose | null) => p) || null;
+      return anyF && typeof anyF === 'object' ? anyF : null;
     };
 
     // 鼻の可視度が最も高いフレームを選ぶ（顔が正面に近く鮮明）

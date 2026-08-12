@@ -9,11 +9,11 @@ import PoseExtractor from '@/components/kendo/PoseExtractor';
 import PoseModelSelector from '@/components/kendo/PoseModelSelector';
 import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
 import { extractPose } from '@/lib/poseBackend';
-import { analyzeSkeleton } from '@/lib/skeletonAnalysis';
+import { analyzeBothPlayers } from '@/lib/skeletonAnalysis';
 import { compareToTemplate, pickTemplateForTechnique } from '@/lib/poseTemplate';
 
 const TECH_LABELS = { men: '面', kote: '小手', do: '胴', tsuki: '突き' };
-import { newLocalId, saveLocalAnalysis, putLocalVideo, putLocalSkeleton } from '@/lib/localStore';
+import { createAnalysis, putAnalysisMedia } from '@/lib/store';
 import type { Frame } from '@/lib/types';
 
 interface UploadVideo { id: string; title: string; url: string; file: File }
@@ -37,7 +37,8 @@ export default function VideoUpload() {
       return;
     }
     const added = selected.map((file) => ({
-      id: newLocalId(),
+      // 画面上でファイルを見分けるためだけのキー（保存先のIDとは無関係）
+      id: crypto.randomUUID(),
       title: file.name.replace(/\.[^.]+$/, ''),
       url: URL.createObjectURL(file),
       file,
@@ -116,7 +117,19 @@ export default function VideoUpload() {
           }
         }
 
-        const result = analyzeSkeleton(frames, { ageCategory });
+        // 選手①(左)・選手②(右)をそれぞれ採点する。保存の主体は選手①、
+        // 選手②の結果は score_details.playerB に添える（1件の分析で両者を見られるように）。
+        const { a: result, b: resultB, hasB } = analyzeBothPlayers(frames, { ageCategory });
+        if (hasB && resultB) {
+          result.score_details.playerB = {
+            total_score: resultB.total_score,
+            gi_score: resultB.gi_score,
+            tai_score: resultB.tai_score,
+            shin_score: resultB.shin_score,
+            categories: resultB.score_details.categories,
+            matchAnalysis: resultB.score_details.matchAnalysis,
+          };
+        }
         // フェーズ2: お手本の基準テンプレと比較（あれば結果に添える）
         try {
           const tpl = pickTemplateForTechnique(TECH_LABELS[technique]);
@@ -125,18 +138,11 @@ export default function VideoUpload() {
             if (cmp) result.score_details.templateComparison = cmp;
           }
         } catch (e) { console.error('お手本比較に失敗:', e); }
-        const id = newLocalId();
-        lastId = id;
-
-        // 動画と骨格を IndexedDB に保存
-        try { await putLocalVideo(id, video.file); } catch (e) { console.error(e); }
-        try { await putLocalSkeleton(id, frames); } catch (e) { console.error(e); }
-
-        saveLocalAnalysis({
-          id,
-          created_date: new Date().toISOString(),
+        // 先に分析を作ってサーバー採番のIDを得る。動画・骨格はそのIDで端末内に保存する
+        const saved = await createAnalysis({
           status: 'completed',
           title: video.title,
+          performed_date: new Date().toISOString(),
           technique_type: technique === 'none' ? undefined : technique,
           age_category: result.age_category,
           total_score: result.total_score,
@@ -147,6 +153,8 @@ export default function VideoUpload() {
           practice_menu: JSON.stringify(result.practice_menu),
           ai_comment: result.ai_comment,
         });
+        lastId = saved.id;
+        await putAnalysisMedia(saved.id, video.file, frames);
       }
 
       toast({ title: `${videos.length}件の分析が完了しました` });
@@ -163,7 +171,7 @@ export default function VideoUpload() {
     <div className="max-w-5xl mx-auto h-full flex flex-col">
       <div className="mb-3">
         <h1 className="text-xl font-bold text-stone-900">動画アップロード</h1>
-        <p className="text-stone-500 text-xs">動画から骨格を抽出し、ブラウザ内でAIが心技体を分析します（保存もこの端末内）</p>
+        <p className="text-stone-500 text-xs">動画から骨格を抽出し、ブラウザ内でAIが心技体を分析します（動画はこの端末内・スコアはアカウントに保存）</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 min-h-0">
@@ -208,6 +216,7 @@ export default function VideoUpload() {
 
           <div className="text-xs text-stone-400 leading-relaxed">
             ※ 動画はサーバーに送信されず、この端末（ブラウザ）内だけで処理・保存されます。<br />
+            ※ 分析結果（スコアや選手情報）はアカウントに保存され、管理者が閲覧できます。<br />
             ※ 骨格は最大2人まで検出します（選手二人の動画も可）。
           </div>
 

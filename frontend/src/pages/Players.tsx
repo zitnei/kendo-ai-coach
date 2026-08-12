@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { listLocalPlayers, saveLocalPlayer, deleteLocalPlayer, newLocalId } from '@/lib/localStore';
+import { listPlayers, savePlayer, deletePlayer } from '@/lib/store';
 import type { Player } from '@/lib/types';
 import { User, Plus, Trash2, Loader2, Pencil, X, Check, Ruler, Weight, Calendar } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -21,9 +21,9 @@ export default function Players() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<any>({ ...EMPTY_FORM });
 
-  const load = () => {
+  const load = async () => {
     try {
-      setPlayers(listLocalPlayers());
+      setPlayers(await listPlayers());
     } catch (err) { console.error(err); }
     setLoading(false);
   };
@@ -56,24 +56,24 @@ export default function Players() {
         payload.bmi = Math.round((payload.weight_kg / (h * h)) * 10) / 10;
       }
       if (editingId) {
-        saveLocalPlayer({ id: editingId, ...payload });
+        await savePlayer({ id: editingId, ...payload });
         toast({ title: '更新しました' });
       } else {
-        saveLocalPlayer({ id: newLocalId(), created_date: new Date().toISOString(), ...payload });
+        await savePlayer(payload);
         toast({ title: '登録しました' });
       }
       setShowForm(false);
-      load();
+      await load();
     } catch (err) {
       toast({ title: '保存に失敗しました', description: err.message, variant: 'destructive' });
     }
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     try {
-      deleteLocalPlayer(id);
+      await deletePlayer(id);
       toast({ title: '削除しました' });
-      load();
+      await load();
     } catch { toast({ title: '削除に失敗しました', variant: 'destructive' }); }
   };
 

@@ -26,6 +26,24 @@
       ],
       "description": "\u5e74\u9f62\u30ab\u30c6\u30b4\u30ea\u30fc\uff08\u5927\u4eba/\u5b50\u4f9b\uff09"
     },
+    "technique_type": {
+      "type": "string",
+      "enum": [
+        "men",
+        "kote",
+        "do",
+        "tsuki"
+      ],
+      "description": "\u6280\u306e\u7a2e\u985e"
+    },
+    "performed_date": {
+      "type": "string",
+      "description": "\u5206\u6790\u3092\u5b9f\u65bd\u3057\u305f\u65e5\u6642\uff08\u30a2\u30d7\u30ea\u5074\u3067\u63a1\u756a\u3002\u79fb\u884c\u6642\u3082\u5143\u306e\u65e5\u6642\u3092\u4fdd\u6301\u3059\u308b\uff09"
+    },
+    "local_id": {
+      "type": "string",
+      "description": "\u79fb\u884c\u5143\u306e\u30ed\u30fc\u30ab\u30ebID\uff08\u7aef\u672b\u5185\u306e\u52d5\u753b\u30fb\u9aa8\u683c\u30c7\u30fc\u30bf\u3092\u5f15\u304f\u305f\u3081\u306e\u30ad\u30fc\uff09"
+    },
     "status": {
       "type": "string",
       "enum": [
@@ -103,7 +121,17 @@
       "type": "string"
     }
   },
-  "required": [
-    "user_video_id"
-  ]
+  "required": [],
+  "rls": {
+    "create": true,
+    "read": {
+      "created_by": "{{user.email}}"
+    },
+    "update": {
+      "created_by": "{{user.email}}"
+    },
+    "delete": {
+      "created_by": "{{user.email}}"
+    }
+  }
 }

@@ -10,7 +10,7 @@ import PlayerCountsSection from '@/components/kendo/PlayerCountsSection';
 import StrengthsWeaknesses from '@/components/kendo/StrengthsWeaknesses';
 import ShinGiTaiSection from '@/components/kendo/ShinGiTaiSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
-import { getLocalAnalysis, getLocalVideoUrl, getLocalSkeleton } from '@/lib/localStore';
+import { getAnalysis, getAnalysisVideoUrl, getAnalysisSkeleton } from '@/lib/store';
 import type { Analysis, Frame, ScoreDetails } from '@/lib/types';
 
 const CATEGORY_META = {
@@ -30,10 +30,12 @@ export default function AnalysisDetail() {
     let revoked: string | null = null;
     const load = async () => {
       if (!id) { setLoading(false); return; }
-      const a = getLocalAnalysis(id);
+      const a = await getAnalysis(id);
       setAnalysis(a);
       if (a) {
-        const [url, skel] = await Promise.all([getLocalVideoUrl(id), getLocalSkeleton(id)]);
+        // 動画・骨格はこの端末にしか無い。別の端末で作られた分析では null になり、
+        // 下の !videoUrl 分岐が「この端末に保存されていません」を出す。
+        const [url, skel] = await Promise.all([getAnalysisVideoUrl(a), getAnalysisSkeleton(a)]);
         setVideoUrl(url);
         revoked = url;
         setSkeleton(skel);
@@ -175,10 +177,20 @@ export default function AnalysisDetail() {
         templateComparison={scoreDetails?.templateComparison} />
 
       {/* 骨格をどれだけ取得できたか。取れなかった分は理由（重なり・遮蔽など）まで示す */}
-      <VisibilitySection visibility={scoreDetails?.visibility} />
+      <VisibilitySection
+        visibility={scoreDetails?.visibility}
+        playerLabel={scoreDetails?.playerB ? '選手①（左）' : undefined} />
+      {scoreDetails?.playerB?.visibility && (
+        <VisibilitySection visibility={scoreDetails.playerB.visibility} playerLabel="選手②（右）" />
+      )}
 
-      {/* 試合分析（打突回数・技種推定・3分類・好機・5つの力） */}
-      <MatchAnalysisSection match={scoreDetails?.matchAnalysis} />
+      {/* 試合分析（打突回数・技種推定・3分類・好機・5つの力）。相手が写っていれば選手ごとに出す */}
+      <MatchAnalysisSection
+        match={scoreDetails?.matchAnalysis}
+        playerLabel={scoreDetails?.playerB ? '選手①（左）' : undefined} />
+      {scoreDetails?.playerB?.matchAnalysis && (
+        <MatchAnalysisSection match={scoreDetails.playerB.matchAnalysis} playerLabel="選手②（右）" />
+      )}
 
       {/* 選手別カウント（左＝選手①/右＝選手②） */}
       <PlayerCountsSection playerCounts={scoreDetails?.playerCounts} />

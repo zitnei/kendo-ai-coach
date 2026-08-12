@@ -65,5 +65,14 @@
     "title",
     "video_url",
     "technique_type"
-  ]
+  ],
+  // お手本動画は全ユーザー共有のコンテンツ。/reference-videos から誰でも登録・削除できる
+  // 現行の挙動をそのまま明示している。ロールを使わない方針のため「管理者だけ書き込み可」は
+  // RLS では表現できない（照合できる役割が存在しない）。制限するならロール導入が前提になる。
+  "rls": {
+    "create": true,
+    "read": true,
+    "update": true,
+    "delete": true
+  }
 }

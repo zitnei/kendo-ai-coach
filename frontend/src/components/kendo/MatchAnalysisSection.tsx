@@ -1,6 +1,6 @@
 import React from 'react';
-import { Swords, Info } from 'lucide-react';
-import type { MatchAnalysis } from '@/lib/matchAnalysis';
+import { Swords, Info, CheckCircle2, Circle } from 'lucide-react';
+import type { MatchAnalysis, Checklist, ChecklistGroup } from '@/lib/matchAnalysis';
 
 const ABILITY = [
   { key: 'miru', label: '観る力', color: 'bg-[#477CB0]' },
@@ -28,18 +28,103 @@ function Stat({ label, value, sub }: { label: string; value: React.ReactNode; su
   );
 }
 
-export default function MatchAnalysisSection({ match }: { match?: MatchAnalysis & { abilities?: any } }) {
+const ELEMENT = [
+  { key: 'center', label: '中心', color: 'bg-[#477CB0]' },
+  { key: 'distance', label: '距離', color: 'bg-[#B91D23]' },
+  { key: 'timing', label: 'タイミング', color: 'bg-[#DABA1F]' },
+  { key: 'mental', label: '心', color: 'bg-[#90317B]' },
+] as const;
+
+const GROUP_LABEL: Record<ChecklistGroup, string> = {
+  element: '4つの争い',
+  power: '崩す4つの力',
+  chance: '打突の好機（5つ）',
+  technique: '技の3種類',
+};
+
+function ChecklistSection({ checklist }: { checklist: Checklist }) {
+  const groups: ChecklistGroup[] = ['element', 'power', 'chance', 'technique'];
+  return (
+    <div className="bg-stone-50 rounded-2xl p-4 space-y-4">
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-bold text-stone-800">できていたことチェック</p>
+        <p className="text-lg font-bold text-brand-700">{checklist.total}<span className="text-xs text-stone-500 font-normal"> / {checklist.max}点</span></p>
+      </div>
+      <div className="grid sm:grid-cols-2 gap-4">
+        {groups.map((g) => {
+          const items = checklist.items.filter((i) => i.group === g);
+          const bg = checklist.byGroup[g];
+          return (
+            <div key={g}>
+              <p className="text-[11px] font-semibold text-stone-500 mb-1.5">{GROUP_LABEL[g]}（{bg.total}/{bg.max}）</p>
+              <ul className="space-y-1">
+                {items.map((it) => (
+                  <li key={it.key} className="flex items-center gap-1.5 text-xs">
+                    {it.achieved
+                      ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                      : <Circle className="h-3.5 w-3.5 text-stone-300 shrink-0" />}
+                    <span className={it.achieved ? 'text-stone-800' : 'text-stone-400'}>{it.label}</span>
+                    <span className="text-[10px] text-stone-400 ml-auto">{it.detail}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
+      <p className="text-[10px] text-stone-400 leading-relaxed border-t border-stone-200 pt-2">
+        ※ スコア系項目は60点以上、好機・技の分類はその試合中に1回でも検出されれば1点としています（しきい値は目安です）。
+      </p>
+    </div>
+  );
+}
+
+export default function MatchAnalysisSection({ match, playerLabel }: { match?: MatchAnalysis & { abilities?: any; elements?: any; checklist?: Checklist }; playerLabel?: string }) {
   if (!match) return null;
   const ab = match.abilities || {};
   const bc = match.byCategory;
+  const el = match.elements || {};
 
   return (
     <section className="bg-white rounded-2xl border border-stone-100 p-4 sm:p-6 space-y-5">
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-bold text-stone-900 flex items-center gap-2">
           <Swords className="h-4 w-4 text-brand-600" /> 試合分析
+          {playerLabel && (
+            <span className="text-xs font-semibold text-brand-700 bg-brand-50 border border-brand-100 px-2 py-0.5 rounded-full">{playerLabel}</span>
+          )}
         </h3>
         <span className="text-[10px] bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-medium">動画からの推定</span>
+      </div>
+
+      {match.checklist && <ChecklistSection checklist={match.checklist} />}
+
+      {/* 4つの争い：中心・距離・タイミング・心 */}
+      <div>
+        <p className="text-xs font-semibold text-stone-600 mb-2">4つの争い（中心・距離・タイミング・心）</p>
+        <div className="space-y-2">
+          {ELEMENT.map((e) => {
+            const v = Number.isFinite((el as any)[e.key]?.score) ? (el as any)[e.key].score : 0;
+            return (
+              <div key={e.key} className="flex items-center gap-2">
+                <span className="text-xs text-stone-600 w-20 shrink-0">{e.label}</span>
+                <div className="flex-1 bg-stone-100 rounded-full h-2.5">
+                  <div className={`h-2.5 rounded-full transition-all duration-700 ${e.color}`} style={{ width: `${v}%` }} />
+                </div>
+                <span className="text-sm font-bold text-stone-800 w-9 text-right">{v}</span>
+              </div>
+            );
+          })}
+        </div>
+        {el.distance?.value != null ? (
+          <p className="text-[11px] text-stone-500 mt-2">
+            間合：<span className="font-semibold text-stone-700">{el.distance.zone}</span>
+            （安定度 {el.distance.stabilityScore}）／ タイミング：出頭を捉えた割合 {el.timing?.debanaRate != null ? `${Math.round(el.timing.debanaRate * 100)}%` : '—'}
+          </p>
+        ) : (
+          <p className="text-[11px] text-stone-400 mt-2">相手が写っていないため、距離・タイミングは参考値（気迫・決断力からの代用）です。</p>
+        )}
+        <p className="text-[10px] text-stone-400 mt-1">※「中心」は剣先の位置までは捉えられないため、構え・姿勢・左右の均整からの代理指標です。</p>
       </div>
 
       {/* 打突回数 + 技の種類（簡易） */}

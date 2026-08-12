@@ -1,69 +1,11 @@
-// ローカル保存（Base44バックエンド不要）。分析結果は localStorage、動画は IndexedDB に保存する。
-import type { Analysis, Player, Frame } from '@/lib/types';
-
-const ANALYSES_KEY = 'kendo_local_analyses';
-
-export function listLocalAnalyses(): Analysis[] {
-  try {
-    const arr = JSON.parse(localStorage.getItem(ANALYSES_KEY) || '[]');
-    return Array.isArray(arr) ? arr : [];
-  } catch {
-    return [];
-  }
-}
-
-export function getLocalAnalysis(id: string): Analysis | null {
-  return listLocalAnalyses().find((a) => a.id === id) || null;
-}
-
-export function saveLocalAnalysis(analysis: Analysis): Analysis {
-  const all = listLocalAnalyses();
-  const idx = all.findIndex((a) => a.id === analysis.id);
-  if (idx >= 0) all[idx] = analysis;
-  else all.unshift(analysis);
-  localStorage.setItem(ANALYSES_KEY, JSON.stringify(all));
-  return analysis;
-}
-
-export function deleteLocalAnalysis(id: string): void {
-  localStorage.setItem(ANALYSES_KEY, JSON.stringify(listLocalAnalyses().filter((a) => a.id !== id)));
-  deleteLocalVideo(id);
-}
-
-export function clearLocalAnalyses(): void {
-  const all = listLocalAnalyses();
-  localStorage.removeItem(ANALYSES_KEY);
-  all.forEach((a) => deleteLocalVideo(a.id));
-}
-
-export function newLocalId(): string {
-  return 'loc_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-}
-
-// ---- 選手プロフィール（localStorage・Base44不要） ----
-const PLAYERS_KEY = 'kendo_local_players';
-
-export function listLocalPlayers(): Player[] {
-  try {
-    const arr = JSON.parse(localStorage.getItem(PLAYERS_KEY) || '[]');
-    return Array.isArray(arr) ? arr : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveLocalPlayer(player: Player): Player {
-  const all = listLocalPlayers();
-  const idx = all.findIndex((p) => p.id === player.id);
-  if (idx >= 0) all[idx] = { ...all[idx], ...player };
-  else all.unshift(player);
-  localStorage.setItem(PLAYERS_KEY, JSON.stringify(all));
-  return player;
-}
-
-export function deleteLocalPlayer(id: string): void {
-  localStorage.setItem(PLAYERS_KEY, JSON.stringify(listLocalPlayers().filter((p) => p.id !== id)));
-}
+// 端末内のメディア保存（IndexedDB）。動画ファイルと骨格フレームを置く。
+//
+// 分析・選手のメタデータは Base44 に移したので、ここでは扱わない（store.ts が窓口）。
+// 動画と骨格だけ端末内に残しているのは、サーバーに上げても容量と待ち時間に見合わないため。
+// キーは store.mediaKey(analysis) で決まる（移行した分析は旧IDのまま引ける）。
+//
+// 旧データの読み出しは migrate.ts が直接 localStorage を見る。
+import type { Frame } from '@/lib/types';
 
 // ---- IndexedDB（動画ファイルの保存） ----
 const DB_NAME = 'kendo_local_db';

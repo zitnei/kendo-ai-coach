@@ -30,7 +30,8 @@ const argmax = (arr: number[]) => {
 
 function primary(frame: Frame): Pose | null {
   const f = frame as any;
-  if (f && Array.isArray(f.poses) && f.poses.length) return f.poses[0];
+  // poses[0]=選手① と位置が固定で、写っていないフレームは null が入る
+  if (f && Array.isArray(f.poses) && f.poses.length) return f.poses[0] || null;
   return f && typeof f === 'object' ? (f as Pose) : null;
 }
 
@@ -58,15 +59,24 @@ function summarizeVisibility(frames: Frame[], playerIdx = 0) {
   const tracked = counts.tracked || 0;
   // カメラに写っていないフレーム（相手と重なる・他の人に隠れる・画面外）は、
   // どんな解析でも取得できない。これを分母から外した割合が、解析そのものの精度になる。
-  const hidden = (counts.clinch || 0) + (counts.occluded || 0) + (counts.out_of_view || 0);
-  const visible = Math.max(0, total - hidden);
+  // interpolated は「重なって検出できないが、前後の実位置から推定して表示している」分。
+  // 骨格は出ているので画面上は途切れないが、実測ではないので取得できた数には入れない。
+  const hidden = (counts.clinch || 0) + (counts.occluded || 0) + (counts.out_of_view || 0)
+    + (counts.interpolated || 0);
+  // 選手が画角に入っていない区間（カメラを下ろした後など）は、試合が写っていないので
+  // 解析の成否とは無関係。分母から完全に外す。
+  const notFilmed = counts.not_filmed || 0;
+  const target = Math.max(0, total - notFilmed);     // 試合が写っていた区間
+  const visible = Math.max(0, target - hidden);      // そのうち選手が見えていた区間
   return {
     total,
     tracked,
     hidden,
+    notFilmed,
+    target,
     visible,
-    /** 動画全体に対する割合（隠れている分も分母に含む） */
-    trackedRate: Math.round((tracked / total) * 100),
+    /** 試合が写っていた区間に対する割合（隠れている分も分母に含む） */
+    trackedRate: target > 0 ? Math.round((tracked / target) * 100) : 0,
     /** 映っていた区間だけに対する割合＝解析そのものの精度 */
     visibleRate: visible > 0 ? Math.round((tracked / visible) * 1000) / 10 : null,
     counts,

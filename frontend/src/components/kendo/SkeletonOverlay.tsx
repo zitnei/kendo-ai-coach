@@ -40,9 +40,13 @@ export default function SkeletonOverlay({ skeletonData, currentFrame }) {
     const frame = skeletonData[Math.min(currentFrame, skeletonData.length - 1)];
     if (!frame) return;
 
-    // poses があれば全員、なければ従来形式（1人）として描画
+    // poses があれば全員、なければ従来形式（1人）として描画。
+    // poses[0]=選手① / poses[1]=選手② と位置が固定で、写っていない選手は null。
+    // 色は位置で決めるので、片方が欠けても選手ごとの色は変わらない。
     const poses = (frame.poses && frame.poses.length) ? frame.poses : [frame];
-    poses.forEach((pose, i) => drawPose(ctx, pose, w, h, POSE_COLORS[i % POSE_COLORS.length]));
+    poses.forEach((pose, i) => {
+      if (pose) drawPose(ctx, pose, w, h, POSE_COLORS[i % POSE_COLORS.length]);
+    });
   }, [skeletonData, currentFrame]);
 
   return <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />;

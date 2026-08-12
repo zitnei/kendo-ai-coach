@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle, ArrowRight, BarChart3, Trash2, Pencil, RotateCcw, Check, X, TrendingUp, TrendingDown, Minus } from 'lucide-react';
+import { CheckCircle, ArrowRight, BarChart3, Trash2, Pencil, RotateCcw, Check, X, TrendingUp, TrendingDown, Minus, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
-import { listLocalAnalyses, saveLocalAnalysis, deleteLocalAnalysis, clearLocalAnalyses } from '@/lib/localStore';
+import { listAnalyses, updateAnalysis, deleteAnalysis, clearAnalyses, analysisDate } from '@/lib/store';
 import type { Analysis } from '@/lib/types';
 import PresetAnalysisSection from '@/components/kendo/PresetAnalysisSection';
 import {
@@ -39,11 +39,19 @@ const AGE_TABS = [
 export default function AnalysisList() {
   const { toast } = useToast();
   const [analyses, setAnalyses] = useState<Analysis[]>([]);
+  const [loading, setLoading] = useState(true);
   const [ageFilter, setAgeFilter] = useState('all');
   const [editingId, setEditingId] = useState(null);
   const [editName, setEditName] = useState('');
 
-  const refresh = () => setAnalyses(listLocalAnalyses());
+  const refresh = async () => {
+    try {
+      setAnalyses(await listAnalyses());
+    } catch (err) {
+      console.error(err);
+    }
+    setLoading(false);
+  };
   useEffect(() => { refresh(); }, []);
 
   const filtered = ageFilter === 'all' ? analyses : analyses.filter((a) => a.age_category === ageFilter);
@@ -51,10 +59,10 @@ export default function AnalysisList() {
   // 推移グラフ用：フィルタ後の完了分析をスコアありに絞り、古い順に並べる
   const chartAnalyses = [...filtered]
     .filter((a) => a.total_score != null)
-    .sort((a, b) => +new Date(a.created_date) - +new Date(b.created_date));
+    .sort((a, b) => +new Date(analysisDate(a)) - +new Date(analysisDate(b)));
   const chartData = chartAnalyses.map((a, idx) => ({
-    label: formatDate(a.created_date),
-    date: formatFullDate(a.created_date),
+    label: formatDate(analysisDate(a)),
+    date: formatFullDate(analysisDate(a)),
     index: idx + 1,
     total: a.total_score,
     shin: a.shin_score,
@@ -70,13 +78,18 @@ export default function AnalysisList() {
     { key: 'tai', label: '体（フィジカル）', score: latest.tai_score, prev: previous?.tai_score },
   ] : [];
 
-  const handleDelete = (e, id) => {
+  const handleDelete = async (e, a) => {
     e.preventDefault();
     e.stopPropagation();
     if (!confirm('この分析を削除しますか？')) return;
-    deleteLocalAnalysis(id);
-    refresh();
-    toast({ title: '削除しました' });
+    try {
+      await deleteAnalysis(a);
+      await refresh();
+      toast({ title: '削除しました' });
+    } catch (err) {
+      console.error(err);
+      toast({ title: '削除に失敗しました', variant: 'destructive' });
+    }
   };
 
   const handleStartRename = (e, a) => {
@@ -86,14 +99,19 @@ export default function AnalysisList() {
     setEditName(a.title || '動画');
   };
 
-  const handleSaveRename = (e, a) => {
+  const handleSaveRename = async (e, a) => {
     e.preventDefault();
     e.stopPropagation();
-    saveLocalAnalysis({ ...a, title: editName });
-    setEditingId(null);
-    setEditName('');
-    refresh();
-    toast({ title: '名前を変更しました' });
+    try {
+      await updateAnalysis(a, { title: editName });
+      setEditingId(null);
+      setEditName('');
+      await refresh();
+      toast({ title: '名前を変更しました' });
+    } catch (err) {
+      console.error(err);
+      toast({ title: '名前の変更に失敗しました', variant: 'destructive' });
+    }
   };
 
   const handleCancelRename = (e) => {
@@ -103,11 +121,16 @@ export default function AnalysisList() {
     setEditName('');
   };
 
-  const handleReset = () => {
+  const handleReset = async () => {
     if (!confirm('すべての分析結果を削除しますか？この操作は取り消せません。')) return;
-    clearLocalAnalyses();
-    refresh();
-    toast({ title: 'すべての分析結果を削除しました' });
+    try {
+      await clearAnalyses();
+      await refresh();
+      toast({ title: 'すべての分析結果を削除しました' });
+    } catch (err) {
+      console.error(err);
+      toast({ title: '削除に失敗しました', variant: 'destructive' });
+    }
   };
 
   return (
@@ -216,7 +239,11 @@ export default function AnalysisList() {
         </div>
       )}
 
-      {filtered.length === 0 ? (
+      {loading ? (
+        <div className="flex justify-center py-12">
+          <Loader2 className="h-6 w-6 animate-spin text-stone-300" />
+        </div>
+      ) : filtered.length === 0 ? (
         <div className="text-center py-16 bg-white rounded-2xl border border-stone-100">
           <BarChart3 className="h-10 w-10 text-stone-200 mx-auto mb-3" />
           <p className="text-stone-400 mb-4">このカテゴリーの分析結果はありません</p>
@@ -270,7 +297,7 @@ export default function AnalysisList() {
                       <>
                         <p className="text-sm font-medium text-stone-900 truncate">{a.title || '動画'}</p>
                         <p className="text-xs text-stone-400">
-                          {new Date(a.created_date).toLocaleDateString('ja-JP')}
+                          {new Date(analysisDate(a)).toLocaleDateString('ja-JP')}
                         </p>
                       </>
                     )}
@@ -289,7 +316,7 @@ export default function AnalysisList() {
                       <button onClick={(e) => handleStartRename(e, a)} className="text-stone-300 hover:text-brand-600 p-1 rounded hover:bg-brand-50 transition-colors">
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
-                      <button onClick={(e) => handleDelete(e, a.id)} className="text-stone-300 hover:text-red-600 p-1 rounded hover:bg-red-50 transition-colors">
+                      <button onClick={(e) => handleDelete(e, a)} className="text-stone-300 hover:text-red-600 p-1 rounded hover:bg-red-50 transition-colors">
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>

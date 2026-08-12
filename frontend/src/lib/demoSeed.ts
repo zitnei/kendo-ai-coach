@@ -1,17 +1,15 @@
-// 架空選手のサンプルデータ（デモ）。初回起動時に保存データが空のときだけ投入する。
-// 分析一覧・成長推移・分析詳細に「例」を表示し、初めての利用者が使い方をつかめるようにする。
-// すべて localStorage（この端末内）に保存され、分析一覧の「リセット」で削除できる。
-// 実データを持つ利用者には投入しない（DEMO_FLAG と空判定で二重投入も防ぐ）。
+// 架空選手のサンプルデータ（デモ）。分析一覧・分析詳細に「例」を出し、初めての利用者が
+// 使い方をつかめるようにする。
+//
+// これらは「保存されない読み取り時オーバーレイ」で、実データが0件のときだけ store.ts が
+// 被せて返す。サーバー（Base44）には一切書き込まない。書き込むとユーザーごとに偽の選手2人と
+// 分析5件が永久に残り、管理者ページの利用状況集計を汚染するため。
+//
+// デモ行は定数なので削除・改名を保存できない。その差分だけを端末内に持つ（サーバーには出さない）。
 
-import {
-  listLocalAnalyses,
-  saveLocalAnalysis,
-  listLocalPlayers,
-  saveLocalPlayer,
-} from './localStore';
 import { pickTeaching } from './kendoTeachings';
 
-const DEMO_FLAG = 'kendo_demo_seeded_v1';
+const OVERRIDES_KEY = 'kendo_demo_overrides';
 
 const round = (v) => Math.round(v);
 const avg = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0);
@@ -121,7 +119,7 @@ function buildDemo({ id, date, title, ageCategory, technique, gi, tai, shin }) {
 }
 
 // 架空選手プロフィール
-const DEMO_PLAYERS = [
+export const DEMO_PLAYERS = [
   {
     id: 'demo_player_yamada',
     demo: true,
@@ -159,7 +157,7 @@ const DEMO_PLAYERS = [
 ];
 
 // 架空選手の分析結果（古い順。成長の推移が右肩上がりに見えるようスコアを設定）
-const DEMO_ANALYSES = [
+export const DEMO_ANALYSES = [
   buildDemo({
     id: 'demo_an_sato_1', date: '2026-05-25T10:00:00.000Z',
     title: '【例】佐藤花子・面の稽古', ageCategory: 'child', technique: 'men',
@@ -187,21 +185,60 @@ const DEMO_ANALYSES = [
   }),
 ];
 
-// 初回のみサンプルデータを投入する（idempotent）。App 起動時に呼ぶ。
-export function seedDemoData() {
+/** デモ行かどうか。ID は 'demo_' 始まりで実データ（サーバー採番）と衝突しない */
+export function isDemoId(id: string): boolean {
+  return typeof id === 'string' && id.startsWith('demo_');
+}
+
+type DemoOverride = { deleted?: boolean; title?: string };
+
+function readOverrides(): Record<string, DemoOverride> {
   try {
-    if (typeof localStorage === 'undefined') return;
-    if (localStorage.getItem(DEMO_FLAG)) return; // 既に投入済み（リセット後も再投入しない）
-    // 実データがある利用者には投入しない
-    if (listLocalAnalyses().length > 0 || listLocalPlayers().length > 0) {
-      localStorage.setItem(DEMO_FLAG, '1');
-      return;
-    }
-    DEMO_PLAYERS.forEach((p) => saveLocalPlayer(p));
-    // 古い順に保存（saveLocalAnalysis は先頭に追加するので、結果は新しい順に並ぶ）
-    DEMO_ANALYSES.forEach((a) => saveLocalAnalysis(a));
-    localStorage.setItem(DEMO_FLAG, '1');
-  } catch (e) {
-    console.error('デモデータの投入に失敗:', e);
+    const o = JSON.parse(localStorage.getItem(OVERRIDES_KEY) || '{}');
+    return o && typeof o === 'object' ? o : {};
+  } catch {
+    return {};
   }
+}
+
+function writeOverrides(o: Record<string, DemoOverride>): void {
+  try {
+    localStorage.setItem(OVERRIDES_KEY, JSON.stringify(o));
+  } catch (e) {
+    console.error('デモの変更を保存できませんでした:', e);
+  }
+}
+
+function patch(id: string, change: DemoOverride): void {
+  const all = readOverrides();
+  all[id] = { ...all[id], ...change };
+  writeOverrides(all);
+}
+
+/** 削除済みを除き、改名を反映したデモ分析を返す */
+export function visibleDemoAnalyses() {
+  const o = readOverrides();
+  return DEMO_ANALYSES.filter((a) => !o[a.id]?.deleted).map((a) =>
+    o[a.id]?.title ? { ...a, title: o[a.id].title } : a,
+  );
+}
+
+export function visibleDemoPlayers() {
+  const o = readOverrides();
+  return DEMO_PLAYERS.filter((p) => !o[p.id]?.deleted);
+}
+
+export function deleteDemo(id: string): void {
+  patch(id, { deleted: true });
+}
+
+export function renameDemo(id: string, title: string): void {
+  patch(id, { title });
+}
+
+/** 分析一覧の「すべて削除」。デモを全部隠す */
+export function dismissAllDemo(): void {
+  const all = readOverrides();
+  for (const a of DEMO_ANALYSES) all[a.id] = { ...all[a.id], deleted: true };
+  writeOverrides(all);
 }

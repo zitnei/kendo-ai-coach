@@ -23,7 +23,9 @@ export type PoseStatus =
   | 'occluded'      // 審判など他の人に隠れて見えない
   | 'out_of_view'   // 画面の外へ出た
   | 'undetected'    // 映っているはずだが検出できなかった
-  | 'unknown';      // 判定材料が無い（試合開始前など）
+  | 'unknown'       // 判定材料が無い（試合開始前など）
+  | 'not_filmed'    // 試合が撮られていない区間（評価の分母から外す）
+  | 'interpolated'; // 重なりで検出できず、前後の実位置から推定して表示している
 
 /** 1フレーム。先頭選手の関節を直接持ち、全選手を poses に格納する */
 export interface Frame {
@@ -91,10 +93,14 @@ export interface PracticeMenu {
   [k: string]: any;
 }
 
-/** 端末内に保存する分析結果 */
+/** 分析結果。メタデータは Base44、動画と骨格は端末内（store.ts 参照） */
 export interface Analysis {
   id: string;
   created_date: string;
+  /** 分析を実施した日時。created_date はサーバー採番なので、並べ替え・グラフはこちらを優先する */
+  performed_date?: string;
+  /** 移行した分析だけが持つ旧ID。端末内の動画・骨格を引くキーになる */
+  local_id?: string;
   status: string;
   title?: string;
   technique_type?: string;
