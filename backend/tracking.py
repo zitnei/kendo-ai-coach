@@ -1211,7 +1211,7 @@ LABEL_SWAP_GAP_MAX = 3
 # 面（防具）をつけた人物とみなす条件。実測: 選手の胴体は暗く(26〜74)、
 # 白シャツの審判・観客は明るい(150〜235)。顔の肌色率は、面をつけていれば低い。
 MEN_TORSO_MAX = 110.0
-MEN_SKIN_MAX = 0.15
+MEN_SKIN_MAX = 0.15      # 実測: 面をつけた選手は0.00〜0.07、素顔の審判は0.31以上
 # 面での絞り込みが使えるのは、絞った後も2人そろうフレームが十分あるときだけ。
 # 面をつけない稽古（素振り・形）の動画では絞らずに従来どおり扱う。
 MEN_FILTER_MIN_RATIO = 0.20
@@ -1222,7 +1222,15 @@ SINGLE_FILL_WINDOW = 15    # 単独補完で前後を探す範囲（フレーム
 
 
 def _is_men(det):
-    """面（防具）をつけている人物か。審判・観客を解析対象から外すための判定。"""
+    """面（防具）をつけている人物か。審判・観客を解析対象から外すための判定。
+
+    「胴体が暗い（防具）」かつ「顔が見えていない（面）」の両方を求める。
+
+    【試したが失敗した案】明るさの条件を外し、顔の肌色だけで判定する。
+    白い袴・上着の選手が明るさで落とされる動画があるため良さそうに見えたが、
+    実測では審判・観客が候補に残り、追跡が細切れになって取得率が
+    39.7% → 3.0% まで悪化した。明るさの条件は妨害者を減らす役割を担っている。
+    """
     tv = det.get("torso_v")
     skin = det.get("skin")
     if tv is None or tv >= MEN_TORSO_MAX:
@@ -1619,7 +1627,62 @@ def _fill_short_gaps(traj, max_court_move=None):
     return traj, filled
 
 
-def emit_frames(assignments, id_a, id_b, max_court_move=None):
+def missing_boxes(assignments, max_court_move=None, max_gap=25):
+    """追跡で見失ったフレームについて、「このあたりに居るはず」という枠を返す。
+
+    鍔迫り合いで2人が1つの枠に融合すると、片方は検出結果に現れない。だが本人は
+    確かにそこに居るので、前後の確定位置から枠を予測して姿勢推定をかけ直せば拾える
+    （撮り方を変えられない以上、隠れた分を埋める最も現実的な手段）。
+
+    戻り値: [(フレーム番号, 役割('A'/'B'), (x1,y1,x2,y2) 正規化), ...] と、
+            そのまま使い回せる (traj_a, traj_b, info)
+    """
+    traj_a, traj_b, info = track_players_global(assignments, max_court_move)
+    if traj_a is None:
+        return [], None, None, info
+
+    want = []
+    for role, traj in (("A", traj_a), ("B", traj_b)):
+        keys = sorted(traj)
+        if len(keys) < 2:
+            continue
+        for a, b in zip(keys, keys[1:]):
+            gap = b - a - 1
+            if gap <= 0 or gap > max_gap:
+                continue
+            da, db = traj[a][1], traj[b][1]
+            for k in range(1, gap + 1):
+                t = k / (gap + 1.0)
+                cx = da["cx"] + (db["cx"] - da["cx"]) * t
+                cy = da["cy"] + (db["cy"] - da["cy"]) * t
+                h = da["h"] + (db["h"] - da["h"]) * t
+                w = h * 0.55                      # 剣道の構えの、おおよその縦横比
+                want.append((a + k, role,
+                             (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)))
+    return want, traj_a, traj_b, info
+
+
+def merge_recovered(traj_a, traj_b, recovered):
+    """予測位置で拾い直した骨格を軌跡に取り込む。
+
+    相手と同じ場所に出てしまったものは採用しない（2人分が1人に重なるのを防ぐ）。
+    """
+    added = 0
+    for i, role, det in recovered:
+        traj = traj_a if role == "A" else traj_b
+        other = traj_b if role == "A" else traj_a
+        if i in traj:
+            continue
+        od = other.get(i)
+        if od is not None and _same_person(det, od[1]):
+            continue
+        det["recovered"] = True
+        traj[i] = (-1, det)
+        added += 1
+    return added
+
+
+def emit_frames(assignments, id_a, id_b, max_court_move=None, recovered=None):
     """固定した2人のトラックIDから、フレームごとの骨格を出力する。
 
     IDで引くのでフレームごとに人物が入れ替わらない。担当トラックが途切れた場合は、
@@ -1628,6 +1691,9 @@ def emit_frames(assignments, id_a, id_b, max_court_move=None):
     """
     # --- 動画全体を一度に見て2人を決める（起点に依存しないので遠い区間でも崩れない）---
     traj_a, traj_b, mp_info = track_players_global(assignments, max_court_move)
+    if traj_a is not None and recovered:
+        # 予測位置で拾い直した分を取り込む（鍔迫り合いで融合した場面を埋める）
+        mp_info["recovered"] = merge_recovered(traj_a, traj_b, recovered)
     if traj_a is None:
         # 面をつけた2人が揃わない動画では、従来の多段解析に戻す
         traj_a, traj_b, mp_info = track_players_multipass(assignments, id_a, id_b, max_court_move)
