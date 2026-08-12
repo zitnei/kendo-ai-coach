@@ -3,9 +3,9 @@
 使い方: py -3 try_track.py [men]
   men を付けると、面をつけていない人物（審判・観客）を除外してから追跡する。
 """
-import pickle, sys, importlib
+import os, pickle, sys, importlib
 
-sys.path.insert(0, r'C:\Users\DX16B\Downloads\kendo-ai-coach-main\kendo-ai-coach-main\backend')
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.stdout.reconfigure(encoding='utf-8')
 import tracking as T
 importlib.reload(T)

@@ -41,3 +41,6 @@ frontend/public/presets/*.mp4
 
 # Base44: .app.jsonc は base44 link で管理（コミットしない）
 base44/.app.jsonc
+
+# 骨格追跡の中間出力（動画ごとに作り直せる。try_track.py が生成）
+backend/shinai/try_frames.json

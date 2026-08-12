@@ -45,12 +45,19 @@ def main():
             if hand is None or scale is None:
                 txt.append('P%d 手が見えない' % (pi + 1))
                 continue
-            win = scale * 3.2
+            # 切り出しは detect() と完全に同じにする（違うと「モデルが見ている画」を
+            # 確認しているつもりで別物を見ることになる）
+            win = scale * 5.5
             hx, hy = hand
-            x0, y0 = int(hx - win / 2), int(hy - win / 2)
-            sub = img[max(0, y0):int(y0 + win), max(0, x0):int(x0 + win)]
+            x0, y0 = int(round(hx - win / 2)), int(round(hy - win / 2))
+            x1, y1 = x0 + int(round(win)), y0 + int(round(win))
+            pad_l, pad_t = max(0, -x0), max(0, -y0)
+            pad_r, pad_b = max(0, x1 - w), max(0, y1 - h)
+            sub = img[max(0, y0):min(h, y1), max(0, x0):min(w, x1)]
             if sub.size == 0:
                 continue
+            if pad_l or pad_t or pad_r or pad_b:
+                sub = cv2.copyMakeBorder(sub, pad_t, pad_b, pad_l, pad_r, cv2.BORDER_REPLICATE)
             crop = cv2.resize(sub, (CROP, CROP), interpolation=cv2.INTER_AREA)
             with torch.no_grad():
                 x = torch.from_numpy(crop).to(I.dev).permute(2, 0, 1).float().div_(255.)[None]
