@@ -694,6 +694,13 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
             # フレームごとに選び直さないので、選手が途中で入れ替わらない。
             # 四隅が指定されていれば、1フレームで人が動ける実寸の上限で足切りする
             max_move = (MAX_PLAYER_SPEED_MPS / max(1e-6, fps)) if court_H is not None else None
+            # 開発時に追跡ロジックだけを繰り返し検証できるよう、検出結果を保存できる。
+            # 通常運用では環境変数が無いので何もしない。
+            dump_path = os.environ.get("KENDO_DUMP_DETECTIONS")
+            if dump_path:
+                import pickle
+                with open(dump_path, "wb") as f:
+                    pickle.dump({"per_frame": per_frame, "max_move": max_move}, f)
             assignments, summaries, merged = run_tracking(per_frame, max_court_move=max_move)
             id_a, id_b, pair_debug = select_player_pair(summaries, assignments)
             if id_a is not None:

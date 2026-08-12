@@ -543,12 +543,20 @@ class LockedPlayer:
 MAX_TRACK_PASSES = 8              # 除外しながら解析し直す最大回数
 # 1フレームで動ける上限（身長の何倍か）。剣道の踏み込みは概ね5m/s（=身長の約0.3倍/フレーム）
 # だが、検出枠の中心は姿勢によって揺れるため、実測でこの値まで許した方が追跡が途切れにくい。
-# 32通りの総当たり比較で決定（重なり0%を保ったまま取得率が最良だった値）。
-MOVE_BODY_RATIO_PER_FRAME = 0.55
+# 実測（正しく追えている区間）では 1コマあたりの移動は中央値0.028・95%点0.14体高で、
+# 物理的な上限（5m/s ÷ 身長1.7m ＝ 0.29体高/コマ）とも整合する。
+# 以前の0.55は緩すぎて、隣の人物へ飛び移るのを止められなかった。
+MOVE_BODY_RATIO_PER_FRAME = 0.30
 # 見失っている間も上限は伸びるが、無制限に伸ばすと「40フレーム保持＝身長40倍まで許可」に
 # なって別人への飛び移りを止められない。実際には見失っても同じ辺りに居るので上限を設ける。
-MOVE_BODY_RATIO_MAX = 3.0         # 何フレーム見失っても、この倍率（身長比）は超えさせない
-SIZE_JUMP_RANGE = (0.6, 1.7)      # 同一人物とみなせる大きさの比
+# 見失っている間も上限は伸びるが、伸ばしすぎると別人へ移ってしまう。
+# 実測では2秒以上見失っても選手は体高の0.3倍程度しか動いていない（鍔迫り合いのため）。
+# 見失っている間も上限は伸びるが、伸ばしすぎると別人へ移ってしまう。
+# 総当たりで比較し、冒頭の誤検知が消えて表示も途切れない値を選んだ。
+MOVE_BODY_RATIO_MAX = 1.0         # 何コマ見失っても、この倍率（骨格の肩〜足首比）は超えさせない
+# 同一人物とみなせる大きさの比。骨格（肩〜足首）で測ると実測は1%点0.78/99%点1.24と安定する。
+# 検出枠の高さで測っていたときは0.38〜2.74まで振れ、同一人物を別人と誤判定していた。
+SIZE_JUMP_RANGE = (0.70, 1.45)
 # 胴体の明るさがこれ以上変わったら別人。実測: 防具の選手26〜64 / 白シャツの審判86〜225。
 # 同じ人物なら照明や向きで多少変わっても50程度には収まる。
 TORSO_JUMP_MAX = 50.0
@@ -557,6 +565,63 @@ WALK_MAX_HOLD = 40                # 見失ったまま探し続けてよいフ�
 
 def _dist(a, b):
     return ((a["cx"] - b["cx"]) ** 2 + (a["cy"] - b["cy"]) ** 2) ** 0.5
+
+
+# 肩〜腰の長さから肩〜足首の長さを見積もる係数（実測の中央値2.44、四分位2.37〜2.52）
+HIP_TO_FULL = 2.44
+
+
+def _pose_metrics(det):
+    """位置と大きさを、検出枠ではなく骨格から測る。
+
+    検出枠は竹刀・防具・見切れで形が変わり、実測では1コマで高さが2倍になることもある。
+    それを「別人になった」と誤判定して追跡が切れていた。骨格の腰の中点と
+    肩〜足首の長さは姿勢が変わっても安定しているので、こちらを使う。
+    測れない場合は None を返し、呼び出し側が検出枠での判定に戻る。
+    """
+    cached = det.get("_pm")
+    if cached is not None:
+        return cached
+    j = det.get("joints") or {}
+    result = None
+    lh, rh = j.get("left_hip"), j.get("right_hip")
+    ls, rs = j.get("left_shoulder"), j.get("right_shoulder")
+    la, ra = j.get("left_ankle"), j.get("right_ankle")
+    vis = lambda p: p and p.get("visibility", 0.0) > 0.3
+    if vis(lh) and vis(rh) and (vis(ls) or vis(rs)):
+        cx = (lh["x"] + rh["x"]) / 2.0
+        cy = (lh["y"] + rh["y"]) / 2.0
+        sy = [p["y"] for p in (ls, rs) if vis(p)]
+        ay = [p["y"] for p in (la, ra) if vis(p)]
+        # 測り方は必ず記録し、違う測り方どうしを比べないようにする。
+        # 足首が見えるコマと見えないコマで別の尺度を混ぜると、同じ人物が
+        # 1コマで1.8倍になったように見えて追跡が切れる（実測: 3.0秒）。
+        if sy and ay:
+            scale, kind = abs(sum(ay) / len(ay) - sum(sy) / len(sy)), "ankle"
+        else:
+            # 足首が見えないときは肩〜腰で測り、実測の比（中央値2.44）で
+            # 肩〜足首の長さに換算する。移動量の基準を同じ単位に揃えるため。
+            scale, kind = abs(cy - sum(sy) / len(sy)) * HIP_TO_FULL, "hip"
+        if scale > 1e-3:
+            result = (cx, cy, scale, kind)
+    det["_pm"] = result if result is not None else False
+    return result
+
+
+def _move_metrics(prev, cand):
+    """2つの検出の (移動距離, 大きさの比, 基準の大きさ) を返す。骨格が使えればそちらで測る。
+
+    位置は骨格の腰が取れれば常にそちらを使う。大きさの比だけは、同じ測り方
+    （肩〜足首どうし／肩〜腰どうし）が揃ったときにしか骨格の値を使わない。
+    """
+    pa, pb = _pose_metrics(prev), _pose_metrics(cand)
+    if pa and pb:
+        dist = ((pa[0] - pb[0]) ** 2 + (pa[1] - pb[1]) ** 2) ** 0.5
+        if pa[3] == pb[3]:
+            return dist, pb[2] / pa[2], pa[2]
+        # 測り方が違うので、大きさの比は検出枠で見る（位置は骨格のまま）
+        return dist, cand["h"] / max(prev["h"], 1e-6), pa[2]
+    return _dist(prev, cand), cand["h"] / max(prev["h"], 1e-6), prev["h"] * 0.75
 
 
 def _torso_compatible(prev, cand):
@@ -583,7 +648,7 @@ def _plausible(prev, cand, gap, max_court_move=None):
     """
     if prev["h"] <= 0:
         return False
-    ratio = cand["h"] / prev["h"]
+    dist, ratio, scale = _move_metrics(prev, cand)
     if not (SIZE_JUMP_RANGE[0] <= ratio <= SIZE_JUMP_RANGE[1]):
         return False
     if not _torso_compatible(prev, cand):
@@ -596,7 +661,7 @@ def _plausible(prev, cand, gap, max_court_move=None):
         if move > min(max_court_move * g, max_court_move * 25):
             return False
     ratio_limit = min(MOVE_BODY_RATIO_PER_FRAME * g, MOVE_BODY_RATIO_MAX)
-    return _dist(prev, cand) <= ratio_limit * prev["h"]
+    return dist <= ratio_limit * scale
 
 
 SKIP_PENALTY = 0.10        # 1フレーム見送るごとの費用。小さすぎると欠測だらけ、大きすぎると無理に繋ぐ
@@ -681,6 +746,9 @@ def _dp_walk(assignments, start_i, start_det, step, banned, reserved, max_court_
     return out
 
 
+# 骨格が重なってもよいのは、当事者2人が手前で大きく写って組み合っている場面だけ。
+# 実測: 試合の当事者は検出枠の高さが0.25〜0.6、奥の別の組は0.1〜0.25。
+CLINCH_MIN_HEIGHT = 0.25
 DUP_PERSON_RATIO = 0.35   # 身長比でこれ未満しか離れていない2つの検出は「同じ人」とみなす
 DUP_CENTER_DIST = 0.06    # 出力する骨格どうしが、この距離より近ければ同じ人に重なっている
 
@@ -694,6 +762,8 @@ STATUS_OCCLUDED = "occluded"          # 審判など他の人に隠れて見え�
 STATUS_OUT_OF_VIEW = "out_of_view"    # 画面の外／解析範囲の外に出た
 STATUS_UNDETECTED = "undetected"      # 映ってはいるはずだが検出できなかった
 STATUS_UNKNOWN = "unknown"            # 判定材料が無い（開始前など）
+STATUS_INTERPOLATED = "interpolated"  # 重なりで検出できず、前後の実位置から推定して表示
+STATUS_NOT_FILMED = "not_filmed"      # 選手が画角に入っていない（カメラを外した等・評価対象外）
 
 OCCLUDER_NEAR_RATIO = 1.2   # 最後に見た位置からこの距離（身長比）以内に居れば「隠している人」の候補
 EDGE_MARGIN = 0.06          # 画面端からこの範囲は「画面外へ出た」とみなす
@@ -1032,6 +1102,19 @@ def track_players_multipass(assignments, id_a, id_b, max_court_move=None):
             break
         banned |= bad
 
+    # --- 解析対象区間の判定 ---
+    # カメラを下ろした後や、試合の切れ目で選手が画角から外れている区間まで
+    # 分母に含めると、解析の精度が実態より低く見える。
+    # 「どちらの選手も一度も捉えられていない」前後の区間を対象外にする。
+    if traj_a is not None and traj_b is not None:
+        seen = sorted(set(traj_a) | set(traj_b))
+        if seen:
+            mp_range = (seen[0], seen[-1])
+        else:
+            mp_range = None
+    else:
+        mp_range = None
+
     # --- 最終検査: 全フレームで「2人が同じ人物を指していない」ことを保証する ---
     # 複数の起点の結果を統合した後にも衝突は起こりうるので、ここで必ず取り除く。
     # 誤った骨格を見せるより、そのフレームを出さない方が有用という判断。
@@ -1044,6 +1127,8 @@ def track_players_multipass(assignments, id_a, id_b, max_court_move=None):
                 dropped += 1
 
     info = {
+        # 解析対象とする区間（この外側は、選手が画角に入っていない＝評価に含めない）
+        "analysis_range": list(mp_range) if mp_range else None,
         "conflicts_dropped": dropped,
         "seeds": len(seeds),
         "seed_frames": seeds[:12],
@@ -1110,6 +1195,430 @@ def extend_backward(assignments, id_a, id_b, max_court_move=None):
     return filled
 
 
+# ①②の担当が入れ替わったと判断する基準（体高比）。実測では入れ替わりで 1.9 対 0.1 と
+# はっきり差が出るので、通常の踏み込み（体高の0.3程度）を誤検出しない値にしてある。
+LABEL_SWAP_MARGIN = 0.35
+LABEL_SWAP_GAP_MAX = 3
+
+
+# --- 動画全体を一度に見て2人を決める（起点に依存しない追跡）-------------
+#
+# 起点から前後へ辿る方式は、起点から遠い区間ほど誤りが積み重なる。実測では
+# 起点が3つ（49.7秒付近）しか取れず、カバー率は選手① 52.8% / 選手② 30.8% で、
+# 65.5秒では画面右奥の別試合の選手に乗り移っていた。
+# ここでは全フレームの候補を並べ、最も無理のない組み合わせを一度に選ぶ。
+
+# 面（防具）をつけた人物とみなす条件。実測: 選手の胴体は暗く(26〜74)、
+# 白シャツの審判・観客は明るい(150〜235)。顔の肌色率は、面をつけていれば低い。
+MEN_TORSO_MAX = 110.0
+MEN_SKIN_MAX = 0.15
+# 面での絞り込みが使えるのは、絞った後も2人そろうフレームが十分あるときだけ。
+# 面をつけない稽古（素振り・形）の動画では絞らずに従来どおり扱う。
+MEN_FILTER_MIN_RATIO = 0.20
+PAIR_DIST_MAX = 0.42       # 対戦している2人の画面上の距離の上限（実測95%点 0.371）
+PAIR_SIZE_MIN = 0.5        # 同じ試合の2人なら、大きさ（＝カメラからの距離）がそろう
+GLOBAL_SKIP_PENALTY = 0.05
+SINGLE_FILL_WINDOW = 15    # 単独補完で前後を探す範囲（フレーム）
+
+
+def _is_men(det):
+    """面（防具）をつけている人物か。審判・観客を解析対象から外すための判定。"""
+    tv = det.get("torso_v")
+    skin = det.get("skin")
+    if tv is None or tv >= MEN_TORSO_MAX:
+        return False
+    return skin is None or skin < MEN_SKIN_MAX
+
+
+def _valid_pair(a, b):
+    """この2人が「対戦している当事者」としてあり得るか。
+
+    相手が検出できていないフレームで無理にペアを作らせると、遠くの別試合の
+    選手を掴んでしまう（実測: 65.5秒）。距離と大きさで足切りする。
+    """
+    if _dist(a, b) > PAIR_DIST_MAX:
+        return False
+    ha, hb = a["h"], b["h"]
+    return min(ha, hb) / max(ha, hb, 1e-6) >= PAIR_SIZE_MIN
+
+
+def _pair_emission(a, b, hmax):
+    """そのフレームで (a,b) を選手2人とみなす無理さ。小さいほど良い。"""
+    cost = (1.0 - a["h"] / hmax) + (1.0 - b["h"] / hmax)   # 手前の2人ほど当事者らしい
+    d = _dist(a, b)
+    if d > PAIR_DIST_MAX:
+        cost += (d - PAIR_DIST_MAX) * 10.0
+    ratio = min(a["h"], b["h"]) / max(a["h"], b["h"], 1e-6)
+    cost += (1.0 - ratio) * 2.0
+    return cost
+
+
+def _link_cost(prev, cand, gap, max_court_move=None):
+    """同一人物として繋いだときの無理さ。繋げないなら None。"""
+    if not _plausible(prev, cand, gap, max_court_move):
+        return None
+    bh = max(prev["h"], cand["h"], 1e-6)
+    ratio = cand["h"] / max(prev["h"], 1e-6)
+    return _dist(prev, cand) / bh + abs(1.0 - ratio)
+
+
+def _men_candidates(assignments):
+    """各フレームの候補を「面をつけた人物」に絞る。絞れない動画ではそのまま返す。"""
+    men = []
+    for frame in assignments:
+        m = [(tid, det) for tid, det in frame.items() if _is_men(det)]
+        m.sort(key=lambda t: -t[1]["h"])
+        men.append(m[:5])              # 手前の5人まで見れば足りる
+    pairs = sum(1 for m in men if len(m) >= 2)
+    if pairs >= len(assignments) * MEN_FILTER_MIN_RATIO:
+        return men, True
+    allc = []
+    for frame in assignments:
+        m = sorted(frame.items(), key=lambda t: -t[1]["h"])
+        allc.append([(tid, det) for tid, det in m[:5]])
+    return allc, False
+
+
+def _extend_outward(cand, traj_a, traj_b, rng, max_court_move=None):
+    """試合区間の外へ、同じ選手を1コマずつ追えるところまで遡る／進める。
+
+    冒頭は「選手が歩いてコートへ入る」場面で、本人はちゃんと写っている。
+    1コマ前を見て、そこから無理なく繋がる人物が居ればその人を採用し、
+    居なければそこで打ち切る。1コマずつ確かめて進むので、別人へ飛ぶことはない。
+    """
+    lo, hi = rng
+    added = 0
+    for step, edge, stop in ((-1, lo, -1), (+1, hi, len(cand))):
+        ref = {}
+        for role, traj in (("A", traj_a), ("B", traj_b)):
+            if edge in traj:
+                ref[role] = traj[edge]
+        if not ref:
+            continue
+        i = edge + step
+        while i != stop:
+            picked = {}
+            used = set()
+            # 繋がりやすい組み合わせから順に決める（同じ人物を2人で取り合わない）
+            options = []
+            for role, prev in ref.items():
+                for slot, (tid, det) in enumerate(cand[i]):
+                    c = _link_cost(prev[1], det, 1, max_court_move)
+                    if c is not None:
+                        options.append((c, role, slot))
+            options.sort()
+            for _, role, slot in options:
+                if role in picked or slot in used:
+                    continue
+                picked[role] = cand[i][slot]
+                used.add(slot)
+            if not picked:
+                break                     # ここから先は追えない。別人を出すより出さない
+            for role, hit in picked.items():
+                (traj_a if role == "A" else traj_b)[i] = hit
+                ref[role] = hit
+                added += 1
+            # 片方しか追えなくなったら、その役は以降たどらない
+            for role in [r for r in ref if r not in picked]:
+                ref.pop(role, None)
+            i += step
+    return added
+
+
+def track_players_global(assignments, max_court_move=None):
+    """動画全体を一度に見て、選手2人の軌跡を決める。
+
+    1) 面をつけた人物だけを候補にする（審判・観客を最初から外す）
+    2) 「対戦している2人」としてあり得る組を全フレームで列挙する
+    3) 動画全体でつながりが最も自然になる組み合わせをDPで一度に選ぶ
+    4) 片方しか検出できないフレームは、前後の確定位置から素直に繋がる分だけ補う
+    """
+    cand, men_used = _men_candidates(assignments)
+
+    idx, states = [], []
+    for i, m in enumerate(cand):
+        if len(m) < 2:
+            continue
+        hmax = max(d["h"] for _, d in m)
+        st = []
+        for x in range(len(m)):
+            for y in range(len(m)):
+                if x == y or not _valid_pair(m[x][1], m[y][1]):
+                    continue
+                st.append(((x, y), _pair_emission(m[x][1], m[y][1], hmax)))
+        if st:
+            idx.append(i)
+            states.append(st)
+    if not idx:
+        return None, None, {"reason": "対戦している2人として妥当な組が無い"}
+
+    # --- 全フレームを貫く最良の組み合わせを求める（Viterbi）---
+    cost = [e for _, e in states[0]]
+    back = []
+    breaks = 0
+    for k in range(1, len(states)):
+        gap = idx[k] - idx[k - 1]
+        prev_m, cur_m = cand[idx[k - 1]], cand[idx[k]]
+        nxt, bk = [], []
+        for (x, y), emit in states[k]:
+            best, bi = None, -1
+            for pi, ((px, py), _) in enumerate(states[k - 1]):
+                ca = _link_cost(prev_m[px][1], cur_m[x][1], gap, max_court_move)
+                if ca is None:
+                    continue
+                cb = _link_cost(prev_m[py][1], cur_m[y][1], gap, max_court_move)
+                if cb is None:
+                    continue
+                total = cost[pi] + ca + cb + GLOBAL_SKIP_PENALTY * gap
+                if best is None or total < best:
+                    best, bi = total, pi
+            if best is None:
+                # どの前状態からも繋がらない＝ここで軌跡が切れる。
+                # 切れ目に費用を付けたうえで、改めて開始できるようにする
+                best, bi = min(cost) + 20.0, -1
+                breaks += 1
+            nxt.append(best + emit)
+            bk.append(bi)
+        cost = nxt
+        back.append(bk)
+
+    path = [min(range(len(cost)), key=lambda i: cost[i])]
+    for k in range(len(states) - 1, 0, -1):
+        bi = back[k - 1][path[-1]]
+        path.append(bi if bi >= 0 else 0)
+    path.reverse()
+
+    traj_a, traj_b = {}, {}
+    for k, si in enumerate(path):
+        (x, y), _ = states[k][si]
+        i = idx[k]
+        traj_a[i] = cand[i][x]
+        traj_b[i] = cand[i][y]
+
+    # --- 片方しか検出できないフレームを補う ---
+    # 鍔迫り合いで1人分の枠にまとまる／相手が審判に隠れる、といった場面。
+    # 前後の確定位置から素直に繋がる候補だけを採用し、繋がらなければ埋めない。
+    filled = 0
+    for i, m in enumerate(cand):
+        if not m or i in traj_a or i in traj_b:
+            continue
+        options = []
+        for role, traj in (("A", traj_a), ("B", traj_b)):
+            for slot, (tid, det) in enumerate(m):
+                best = None
+                for j in range(i - 1, max(-1, i - SINGLE_FILL_WINDOW), -1):
+                    if j in traj:
+                        c = _link_cost(traj[j][1], det, i - j, max_court_move)
+                        if c is not None:
+                            best = c if best is None else min(best, c)
+                        break
+                for j in range(i + 1, min(len(cand), i + SINGLE_FILL_WINDOW)):
+                    if j in traj:
+                        c = _link_cost(det, traj[j][1], j - i, max_court_move)
+                        if c is not None:
+                            best = c if best is None else min(best, c)
+                        break
+                if best is not None:
+                    options.append((best, role, slot))
+        options.sort()
+        used_role, used_slot = set(), set()
+        for _, role, slot in options:
+            if role in used_role or slot in used_slot:
+                continue
+            (traj_a if role == "A" else traj_b)[i] = m[slot]
+            used_role.add(role)
+            used_slot.add(slot)
+            filled += 1
+
+    # --- 試合が写っていない冒頭・末尾を切り、そこから追える分だけ遡る ---
+    traj_a, traj_b, trimmed, rng = _trim_to_match_range(traj_a, traj_b, max_court_move)
+    ext = 0
+    if rng:
+        ext = _extend_outward(cand, traj_a, traj_b, rng, max_court_move)
+
+    seen = sorted(set(traj_a) | set(traj_b))
+    info = {
+        "mode": "global_pair",
+        "trimmed": trimmed,
+        "extended": ext,
+        "men_filter": men_used,
+        "analysis_range": [seen[0], seen[-1]] if seen else None,
+        "pair_frames": len(idx),
+        "single_filled": filled,
+        "breaks": breaks,
+        "coverage_a": round(len(traj_a) / max(1, len(assignments)), 3),
+        "coverage_b": round(len(traj_b) / max(1, len(assignments)), 3),
+    }
+    return traj_a, traj_b, info
+
+
+MATCH_RUN_MIN = 20        # 「試合が写っている」とみなす、2人そろって続く最短コマ数（2秒）
+
+
+def _trim_to_match_range(traj_a, traj_b, max_court_move=None):
+    """試合が写っている区間の外側（冒頭・末尾）を切り落とす。
+
+    カメラを構えている冒頭は、本来の2人がまだ画角に入っていない。それでも
+    「2人組」を探すと、画面奥で進行中の別の試合に付いてしまう
+    （実測: 0.2秒で奥の別の組、2.0秒で2人とも同一人物に重なっていた）。
+    2人そろって2秒以上続けて捉えられた区間を「試合」とみなし、その前後は出さない。
+    """
+    if not traj_a or not traj_b:
+        return traj_a, traj_b, 0, None
+
+    common = sorted(set(traj_a) & set(traj_b))
+    if not common:
+        return traj_a, traj_b, 0, None
+    runs = [[common[0]]]
+    for cur in common[1:]:
+        prev = runs[-1][-1]
+        gap = cur - prev
+        if (_plausible(traj_a[prev][1], traj_a[cur][1], gap, max_court_move)
+                and _plausible(traj_b[prev][1], traj_b[cur][1], gap, max_court_move)):
+            runs[-1].append(cur)
+        else:
+            runs.append([cur])
+
+    solid = [r for r in runs if len(r) >= MATCH_RUN_MIN]
+    if not solid:
+        solid = [max(runs, key=len)]
+    lo = min(r[0] for r in solid)
+    hi = max(r[-1] for r in solid)
+
+    dropped = 0
+    out = []
+    for traj in (traj_a, traj_b):
+        kept = {i: v for i, v in traj.items() if lo <= i <= hi}
+        dropped += len(traj) - len(kept)
+        out.append(kept)
+    return out[0], out[1], dropped, (lo, hi)
+
+
+def _fix_label_swaps(traj_a, traj_b):
+    """選手①と②の担当が入れ替わったフレームを見つけ、元の選手へ戻す。
+
+    追う人物2人自体は正しくても、2人が接近・交差した瞬間に担当が入れ替わることがある。
+    入れ替わったままだと選手ごとの分析に相手の動きが混ざるため、前後フレームとの
+    つながりが自然になる側へ揃え直す。
+    """
+    if not traj_a or not traj_b:
+        return traj_a, traj_b, 0
+    common = sorted(set(traj_a) & set(traj_b))
+    if len(common) < 3:
+        return traj_a, traj_b, 0
+
+    def pos(traj, i):
+        d = traj[i][1]
+        return d["cx"], d["cy"], max(d["h"], 1e-6)
+
+    def gap_ratio(p, q):
+        # 体高で割ることで、カメラからの遠近によらず同じ尺度で比べられる
+        return (((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) ** 0.5) / max(p[2], q[2])
+
+    flip = False
+    flips = {common[0]: False}
+    swapped = 0
+    prev = common[0]
+    for cur in common[1:]:
+        if cur - prev <= LABEL_SWAP_GAP_MAX:
+            a0, b0 = pos(traj_a, prev), pos(traj_b, prev)
+            a1, b1 = pos(traj_a, cur), pos(traj_b, cur)
+            keep = gap_ratio(a0, a1) + gap_ratio(b0, b1)
+            cross = gap_ratio(a0, b1) + gap_ratio(b0, a1)
+            # 「入れ替えた方が明らかに滑らか」なときだけ担当を交換する
+            if cross < keep - LABEL_SWAP_MARGIN and cross < keep * 0.6:
+                flip = not flip
+                swapped += 1
+        flips[cur] = flip
+        prev = cur
+
+    if not swapped:
+        return traj_a, traj_b, 0
+
+    # 片方しか写っていないフレームにも、その時点の交換状態を引き継ぐ
+    all_frames = sorted(set(traj_a) | set(traj_b))
+    new_a, new_b = {}, {}
+    cur_flip = False
+    ci = 0
+    for i in all_frames:
+        while ci < len(common) and common[ci] <= i:
+            cur_flip = flips[common[ci]]
+            ci += 1
+        src_a, src_b = (traj_b, traj_a) if cur_flip else (traj_a, traj_b)
+        if i in src_a:
+            new_a[i] = src_a[i]
+        if i in src_b:
+            new_b[i] = src_b[i]
+    return new_a, new_b, swapped
+
+
+# 検出が抜けた区間を、前後の実データから補間して埋める条件。
+#
+# 抜けの大半は鍔迫り合いで、2人が1つの塊としてしか検出されない場面。実測すると
+# 2秒を超える抜けでも前後の位置は体高の0.3倍程度しか動いておらず、選手はその場に
+# 居続けている。この場合は前後を結んだ位置が実態に近く、骨格が消えて点滅するより
+# 有用と判断する。逆に前後で大きく動いている抜けは、途中の経路が分からないので埋めない。
+#
+# 【重要】補間したフレームは「骨格を取得できた」には数えない（status は interpolated）。
+# 表示は続くが精度の数字は水増ししない。
+INTERP_MAX_GAP = 30
+INTERP_MAX_MOVE = 0.6      # 抜けの前後で動いた距離（体高比）の上限
+
+
+def _interp_joints(ja, jb, t):
+    out = {}
+    for name, a in ja.items():
+        b = jb.get(name)
+        if not b:
+            continue
+        out[name] = {
+            "x": a["x"] + (b["x"] - a["x"]) * t,
+            "y": a["y"] + (b["y"] - a["y"]) * t,
+            "z": 0.0,
+            # 補間なので、前後どちらか低い方の信頼度に合わせる
+            "visibility": min(a.get("visibility", 1.0), b.get("visibility", 1.0)),
+        }
+    return out
+
+
+def _fill_short_gaps(traj, max_court_move=None):
+    """検出が数フレームだけ抜けた区間を、前後の実データから補間して埋める。
+
+    抜けている間ずっと直前の骨格を出し続けると、選手が動いた分だけ骨格が
+    取り残されて「離れて」見える。前後が分かっている短い抜けに限り、
+    その間の位置を直線で結んで正しい場所に置く。
+    """
+    if not traj:
+        return traj, 0
+    keys = sorted(traj)
+    filled = 0
+    for a, b in zip(keys, keys[1:]):
+        gap = b - a - 1
+        if gap <= 0 or gap > INTERP_MAX_GAP:
+            continue
+        da, db = traj[a][1], traj[b][1]
+        # 抜けの間に大きく動いていたら、途中の経路が分からないので埋めない。
+        # 同一人物として無理のない移動であること（速度・大きさ・服装の明るさ）も確かめる。
+        if _dist(da, db) > INTERP_MAX_MOVE * max(da["h"], db["h"], 1e-6):
+            continue
+        if not _plausible(da, db, b - a, max_court_move):
+            continue
+        for k in range(1, gap + 1):
+            t = k / (gap + 1.0)
+            traj[a + k] = (
+                traj[a][0],
+                {
+                    "joints": _interp_joints(da["joints"], db["joints"], t),
+                    "cx": da["cx"] + (db["cx"] - da["cx"]) * t,
+                    "cy": da["cy"] + (db["cy"] - da["cy"]) * t,
+                    "h": da["h"] + (db["h"] - da["h"]) * t,
+                    "interpolated": True,
+                },
+            )
+            filled += 1
+    return traj, filled
+
+
 def emit_frames(assignments, id_a, id_b, max_court_move=None):
     """固定した2人のトラックIDから、フレームごとの骨格を出力する。
 
@@ -1117,8 +1626,21 @@ def emit_frames(assignments, id_a, id_b, max_court_move=None):
     LOST_TOLERANCE を超えてから、最後に見た位置の近くにいる同程度の大きさの人物へ
     引き継ぐ（相手スロットが使っている人物は奪わない）。
     """
-    # --- 多段解析で、飛び移りを許さずに2人を動画全体へ広げる（精度優先）---
-    traj_a, traj_b, mp_info = track_players_multipass(assignments, id_a, id_b, max_court_move)
+    # --- 動画全体を一度に見て2人を決める（起点に依存しないので遠い区間でも崩れない）---
+    traj_a, traj_b, mp_info = track_players_global(assignments, max_court_move)
+    if traj_a is None:
+        # 面をつけた2人が揃わない動画では、従来の多段解析に戻す
+        traj_a, traj_b, mp_info = track_players_multipass(assignments, id_a, id_b, max_court_move)
+    # 2人の担当が途中で入れ替わっていたら、元の選手へ戻す
+    traj_a, traj_b, n_swap = _fix_label_swaps(traj_a, traj_b)
+    # 数フレームだけの抜けは前後から補間する（長い抜けは埋めない）
+    traj_a, fill_a = _fill_short_gaps(traj_a, max_court_move)
+    traj_b, fill_b = _fill_short_gaps(traj_b, max_court_move)
+    if mp_info is not None:
+        mp_info["label_swaps_fixed"] = n_swap
+        mp_info["interpolated"] = [fill_a, fill_b]
+    # 選手が画角に入っている区間。この外側は評価の分母に含めない
+    an_range = (mp_info or {}).get("analysis_range")
     if traj_a is not None:
         out = []
         last = {"A": None, "B": None}
@@ -1127,6 +1649,7 @@ def emit_frames(assignments, id_a, id_b, max_court_move=None):
         miss = {"A": 0, "B": 0}
         for i in range(len(assignments)):
             emitted = {}
+            interp = {}          # 前後から推定して出したもの（実測ではない）
             cur_det = {"A": None, "B": None}
             for role, traj in (("A", traj_a), ("B", traj_b)):
                 hit = traj.get(i) if traj else None
@@ -1136,37 +1659,52 @@ def emit_frames(assignments, id_a, id_b, max_court_move=None):
                     last_h[role] = hit[1]["h"]
                     cur_det[role] = hit[1]
                     miss[role] = 0
+                    # 実際に検出できた（または前後から補間できた）フレームだけ骨格を出す。
+                    # 見失っている間に直前の骨格を出し続けると、選手から離れた位置に
+                    # 骨格が取り残されてしまう
+                    emitted[role] = (hit[1]["joints"], 0)
+                    if hit[1].get("interpolated"):
+                        interp[role] = True
                 else:
                     miss[role] += 1
-                if last[role] is not None and miss[role] <= HOLD_FRAMES:
-                    emitted[role] = (last[role], miss[role])
 
-            # 見失い中は直前の骨格を保持するが、その保持した骨格が相手と同じ人物に
-            # 重なってしまうことがある。その場合は「保持している側」を出さない
-            # （新しく検出できている側を優先し、誤った重なりを見せない）。
+            # 2人ぶんの骨格が完全に同じ場所に出てしまった場合は、片方を出さない。
+            # 鍔迫り合いでは実際に重なるので、当事者2人が手前で大きく写っているときは
+            # そのまま両方出す（消すと組み合っている間だけ骨格が消えて点滅する）。
+            # 小さく写っている＝当事者ではない人物に2人ぶん乗った誤りなので、片方を落とす。
             if "A" in emitted and "B" in emitted:
-                ja, ma = emitted["A"]
-                jb, mb = emitted["B"]
+                ja, _ = emitted["A"]
+                jb, _ = emitted["B"]
                 da = _joints_center(ja)
                 db = _joints_center(jb)
                 if da and db and _center_close(da, db):
-                    drop = "A" if ma >= mb else "B"
-                    if ma > 0 or mb > 0:      # どちらかが保持中のときだけ落とす
-                        emitted.pop(drop, None)
+                    big = max(last_h["A"] or 0.0, last_h["B"] or 0.0)
+                    if big < CLINCH_MIN_HEIGHT:
+                        emitted.pop("B", None)
 
             # 骨格を出せなかった選手について、その理由を残す
+            in_range = an_range is None or (an_range[0] <= i <= an_range[1])
             status = {}
             for ri, role in enumerate(("A", "B")):
                 if role in emitted:
-                    status[role] = STATUS_TRACKED
+                    # 推定して表示した分は「取得できた」に数えない（精度を水増ししない）
+                    status[role] = STATUS_INTERPOLATED if interp.get(role) else STATUS_TRACKED
+                elif not in_range:
+                    # 選手がまだ／もう画角に入っていない区間。解析の成否とは無関係なので
+                    # 精度の分母に含めない
+                    status[role] = STATUS_NOT_FILMED
                 else:
                     other = "B" if role == "A" else "A"
                     status[role] = _classify_missing(
                         last_pos[role], last_h[role], assignments[i], cur_det[other]
                     )
 
-            poses = [emitted[r][0] for r in ("A", "B") if r in emitted]
-            frame_out = {**poses[0], "poses": poses} if poses else {"poses": []}
+            # poses[0]=選手① / poses[1]=選手② と位置を固定する。
+            # detected した分だけ詰めて並べると、選手①が写っていないフレームで
+            # 選手②の骨格が①として読まれ、選手ごとの分析が入れ替わってしまう。
+            poses = [emitted[r][0] if r in emitted else None for r in ("A", "B")]
+            first = next((p for p in poses if p), None)
+            frame_out = {**first, "poses": poses} if first else {"poses": poses}
             # 選手①=A / 選手②=B の順で、各フレームの状態を並べる
             frame_out["status"] = [status["A"], status["B"]]
             out.append(frame_out)
@@ -1210,12 +1748,11 @@ def emit_frames(assignments, id_a, id_b, max_court_move=None):
                 sl.take(best[1])
                 taken.add(best[0])
 
-        # 3) 出力（見失い中は直前の骨格を HOLD_FRAMES まで保持）
+        # 3) 出力。見失っている間は骨格を出さない
+        #    （直前の骨格を貼り付けると、選手から離れた位置に取り残される）
         poses = []
         for sl in slots:
             if sl.miss == 0:
-                poses.append(sl.last_joints)
-            elif sl.miss <= HOLD_FRAMES and sl.last_joints is not None:
                 poses.append(sl.last_joints)
         out.append({**poses[0], "poses": poses} if poses else {"poses": []})
 
