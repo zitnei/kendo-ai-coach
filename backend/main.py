@@ -47,6 +47,7 @@ from rtmlib import YOLOX, RTMPose
 from rtmlib.tools.pose_estimation.post_processings import get_simcc_maximum
 
 from tracking import run_tracking, select_player_pair, emit_frames, score_track
+import shinai_detect
 
 app = FastAPI(title="Kendo Pose Backend")
 app.add_middleware(
@@ -772,6 +773,13 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
             diagnostics["status_counts"] = reasons
         except Exception:
             pass
+
+        # 竹刀の位置を足す（動画を読み直す第2パス）。既定では無効。
+        # 竹刀の検出はまだ実用水準に達しておらず、誤った線を出す方が害が大きい。
+        try:
+            diagnostics["shinai"] = shinai_detect.annotate(video_path, frames_out, fps)
+        except Exception as e:
+            diagnostics["shinai"] = {"enabled": False, "error": str(e)}
 
         result = {"frames": frames_out, "truncated": truncated, "diagnostics": diagnostics}
 

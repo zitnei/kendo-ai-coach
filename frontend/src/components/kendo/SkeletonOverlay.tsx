@@ -47,9 +47,51 @@ export default function SkeletonOverlay({ skeletonData, currentFrame }) {
     poses.forEach((pose, i) => {
       if (pose) drawPose(ctx, pose, w, h, POSE_COLORS[i % POSE_COLORS.length]);
     });
+
+    // 竹刀。検出できたコマにだけ入っている（バックエンドが有効なときのみ）。
+    // 取れなかったコマは何も描かない。線が出たり消えたりする方が、
+    // 誤った位置に線を出し続けるより正直で、指導者の目にも耐える。
+    const shinai = frame.shinai;
+    if (Array.isArray(shinai)) {
+      shinai.forEach((s, i) => {
+        if (s) drawShinai(ctx, s, w, h, POSE_COLORS[i % POSE_COLORS.length]);
+      });
+    }
   }, [skeletonData, currentFrame]);
 
   return <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />;
+}
+
+// 竹刀は手元から剣先への1本の線。骨格より太く、剣先に印を付けて
+// 「どこを剣先と判断したか」が一目で分かるようにする。
+function drawShinai(ctx, s, width, height, color) {
+  if (!s || !s.grip || !s.tip) return;
+  const gx = s.grip.x * width;
+  const gy = s.grip.y * height;
+  const tx = s.tip.x * width;
+  const ty = s.tip.y * height;
+
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = 0.85;
+  ctx.beginPath();
+  ctx.moveTo(gx, gy);
+  ctx.lineTo(tx, ty);
+  ctx.stroke();
+
+  // 剣先（白抜きの丸）。竹刀のどちら側が先かを示す
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(tx, ty, 5, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(tx, ty, 5, 0, 2 * Math.PI);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawPose(ctx, frame, width, height, color) {
