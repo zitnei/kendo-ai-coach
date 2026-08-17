@@ -28,11 +28,12 @@ const argmax = (arr: number[]) => {
   return arr.length ? bi : -1;
 };
 
-function primary(frame: Frame): Pose | null {
+function primary(frame: Frame, playerIdx = 0): Pose | null {
   const f = frame as any;
-  // poses[0]=選手① と位置が固定で、写っていないフレームは null が入る
-  if (f && Array.isArray(f.poses) && f.poses.length) return f.poses[0] || null;
-  return f && typeof f === 'object' ? (f as Pose) : null;
+  // poses[0]=選手① / poses[1]=選手② と位置が固定で、写っていないフレームは null が入る
+  if (f && Array.isArray(f.poses) && f.poses.length) return f.poses[playerIdx] || null;
+  // 旧形式（poses が無く、1人分の骨格がそのまま入っている）は選手①としてだけ扱う
+  return playerIdx === 0 && f && typeof f === 'object' ? (f as Pose) : null;
 }
 
 /**
@@ -139,8 +140,8 @@ function templateIdeals(tpl: any): { torsoLeanDeg: number | null; elbowStrikeDeg
   };
 }
 
-export function analyzeSkeleton(frames: Frame[], { ageCategory = 'adult', template = null, techniqueLabel = '' }: { ageCategory?: string; template?: any; techniqueLabel?: string } = {}) {
-  const poses = (frames || []).map(primary).filter(Boolean) as Pose[];
+export function analyzeSkeleton(frames: Frame[], { ageCategory = 'adult', template = null, techniqueLabel = '', playerIdx = 0 }: { ageCategory?: string; template?: any; techniqueLabel?: string; playerIdx?: number } = {}) {
+  const poses = (frames || []).map((f) => primary(f, playerIdx)).filter(Boolean) as Pose[];
   const n = poses.length;
 
   // 採点の基準: 登録済みの基準テンプレ（8段優先）があれば、その実測角度を理想値に使う。
@@ -343,10 +344,10 @@ export function analyzeSkeleton(frames: Frame[], { ageCategory = 'adult', templa
   const namedScores: Record<string, number> = {};
   [...giItems, ...taiItems, ...shinItems].forEach((i) => { namedScores[i.name] = i.score; });
   try {
-    scoreDetails.matchAnalysis = { ...analyzeMatch(frames), abilities: computeAbilities(namedScores) };
+    scoreDetails.matchAnalysis = { ...analyzeMatch(frames, 10, playerIdx), abilities: computeAbilities(namedScores) };
     scoreDetails.playerCounts = analyzeMatchBoth(frames); // 左（選手①）/右（選手②）別のカウント
     // 骨格をどれだけ取得できたか（取れなかった分は重なり・遮蔽などの理由つき）
-    scoreDetails.visibility = summarizeVisibility(frames, 0);
+    scoreDetails.visibility = summarizeVisibility(frames, playerIdx);
   } catch (e) { console.error('試合分析に失敗:', e); }
 
   const allItems = scoreDetails.categories.flatMap((c: any) => c.items);
@@ -411,4 +412,27 @@ export function analyzeSkeleton(frames: Frame[], { ageCategory = 'adult', templa
     practice_menu: { focus_areas: focusAreas, drills, weekly_schedule: weeklySchedule, advice },
     ai_comment: aiComment,
   };
+}
+
+/** 選手②を採点するのに最低限必要なフレーム数。これ未満なら相手が写っていないとみなす。 */
+const MIN_FRAMES_B = 8;
+
+/**
+ * 選手①（左）と選手②（右）をそれぞれ採点する。
+ *
+ * 保存の主体は選手①。選手②は「相手が写っていれば添える」扱いで、
+ * 骨格がほとんど取れていない場合は無理に採点しない（数フレームだけで出した
+ * 点数は当てにならず、指導者に誤った印象を与える）。
+ */
+export function analyzeBothPlayers(
+  frames: Frame[],
+  opts: { ageCategory?: string; template?: any; techniqueLabel?: string } = {},
+) {
+  const a = analyzeSkeleton(frames, { ...opts, playerIdx: 0 });
+  const framesB = (frames || []).filter((f) => primary(f, 1));
+  if (framesB.length < MIN_FRAMES_B) {
+    return { a, b: null, hasB: false };
+  }
+  const b = analyzeSkeleton(frames, { ...opts, playerIdx: 1 });
+  return { a, b, hasB: true };
 }
