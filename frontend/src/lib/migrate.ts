@@ -10,8 +10,15 @@ import { isDemoId } from '@/lib/demoSeed';
 import type { Analysis, Player } from '@/lib/types';
 
 const MIGRATED_FLAG = 'kendo_migrated_v1';
+// 1件ずつ「移し終えた」印を残す。途中で失敗して次回やり直すとき、
+// 済んだ分を作り直して二重にしないために要る。
+const MIGRATED_IDS = 'kendo_migrated_ids_v1';
 const LEGACY_ANALYSES_KEY = 'kendo_local_analyses';
 const LEGACY_PLAYERS_KEY = 'kendo_local_players';
+
+// 認証状態が変わるたびに呼ばれるので、同時に2回走らないようにする。
+// （開発モードでは React が意図的に2回呼ぶ。そのまま通すと全件が二重になる）
+let running: Promise<void> | null = null;
 
 function readLegacy<T>(key: string): T[] {
   try {
@@ -22,11 +29,37 @@ function readLegacy<T>(key: string): T[] {
   }
 }
 
+function readDoneIds(): Set<string> {
+  try {
+    const arr = JSON.parse(localStorage.getItem(MIGRATED_IDS) || '[]');
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function markDone(done: Set<string>, key: string): void {
+  done.add(key);
+  try {
+    localStorage.setItem(MIGRATED_IDS, JSON.stringify([...done]));
+  } catch {
+    // 保存できなくても移行は続ける（次回やり直したときに重複する可能性は残る）
+  }
+}
+
 /**
  * 移行は端末ごとに1回。フラグも端末内にあるため、データのある端末とは別の端末で
  * 先にログインした場合はそちらが空のままになる（元の端末で開けば移行される）。
+ *
+ * 途中で失敗したときは、済んだ分を飛ばして続きから再開する。
  */
 export async function runMigration(): Promise<void> {
+  if (running) return running;              // 同時実行を防ぐ
+  running = migrateOnce().finally(() => { running = null; });
+  return running;
+}
+
+async function migrateOnce(): Promise<void> {
   try {
     if (typeof localStorage === 'undefined') return;
     if (localStorage.getItem(MIGRATED_FLAG)) return;
@@ -39,24 +72,33 @@ export async function runMigration(): Promise<void> {
       return;
     }
 
+    const done = readDoneIds();
+
     for (const p of players) {
+      const key = `p:${p.id}`;
+      if (done.has(key)) continue;          // 前回すでに移した分
       const { id, created_date, ...payload } = p;
       await base44.entities.Player.create(payload);
+      markDone(done, key);
     }
 
     for (const a of analyses) {
+      const key = `a:${a.id}`;
+      if (done.has(key)) continue;
       const { id, created_date, ...payload } = a;
       await base44.entities.Analysis.create({
         ...payload,
         local_id: id, // 端末内の動画・骨格を引くためのキー
         performed_date: created_date, // created_date はサーバー採番になるため元の日時を残す
       });
+      markDone(done, key);
     }
 
     localStorage.setItem(MIGRATED_FLAG, '1');
     // localStorage は消さない。移行が想定どおりでなかったときの唯一の控えになる
   } catch (e) {
-    // 失敗してもフラグは立てない（次回ログインで再挑戦する）
+    // 失敗してもフラグは立てない（次回ログインで再挑戦する）。
+    // 済んだ分は MIGRATED_IDS に記録済みなので、二重にはならない。
     console.error('旧データの移行に失敗:', e);
   }
 }

@@ -16,6 +16,10 @@ import paths
 
 MODEL = paths.MODEL_PATH
 dev = 'cuda' if torch.cuda.is_available() else 'cpu'
+
+# マスクの「細長さ」の上限（短辺÷長辺）。これを超えたら竹刀とみなさない。
+# 人が付けた印で調整した値（tune_threshold.py）。
+ELONGATION_MAX = float(os.environ.get('KENDO_SHINAI_ELONGATION', '0.60'))
 _net = None
 
 
@@ -79,7 +83,10 @@ def detect(frame, pose, w, h, thr=0.5):
     pts = np.stack([px, py], 1)
     mean = pts.mean(0)
     _, sv, vt = np.linalg.svd(pts - mean, full_matrices=False)
-    if sv[0] < 1e-6 or (sv[1] / sv[0]) > 0.45:      # 細長くない＝竹刀ではない
+    # 細長くない＝竹刀ではない。0.45 だと、竹刀がこちらを向いて短く写った場面や
+    # マスクがにじんだ場面で、正しい竹刀まで捨てていた（実測: 全体の精度 60%→73%、
+    # 出したものの正しさ 90%→92%）。人が付けた印で調整した値。
+    if sv[0] < 1e-6 or (sv[1] / sv[0]) > ELONGATION_MAX:
         return None
     d = vt[0]
     t = (pts - mean) @ d

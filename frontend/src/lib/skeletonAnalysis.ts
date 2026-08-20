@@ -307,9 +307,15 @@ export function analyzeSkeleton(frames: Frame[], { ageCategory = 'adult', templa
   let tai = catAvg(taiItems);
   let shin = catAvg(shinItems);
 
-  // 子供（小学生以下）は基本重視で厳しめに評価
+  // 子供（小学生以下）は基本重視で厳しめに評価する。
+  //
+  // 以前は Math.min(70, s * 0.85) と上限70を設けていたが、これには2つの弊害があった:
+  //   ・上位項目がすべて70に張り付き、良い動きと非常に良い動きを区別できない（実測で7項目が70）
+  //   ・「八段の理想に近い」の講評が78点以上なので、子供には一生出ない
+  //   ・中心・タイミング等（心技体スコアの合成）が基準60を割り、駆け引き4項目が全滅する
+  // 上限は外し、0.85倍の厳しさだけ残す。満点の動きなら85点まで届き、講評も出る。
   if (ageCategory === 'child') {
-    const strict = (s: number) => Math.min(70, round(s * 0.85));
+    const strict = (s: number) => round(s * 0.85);
     [giItems, taiItems, shinItems].forEach((items) => items.forEach((i) => { i.score = strict(i.score); }));
     gi = catAvg(giItems); tai = catAvg(taiItems); shin = catAvg(shinItems);
   }

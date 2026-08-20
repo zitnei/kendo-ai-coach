@@ -16,20 +16,30 @@ function poseAt(frame: Frame, idx: number): Pose | null {
   return null;
 }
 
+/** その選手の剣先（0〜1に正規化した画面座標）。取れていないコマは null。 */
+function shinaiTipAt(frame: Frame, idx: number): { x: number; y: number } | null {
+  const s = (frame as any)?.shinai;
+  if (!Array.isArray(s) || !s[idx]) return null;
+  const tip = s[idx].tip;
+  return tip && typeof tip.x === 'number' ? tip : null;
+}
+
 export type Tech = '面' | '小手' | '胴';
 export type Cat3 = 'shikake' | 'oji' | 'hiki';
-export interface Strike { t: number; frame: number; tech: Tech; cat: Cat3; chance: string | null; }
-export interface TechCount { men: number; kote: number; do: number; }
+// tech は剣先が取れなかったコマでは null（部位不明）。当てずっぽうで埋めない。
+export interface Strike { t: number; frame: number; tech: Tech | null; cat: Cat3; chance: string | null; }
+export interface TechCount { men: number; kote: number; do: number; unknown: number; }
 export interface MatchAnalysis {
   estimated: true;              // すべて推定であることの明示フラグ
   hasOpponent: boolean;         // 相手の骨格が使えたか（好機・応じ技の推定精度に影響）
   durationSec: number;          // 解析対象のおおよその秒数
   strikeCount: number;
   strikes: Strike[];
-  bySimple: { men: number; kote: number; do: number; kotemen: number };
+  bySimple: { men: number; kote: number; do: number; unknown: number; kotemen: number };
   byCategory: { shikake: TechCount; oji: TechCount; hiki: TechCount };
   chances: { debana: number; itsuki: number; uke: number; ato: number; sagari: number; unknown: number };
   zanshinCount: number;         // 決める力＝打突後に静止（残心）できた回数
+  zanshinAt: number[];          // 残心が取れた時刻（秒）
   maai: number | null;          // 間合＝相手との平均水平距離（正規化, 相手がいる時のみ）
   maaiZone: '遠間' | '一足一刀' | '近間' | null;   // 間合の帯（正規化距離からのおおまかな分類）
   maaiStability: number | null; // 間合の安定度（時系列のブレの少なさ, 0-100）
@@ -135,11 +145,49 @@ function detectStrikePeaks(wristY: number[], scale: number[], fps: number): numb
   return peaks;
 }
 
-// 打突時の拳の高さ（自分の鼻/肩/腰に対する相対位置）から技を推定する（あくまで推定）。
-function estimateTech(wristY: number, noseY: number, shoulderY: number, hipY: number): Tech {
-  if (wristY <= (noseY + shoulderY) / 2) return '面';   // 拳が顔〜肩より高い＝上段の打ち＝面
-  if (wristY <= (shoulderY + hipY) / 2) return '小手';   // 肩〜腰の中間＝小手
-  return '胴';                                           // 腰より低い＝胴
+/**
+ * 打突部位（面・小手・胴）を、剣先が相手のどこを向いているかで判定する。
+ *
+ * 拳の高さだけでは判定できない。面を打っても小手を打っても、拳は胸のあたりに来るからで、
+ * 拳が顔より高くなることは接触時にはほとんど無い。以前はその方式だったため、
+ * 面がほぼ0本になり、残りが全部「胴」に落ちていた（実測: 面1本に対し胴13本）。
+ *
+ * 剣先が取れないコマは null を返し、部位不明として扱う。剣道の指導者が見るので、
+ * 当てずっぽうで「胴」と出すより「分からなかった」と示す方がよい。
+ */
+function estimateTechByTip(
+  tip: { x: number; y: number },
+  oppPose: Pose | null,
+): Tech | null {
+  if (!oppPose) return null;
+  const head = vis(oppPose.nose) ? oppPose.nose.y : null;
+  const shMid = mid(oppPose.left_shoulder, oppPose.right_shoulder);
+  const hipMid = mid(oppPose.left_hip, oppPose.right_hip);
+  if (head == null || !shMid || !hipMid) return null;
+
+  // 相手の体で、各部位のおおよその高さを作る
+  const men = head;                                  // 面＝頭
+  const kote = (shMid.y + hipMid.y) / 2;             // 小手＝構えた手元＝胸〜腹の高さ
+  const dou = hipMid.y;                              // 胴＝胴台＝腰のあたり
+  const torso = Math.abs(hipMid.y - shMid.y) || 0.1;
+
+  const cands: Array<[Tech, number]> = [['面', men], ['小手', kote], ['胴', dou]];
+  let best: Tech | null = null;
+  let bestD = Infinity;
+  for (const [name, y] of cands) {
+    const d = Math.abs(tip.y - y);
+    if (d < bestD) { bestD = d; best = name; }
+  }
+  // どの部位からも胴体1つ分以上離れていたら、相手を打っていない（空振り・構え直し）
+  if (bestD > torso) return null;
+  return best;
+}
+
+// 剣先が取れないときの控え。拳の高さでは面と小手を区別できないので、
+// 「高い打ち（面か小手）」と「低い打ち（胴）」しか言えない。断定はしない。
+function estimateTechFallback(wristY: number, shoulderY: number, hipY: number): Tech | null {
+  if (wristY > hipY + (hipY - shoulderY) * 0.3) return '胴';
+  return null;                                        // 面か小手かは剣先が無いと分からない
 }
 
 export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0): MatchAnalysis {
@@ -159,7 +207,12 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0): MatchAna
 
   const strikes: Strike[] = [];
   for (const i of peaks) {
-    const tech = estimateTech(s.wristY[i], s.noseY[i], s.shoulderY[i], s.hipY[i]);
+    // 部位は剣先で判定する。剣先が取れないコマは控えの判定にまわし、
+    // それでも分からなければ null（部位不明）のままにする。
+    const myTip = shinaiTipAt(frames[i], playerIdx);
+    const oppPose = poseAt(frames[i], 1 - playerIdx);
+    const tech = (myTip ? estimateTechByTip(myTip, oppPose) : null)
+      ?? estimateTechFallback(s.wristY[i], s.shoulderY[i], s.hipY[i]);
     // 前進/後退（打突直前→直後の重心移動を、相手方向に射影）
     const wPre = Math.round(fps * 0.3);
     const before = s.hipX[Math.max(0, i - wPre)];
@@ -192,11 +245,12 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0): MatchAna
   }
 
   // 集計
-  const zero: TechCount = { men: 0, kote: 0, do: 0 };
+  const zero: TechCount = { men: 0, kote: 0, do: 0, unknown: 0 };
   const byCategory = { shikake: { ...zero }, oji: { ...zero }, hiki: { ...zero } };
-  const bySimple = { men: 0, kote: 0, do: 0, kotemen: 0 };
+  const bySimple = { men: 0, kote: 0, do: 0, unknown: 0, kotemen: 0 };
   const chances = { debana: 0, itsuki: 0, uke: 0, ato: 0, sagari: 0, unknown: 0 };
-  const techKey = (t: Tech): keyof TechCount => (t === '面' ? 'men' : t === '小手' ? 'kote' : 'do');
+  const techKey = (t: Tech | null): keyof TechCount =>
+    (t === '面' ? 'men' : t === '小手' ? 'kote' : t === '胴' ? 'do' : 'unknown');
   strikes.forEach((st, idx) => {
     byCategory[st.cat][techKey(st.tech)]++;
     bySimple[techKey(st.tech)]++;
@@ -210,12 +264,13 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0): MatchAna
   // 決める力＝残心: 打突後 ~0.6秒、重心の動きが小さければ残心ありとみなす
   const zanshinWin = Math.round(fps * 0.6);
   let zanshinCount = 0;
+  const zanshinAt: number[] = [];   // 残心が取れた打突の時刻（動画のどこかを示すため）
   for (const st of strikes) {
     const a = st.frame + 2;
     const b = Math.min(s.hipX.length - 1, a + zanshinWin);
     let mv = 0;
     for (let j = a + 1; j <= b; j++) mv = Math.max(mv, Math.abs(s.hipX[j] - s.hipX[j - 1]));
-    if (b > a && mv < 0.02) zanshinCount++;
+    if (b > a && mv < 0.02) { zanshinCount++; zanshinAt.push(+(a / (fps || 10)).toFixed(1)); }
   }
   // 間合: 相手がいれば水平距離の平均・帯分類・安定度（時系列のブレ）
   let maai: number | null = null;
@@ -231,7 +286,7 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0): MatchAna
     maaiStability = Math.round(Math.max(0, Math.min(100, 100 - Math.sqrt(variance) * 400)));
   }
   // 力（カウント）: 観る=判定困難(null) / 攻め=仕掛け技数 / 打つ=打突数 / 決める=残心数
-  const shikakeCount = byCategory.shikake.men + byCategory.shikake.kote + byCategory.shikake.do;
+  const shikakeCount = byCategory.shikake.men + byCategory.shikake.kote + byCategory.shikake.do + byCategory.shikake.unknown;
   const powers = { miru: null as number | null, semeru: shikakeCount, utsu: strikes.length, kimeru: zanshinCount };
 
   return {
@@ -244,6 +299,7 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0): MatchAna
     byCategory,
     chances,
     zanshinCount,
+    zanshinAt,
     maai,
     maaiZone,
     maaiStability,
@@ -283,6 +339,12 @@ export interface ChecklistItem {
   label: string;
   achieved: boolean;
   detail: string; // 判定根拠（スコアや回数）を短く表示するための文字列
+  /**
+   * 動画のどこでできたか（秒）。指導者が「その場面」をすぐ再生できるようにする。
+   * 好機・技は打突の時刻、決める力は残心が取れた時刻。
+   * 中心・間合・心などは動画全体から出す評価なので空にする（特定の瞬間が無い）。
+   */
+  moments: number[];
 }
 export interface Checklist {
   items: ChecklistItem[];
@@ -293,31 +355,39 @@ export interface Checklist {
 
 const PASS = 60; // スコア系のしきい値
 
+/** 技の本数。部位（面/小手/胴）が分からなくても「打った」ことは分かるので数に入れる。 */
+const countCat = (c: TechCount) => c.men + c.kote + c.do + c.unknown;
+
 export function computeChecklist(named: Record<string, number>, match: MatchAnalysis): Checklist {
   const elements = computeElements(named, match);
   const abilities = computeAbilities(named);
 
+  // 各項目が「動画のどこでできたか」。指導者がその場面をすぐ再生できるようにする。
+  const atChance = (k: string) => match.strikes.filter((x) => x.chance === k).map((x) => x.t);
+  const atCat = (k: Cat3) => match.strikes.filter((x) => x.cat === k).map((x) => x.t);
+  const allStrikes = match.strikes.map((x) => x.t);
+
   const items: ChecklistItem[] = [
-    // 1. 4つの争い
-    { group: 'element', key: 'center', label: '中心', achieved: elements.center.score >= PASS, detail: `${elements.center.score}点` },
-    { group: 'element', key: 'distance', label: '距離', achieved: (elements.distance.stabilityScore ?? 0) >= PASS, detail: elements.distance.value != null ? `${elements.distance.zone}・安定度${elements.distance.stabilityScore}` : '相手なしのため参考値' },
-    { group: 'element', key: 'timing', label: 'タイミング', achieved: elements.timing.score >= PASS, detail: `${elements.timing.score}点` },
-    { group: 'element', key: 'mental', label: 'メンタリー（心）', achieved: elements.mental.score >= PASS, detail: `${elements.mental.score}点` },
-    // 2. 相手を崩す4つの力（見る/動かす/打つ/決める）
-    { group: 'power', key: 'miru', label: '見る力', achieved: (abilities.miru ?? 0) >= PASS, detail: `${abilities.miru ?? '-'}点` },
-    { group: 'power', key: 'ugokasu', label: '動かす力', achieved: abilities.semeru >= PASS, detail: `${abilities.semeru}点` },
-    { group: 'power', key: 'utsu', label: '打つ力', achieved: abilities.utsu >= PASS, detail: `${abilities.utsu}点` },
-    { group: 'power', key: 'kimeru', label: '決める力', achieved: abilities.kimeru >= PASS, detail: `${abilities.kimeru}点` },
-    // 3. 打突の絶好のチャンス5つ（試合中に1回でも捉えられていれば1点）
-    { group: 'chance', key: 'debana', label: '出頭（出ようとした瞬間）', achieved: match.chances.debana > 0, detail: `${match.chances.debana}回` },
-    { group: 'chance', key: 'itsuki', label: '居つき（迷った瞬間）', achieved: match.chances.itsuki > 0, detail: `${match.chances.itsuki}回` },
-    { group: 'chance', key: 'uke', label: '受け（攻めを受けた瞬間）', achieved: match.chances.uke > 0, detail: `${match.chances.uke}回` },
-    { group: 'chance', key: 'ato', label: '打った後（二段技）', achieved: match.chances.ato > 0, detail: `${match.chances.ato}回` },
-    { group: 'chance', key: 'sagari', label: '下がり（相手が下がった瞬間）', achieved: match.chances.sagari > 0, detail: `${match.chances.sagari}回` },
-    // 4. 技の3種類（試合中に1回でも出ていれば1点）
-    { group: 'technique', key: 'shikake', label: '仕掛け技', achieved: match.byCategory.shikake.men + match.byCategory.shikake.kote + match.byCategory.shikake.do > 0, detail: `${match.byCategory.shikake.men + match.byCategory.shikake.kote + match.byCategory.shikake.do}本` },
-    { group: 'technique', key: 'oji', label: '応じ技', achieved: match.byCategory.oji.men + match.byCategory.oji.kote + match.byCategory.oji.do > 0, detail: `${match.byCategory.oji.men + match.byCategory.oji.kote + match.byCategory.oji.do}本` },
-    { group: 'technique', key: 'hiki', label: '引き技', achieved: match.byCategory.hiki.men + match.byCategory.hiki.kote + match.byCategory.hiki.do > 0, detail: `${match.byCategory.hiki.men + match.byCategory.hiki.kote + match.byCategory.hiki.do}本` },
+    // 1. 駆け引きの4ポイント（動画全体から出す評価なので、特定の瞬間は無い）
+    { group: 'element', key: 'center', label: '中心', achieved: elements.center.score >= PASS, detail: `${elements.center.score}点`, moments: [] },
+    { group: 'element', key: 'distance', label: '間合', achieved: (elements.distance.stabilityScore ?? 0) >= PASS, detail: elements.distance.value != null ? `${elements.distance.zone}・安定度${elements.distance.stabilityScore}` : '相手なしのため参考値', moments: [] },
+    { group: 'element', key: 'timing', label: '時間（タイミング）', achieved: elements.timing.score >= PASS, detail: `${elements.timing.score}点`, moments: atChance('debana') },
+    { group: 'element', key: 'mental', label: '心・戦略', achieved: elements.mental.score >= PASS, detail: `${elements.mental.score}点`, moments: [] },
+    // 2. 剣道の力
+    { group: 'power', key: 'miru', label: '観る力', achieved: (abilities.miru ?? 0) >= PASS, detail: `${abilities.miru ?? '-'}点`, moments: [] },
+    { group: 'power', key: 'ugokasu', label: '動かす力（攻め）', achieved: abilities.semeru >= PASS, detail: `${abilities.semeru}点`, moments: atCat('shikake') },
+    { group: 'power', key: 'utsu', label: '打つ力（打突）', achieved: abilities.utsu >= PASS, detail: `${abilities.utsu}点`, moments: allStrikes },
+    { group: 'power', key: 'kimeru', label: '決める力（残心）', achieved: abilities.kimeru >= PASS, detail: `${abilities.kimeru}点`, moments: match.zanshinAt },
+    // 3. 打突の好機（試合中に1回でも捉えられていれば1点）
+    { group: 'chance', key: 'debana', label: '出頭', achieved: match.chances.debana > 0, detail: `${match.chances.debana}回`, moments: atChance('debana') },
+    { group: 'chance', key: 'itsuki', label: '居付いたところ', achieved: match.chances.itsuki > 0, detail: `${match.chances.itsuki}回`, moments: atChance('itsuki') },
+    { group: 'chance', key: 'uke', label: '受けたところ', achieved: match.chances.uke > 0, detail: `${match.chances.uke}回`, moments: atChance('uke') },
+    { group: 'chance', key: 'ato', label: '打った後', achieved: match.chances.ato > 0, detail: `${match.chances.ato}回`, moments: atChance('ato') },
+    { group: 'chance', key: 'sagari', label: '下がったところ', achieved: match.chances.sagari > 0, detail: `${match.chances.sagari}回`, moments: atChance('sagari') },
+    // 4. 技の種類（試合中に1回でも出ていれば1点）
+    { group: 'technique', key: 'shikake', label: '仕掛け技', achieved: countCat(match.byCategory.shikake) > 0, detail: `${countCat(match.byCategory.shikake)}本`, moments: atCat('shikake') },
+    { group: 'technique', key: 'oji', label: '応じ技', achieved: countCat(match.byCategory.oji) > 0, detail: `${countCat(match.byCategory.oji)}本`, moments: atCat('oji') },
+    { group: 'technique', key: 'hiki', label: '引き技', achieved: countCat(match.byCategory.hiki) > 0, detail: `${countCat(match.byCategory.hiki)}本`, moments: atCat('hiki') },
   ];
 
   const byGroup = {} as Checklist['byGroup'];
