@@ -115,6 +115,35 @@ const STRIKE_RAISE_THR = 0.25;      // 打つ直前の振りかぶり量（胴�
 const OPP_STILL_THR = 0.05;         // これ未満の移動量なら「居ついた（動いていない）」
 const OPP_RETREAT_THR = 0.13;       // これを超えて退がったら「下がったところ」
 
+// 打突が成立しうる相手との距離の上限（胴体長に対する比）。
+// 竹刀は身長のおよそ0.7倍、胴体長（肩〜腰）に対しては約3倍。二人が向かい合って
+// 竹刀が届くのは、互いの体の中心が胴体長の6倍程度までのとき。余裕を見て 7 とする。
+// これより離れていれば、どんな動きも相手への打突ではない。
+const STRIKE_RANGE_BODY = 7.0;
+
+/**
+ * その瞬間、相手が打てる距離にいるか。
+ *
+ * 相手がそのコマで実際に写っていることを必須にする。buildSignals は骨格が
+ * 取れないコマで直前の値を持ち越すため、それだけを見ると「相手が画面外なのに
+ * すぐ近くにいる」と誤判定する（入場中の腕の動きが打突として残っていた原因）。
+ */
+function withinStrikingRange(
+  frames: Frame[],
+  s: ReturnType<typeof buildSignals>,
+  opp: ReturnType<typeof buildSignals>,
+  i: number,
+  playerIdx: number,
+): boolean {
+  const me = poseAt(frames[i], playerIdx);
+  const other = poseAt(frames[i], 1 - playerIdx);
+  if (!me || !other) return false;          // 二人そろって写っている時だけ
+  const sc = s.scale[i] > 0.01 ? s.scale[i] : 0.15;
+  const dx = Math.abs(opp.hipX[i] - s.hipX[i]);
+  const dy = Math.abs(opp.hipY[i] - s.hipY[i]);
+  return Math.hypot(dx, dy) / sc <= STRIKE_RANGE_BODY;
+}
+
 // 下向き拳速度のピークを、最小間隔・しきい値つきで打突として検出する。
 // 速度も振りかぶり量も胴体長で正規化するので、寄りの映像でも引きの映像でも同じ基準になる。
 function detectStrikePeaks(wristY: number[], scale: number[], fps: number): number[] {
@@ -207,6 +236,14 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0): MatchAna
 
   const strikes: Strike[] = [];
   for (const i of peaks) {
+    // 相手が打てる距離にいるコマだけを打突とみなす。
+    //
+    // 剣道では、相手のいない場所に打突は無い。この条件が無かったため、
+    // 入場・位置取りで一人で歩いている場面の腕の動きまで打突と数えていた
+    // （実測: 目視した6箇所すべてが打突ではなく、相手は画面外か遠方だった。
+    //   2分の試合で28〜31本、最短0.5秒間隔という非現実的な数になっていた）。
+    if (!withinStrikingRange(frames, s, opp, i, playerIdx)) continue;
+
     // 部位は剣先で判定する。剣先が取れないコマは控えの判定にまわし、
     // それでも分からなければ null（部位不明）のままにする。
     const myTip = shinaiTipAt(frames[i], playerIdx);

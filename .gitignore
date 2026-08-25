@@ -45,3 +45,4 @@ base44/.app.jsonc
 # 骨格追跡の中間出力（動画ごとに作り直せる。try_track.py が生成）
 backend/shinai/try_frames.json
 backend/shinai/try_frames_shinai.json
+backend/shinai/try_frames_*.json
