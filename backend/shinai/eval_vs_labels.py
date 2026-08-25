@@ -27,6 +27,30 @@ TIP_OK = float(os.environ.get('KENDO_TIP_TOL', '0.5'))    # 肩〜腰の何倍�
 LEN_MIN, LEN_MAX = 1.0, 5.0                               # 誤クリックを除く範囲
 
 
+def labeled_video():
+    """印を付けた動画。印のファイルに記録してあるものを使う。
+
+    paths.videos()[0]（フォルダ内の名前順の先頭）を使ってはいけない。
+    動画を1本足しただけで「先頭」が入れ替わり、別の動画の映像に対して
+    この印を当てることになる。実際にそれで精度が0%と出た。
+    ファイル名だけ突き合わせるのは、PCが変わってフォルダの場所が
+    変わっても動くようにするため。
+    """
+    try:
+        rec = json.load(open(LABELS, encoding='utf-8')).get('video')
+    except Exception:
+        rec = None
+    if rec and os.path.exists(rec):
+        return rec
+    if rec:
+        name = os.path.basename(rec)
+        for v in paths.videos():
+            if os.path.basename(v) == name:
+                return v
+        print('印を付けた動画が見つかりません: %s' % name)
+    return (paths.videos() or [''])[0]
+
+
 def load_truth(only_holdout=False):
     d = json.load(open(LABELS, encoding='utf-8'))
     hold = None
@@ -109,7 +133,7 @@ def main():
     print('  剣先が「近い」の基準: 肩〜腰の %.1f 倍以内' % TIP_OK)
 
     frames = json.load(open(L.FRAMES, encoding='utf-8'))['frames']
-    cap = cv2.VideoCapture(L.VIDEO)
+    cap = cv2.VideoCapture(labeled_video())
     vfps = cap.get(cv2.CAP_PROP_FPS) or 30
     W = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     H = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))

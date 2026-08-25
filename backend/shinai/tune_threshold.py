@@ -13,6 +13,7 @@ sys.stdout.reconfigure(encoding='utf-8')
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import infer_shinai as I
 import label_tool as L
+import eval_vs_labels as _E
 import paths
 
 LABELS = os.path.join(paths.MODEL_DIR, 'real_labels.json')
@@ -43,7 +44,7 @@ def probs_for(truth):
     import cv2
     import torch
     frames = json.load(open(L.FRAMES, encoding='utf-8'))['frames']
-    cap = cv2.VideoCapture(L.VIDEO)
+    cap = cv2.VideoCapture(_E.labeled_video())
     vfps = cap.get(cv2.CAP_PROP_FPS) or 30
     W = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     H = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))

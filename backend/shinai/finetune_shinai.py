@@ -67,7 +67,7 @@ def build_real_dataset(exclude=None):
     if exclude:
         items = [x for x in items if (x['time'], x['player']) not in exclude]
     frames = json.load(open(L.FRAMES, encoding='utf-8'))['frames']
-    cap = cv2.VideoCapture(L.VIDEO)
+    cap = cv2.VideoCapture(_E.labeled_video())
     vfps = cap.get(cv2.CAP_PROP_FPS) or 30
     W = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     H = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
