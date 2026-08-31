@@ -73,6 +73,19 @@ export function computeElements(named: Record<string, number>, match: MatchAnaly
   return { center, distance, timing, mental };
 }
 
+/**
+ * 腰が1コマ（0.1秒）で動いてよい上限。胴体の長さに対する比。
+ *
+ * 1.5倍は秒速約8mにあたる。剣道の踏み込みでも腰（重心）が秒速5mを超えることは
+ * なく、これを超えたコマは追跡が別人に乗り換えたと判断できる。
+ *
+ * 実測（6本・12667コマ）では、この量の分布が完全に2つに割れていた:
+ *   中央 0.06倍（人の動き） / 上位10% 3.33倍以上（乗り換え）
+ * 境を 1.0〜2.0 のどこに置いても該当コマ数は 15.6%〜12.9% としか動かないので、
+ * この値の選び方は結果を左右しない。
+ */
+const MAX_HIP_MOVE_BODY = 1.5;
+
 // 拳の高さ信号（小さいほど高い）と、下向き速度のピーク＝打突を検出するための系列を作る。
 function buildSignals(frames: Frame[], idx: number) {
   const wristY: number[] = [];
@@ -84,16 +97,33 @@ function buildSignals(frames: Frame[], idx: number) {
   // 試合の引き映像では選手が小さく写り、同じ打突でも画面上の移動量は小さくなる。
   // 画面基準の絶対値でしきい値を引くと打突を取りこぼすため、この値で正規化する。
   const scale: number[] = [];
+  // 追跡が別人に乗り換えたコマ。人体にあり得ない速さで腰が動いたことで分かる。
+  // ここを見分けないと、乗り換えの瞬間に拳が飛ぶのを「打突」と数えてしまう
+  // （実測: 検出した打突の41〜82%が、このコマと重なっていた）。
+  const jumped: boolean[] = [];
   let cW = 0.5, cHx = 0.5, cN = 0.3, cSh = 0.4, cHy = 0.6, cSc = 0.15, seen = false;
-  for (const fr of frames) {
+  let prevHip: { x: number; y: number } | null = null;
+  let prevIdx = -2;
+  for (let fi = 0; fi < frames.length; fi++) {
+    const fr = frames[fi];
     const p = poseAt(fr, idx);
+    let jump = false;
     if (p) {
       seen = true;
       if (vis(p.left_wrist) && vis(p.right_wrist)) cW = (p.left_wrist.y + p.right_wrist.y) / 2;
       else if (vis(p.left_wrist)) cW = p.left_wrist.y;
       else if (vis(p.right_wrist)) cW = p.right_wrist.y;
       const hipMid = mid(p.left_hip, p.right_hip);
-      if (hipMid) { cHx = hipMid.x; cHy = hipMid.y; }
+      if (hipMid) {
+        // 1コマ前も骨格が取れていたときだけ比べる。間が空いていれば
+        // 大きく動いて当たり前なので、飛んだとは言えない。
+        if (prevHip && prevIdx === fi - 1) {
+          const moved = Math.hypot(hipMid.x - prevHip.x, hipMid.y - prevHip.y);
+          if (moved / (cSc > 0.01 ? cSc : 0.15) > MAX_HIP_MOVE_BODY) jump = true;
+        }
+        prevHip = hipMid; prevIdx = fi;
+        cHx = hipMid.x; cHy = hipMid.y;
+      }
       if (vis(p.nose)) cN = p.nose.y;
       const shMid = mid(p.left_shoulder, p.right_shoulder);
       if (shMid) cSh = shMid.y;
@@ -102,24 +132,41 @@ function buildSignals(frames: Frame[], idx: number) {
         if (torso > 0.01) cSc = torso;   // 極端に小さい値は誤検出なので前の値を保つ
       }
     }
-    wristY.push(cW); hipX.push(cHx); noseY.push(cN); shoulderY.push(cSh); hipY.push(cHy); scale.push(cSc);
+    wristY.push(cW); hipX.push(cHx); noseY.push(cN); shoulderY.push(cSh); hipY.push(cHy);
+    scale.push(cSc); jumped.push(jump);
   }
-  return { wristY, hipX, noseY, shoulderY, hipY, scale, seen };
+  return { wristY, hipX, noseY, shoulderY, hipY, scale, jumped, seen };
 }
 
-// 打突判定のしきい値（すべて「胴体の長さ」に対する比）。
-// 画面上の絶対値で引くと、選手が小さく写る試合映像で打突を全て取りこぼす。
-const STRIKE_VELOCITY_THR = 0.12;   // 1フレームあたりの拳の落下量（胴体長比）
-const STRIKE_RAISE_THR = 0.25;      // 打つ直前の振りかぶり量（胴体長比）
-// 相手の状態（好機の判定）も同じく胴体長比で見る。
-const OPP_STILL_THR = 0.05;         // これ未満の移動量なら「居ついた（動いていない）」
-const OPP_RETREAT_THR = 0.13;       // これを超えて退がったら「下がったところ」
+/**
+ * 打突判定のしきい値。長さは「胴体の長さ（肩〜腰）」に対する比で持つ。
+ * 画面上の絶対値で引くと、選手が小さく写る試合映像で打突を全て取りこぼす。
+ *
+ * 1つの物にまとめてあるのは、人が付けた正解と突き合わせて総当たりで調整する
+ * ため（frontend/scripts/tune_strikes.mjs）。既定値はアプリが使う値そのもので、
+ * 調整で確かめた値以外に書き換えないこと。
+ */
+export const STRIKE_TUNING = {
+  velocity: 0.12,     // 1フレームあたりの拳の落下量（胴体長比）
+  raise: 0.25,        // 打つ直前の振りかぶり量（胴体長比）
+  minSepSec: 0.45,    // 打突と打突の最小間隔（秒）。連打の誤検出を防ぐ
+  // 打突が成立しうる相手との距離の上限（胴体長に対する比）。
+  // 竹刀は身長のおよそ0.7倍、胴体長（肩〜腰）に対しては約3倍。二人が向かい合って
+  // 竹刀が届くのは、互いの体の中心が胴体長の6倍程度までのとき。余裕を見て 7 とする。
+  // これより離れていれば、どんな動きも相手への打突ではない。
+  rangeBody: 7.0,
+  // 相手の状態（好機の判定）も同じく胴体長比で見る。
+  oppStill: 0.05,     // これ未満の移動量なら「居ついた（動いていない）」
+  oppRetreat: 0.13,   // これを超えて退がったら「下がったところ」
+};
 
-// 打突が成立しうる相手との距離の上限（胴体長に対する比）。
-// 竹刀は身長のおよそ0.7倍、胴体長（肩〜腰）に対しては約3倍。二人が向かい合って
-// 竹刀が届くのは、互いの体の中心が胴体長の6倍程度までのとき。余裕を見て 7 とする。
-// これより離れていれば、どんな動きも相手への打突ではない。
-const STRIKE_RANGE_BODY = 7.0;
+/** 前後2コマ（±0.2秒）に、追跡の乗り換えがあったか。 */
+function jumpedNear(jumped: boolean[], i: number, half = 2): boolean {
+  for (let j = Math.max(0, i - half); j <= Math.min(jumped.length - 1, i + half); j++) {
+    if (jumped[j]) return true;
+  }
+  return false;
+}
 
 /**
  * その瞬間、相手が打てる距離にいるか。
@@ -141,7 +188,7 @@ function withinStrikingRange(
   const sc = s.scale[i] > 0.01 ? s.scale[i] : 0.15;
   const dx = Math.abs(opp.hipX[i] - s.hipX[i]);
   const dy = Math.abs(opp.hipY[i] - s.hipY[i]);
-  return Math.hypot(dx, dy) / sc <= STRIKE_RANGE_BODY;
+  return Math.hypot(dx, dy) / sc <= STRIKE_TUNING.rangeBody;
 }
 
 // 下向き拳速度のピークを、最小間隔・しきい値つきで打突として検出する。
@@ -153,17 +200,17 @@ function detectStrikePeaks(wristY: number[], scale: number[], fps: number): numb
   const dv: number[] = [0];
   // 正=拳が下がる（打ち下ろし）。胴体長で割って「体格に対する落下量」にする。
   for (let i = 1; i < n; i++) dv.push((wristY[i] - wristY[i - 1]) / sc(i));
-  const minSep = Math.max(3, Math.round(fps * 0.45));   // 打突間の最小間隔（連打の誤検出防止）
+  const minSep = Math.max(3, Math.round(fps * STRIKE_TUNING.minSepSec));   // 打突間の最小間隔（連打の誤検出防止）
   const half = 2;
   const peaks: number[] = [];
   for (let i = half; i < n - half; i++) {
-    if (dv[i] < STRIKE_VELOCITY_THR) continue;
+    if (dv[i] < STRIKE_TUNING.velocity) continue;
     let isMax = true;
     for (let j = i - half; j <= i + half; j++) if (dv[j] > dv[i]) { isMax = false; break; }
     if (!isMax) continue;
     // 直前に「振りかぶり（拳が上がった＝yが小さくなった）」があるか
     const preLo = Math.min(...wristY.slice(Math.max(0, i - Math.round(fps * 0.8)), i + 1));
-    const raised = (wristY[i] - preLo) / sc(i) > STRIKE_RAISE_THR;
+    const raised = (wristY[i] - preLo) / sc(i) > STRIKE_TUNING.raise;
     if (!raised) continue;
     if (peaks.length && i - peaks[peaks.length - 1] < minSep) {
       if (dv[i] > dv[peaks[peaks.length - 1]]) peaks[peaks.length - 1] = i; // 近接時は強い方
@@ -244,6 +291,10 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0): MatchAna
     //   2分の試合で28〜31本、最短0.5秒間隔という非現実的な数になっていた）。
     if (!withinStrikingRange(frames, s, opp, i, playerIdx)) continue;
 
+    // 追跡が別人に乗り換えた前後のコマは、拳の動きが本人のものではない。
+    // 前後2コマ（±0.2秒）に乗り換えがあれば打突として数えない。
+    if (jumpedNear(s.jumped, i)) continue;
+
     // 部位は剣先で判定する。剣先が取れないコマは控えの判定にまわし、
     // それでも分からなければ null（部位不明）のままにする。
     const myTip = shinaiTipAt(frames[i], playerIdx);
@@ -264,7 +315,9 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0): MatchAna
 
     // 打突の好機（相手情報が要る。無い場合は unknown 扱い）
     let chance: string | null = null;
-    if (hasOpponent) {
+    // 相手側の追跡が乗り換えていたら、相手の速度は本人のものではないので
+    // 好機を決められない。当てずっぽうで「居つき」等と出すより正直な方がよい。
+    if (hasOpponent && !jumpedNear(opp.jumped, i)) {
       // 相手の動きも胴体長で正規化する。画面上の絶対値で見ると、小さく写る相手は
       // 常に「動いていない」と判定され、好機がすべて「居つき」に偏ってしまう。
       const oppSc = opp.scale[i] > 0.01 ? opp.scale[i] : 0.15;
@@ -274,8 +327,8 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0): MatchAna
       const oppStartsSoon = oppPeaks.some((op) => op - i >= 0 && op - i <= Math.round(fps * 0.5));
       if (oppJustStruck) chance = 'ato';               // 相手が打った後
       else if (oppStartsSoon) chance = 'debana';       // 相手の出頭（打ち始め）を捉えた
-      else if (oppAdvance > OPP_RETREAT_THR) chance = 'sagari';  // 相手が下がったところ
-      else if (oppVel < OPP_STILL_THR) chance = 'itsuki';        // 相手が居ついた（動かない）
+      else if (oppAdvance > STRIKE_TUNING.oppRetreat) chance = 'sagari';  // 相手が下がったところ
+      else if (oppVel < STRIKE_TUNING.oppStill) chance = 'itsuki';        // 相手が居ついた（動かない）
       else chance = 'uke';                             // それ以外（受け止め等）※粗い推定
     }
     strikes.push({ t: +(i / (fps || 10)).toFixed(1), frame: i, tech, cat, chance });

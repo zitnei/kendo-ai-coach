@@ -6,7 +6,7 @@
 本体（backend/main.py）でも同じことを shinai_detect.annotate が行うが、
 こちらは手元の骨格データに後付けするための道具。分析ロジックの検証に使う。
 
-    py -3 add_shinai_to_frames.py [出力先]
+    py -3 add_shinai_to_frames.py [出力先] [動画] [骨格json]
 """
 import json, os, sys
 
@@ -16,16 +16,22 @@ sys.stdout.reconfigure(encoding='utf-8')
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import infer_shinai as I
 import label_tool as L
+from eval_vs_labels import labeled_video
 
 import paths
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
     os.path.dirname(os.path.abspath(__file__)), 'try_frames_shinai.json')
+# 動画は「フォルダの名前順の先頭」ではなく、印に記録してあるものを使う。
+# 先頭を使うと、動画を1本足しただけで別の動画に竹刀を当ててしまう。
+VIDEO = sys.argv[2] if len(sys.argv) > 2 else labeled_video()
+FRAMES = sys.argv[3] if len(sys.argv) > 3 else L.FRAMES
 
 
 def main():
-    frames = json.load(open(L.FRAMES, encoding='utf-8'))['frames']
-    cap = cv2.VideoCapture(L.VIDEO)
+    print('動画:', os.path.basename(VIDEO), '/ 骨格:', os.path.basename(FRAMES))
+    frames = json.load(open(FRAMES, encoding='utf-8'))['frames']
+    cap = cv2.VideoCapture(VIDEO)
     vfps = cap.get(cv2.CAP_PROP_FPS) or 30
     W = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     H = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
