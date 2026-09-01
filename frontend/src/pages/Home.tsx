@@ -57,7 +57,7 @@ export default function Home() {
           <img src={logo} alt="剣道AIコーチ" className="h-16 sm:h-20 w-auto" />
           <span className="font-display text-3xl sm:text-4xl font-bold tracking-wide text-stone-800">
             剣道AIコーチ
-            <span className="ml-2 text-sm sm:text-base font-normal text-brand-600/70 align-middle">ver1.07.28</span>
+            <span className="ml-2 text-sm sm:text-base font-normal text-brand-600/70 align-middle">ver1.0901</span>
           </span>
         </h1>
         <span className="block h-px w-12 bg-brand-400/70 md:mb-4" />
