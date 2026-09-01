@@ -1,0 +1,169 @@
+// アップロード画面に置く「メンタルチェックリスト」のカード。
+//
+// 12項目は映像から測れないので、Googleフォームで本人・指導者に答えていただき、
+// その結果を分析に使う。フォームの質問文は backend/tools/メンタル12_フォーム.md。
+//
+// 取り込みは2通り。どちらでも同じ結果になる。
+//   1. フォームの回答スプレッドシートを CSV で書き出して読み込む
+//   2. その場で12項目を 1〜5 で答える（フォームを使わない場合の控え）
+import React, { useRef, useState } from 'react';
+import { ClipboardList, ExternalLink, Check, Upload, Pencil, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useToast } from '@/components/ui/use-toast';
+import {
+  MENTAL12_DEF, loadMental12, saveMental12, clearMental12,
+  loadFormUrl, saveFormUrl, parseMental12Csv,
+} from '@/lib/mental12';
+import type { Mental12Answer } from '@/lib/mental12';
+
+const SCALE = [1, 2, 3, 4, 5];
+
+export default function MentalCheckCard({ onChange }: { onChange?: (a: Mental12Answer | null) => void }) {
+  const { toast } = useToast();
+  const [answer, setAnswer] = useState<Mental12Answer | null>(() => loadMental12());
+  const [formUrl, setFormUrl] = useState(() => loadFormUrl());
+  const [editUrl, setEditUrl] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [draft, setDraft] = useState<Record<string, number>>({});
+  const [name, setName] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const apply = (a: Mental12Answer | null) => {
+    setAnswer(a);
+    if (a) saveMental12(a); else clearMental12();
+    onChange?.(a);
+  };
+
+  const handleCsv = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    const rows = parseMental12Csv(await f.text());
+    if (!rows.length) {
+      toast({
+        title: '回答を読み取れませんでした',
+        description: '項目名（忍耐力・闘争心…）を含む列が見つかりませんでした。フォームの回答をCSVで書き出したものか確認してください。',
+        variant: 'destructive',
+      });
+      return;
+    }
+    // 同じフォームに複数人ぶんある場合は、いちばん新しい回答（最終行）を使う
+    const last = rows[rows.length - 1];
+    const got = Object.keys(last.values).length;
+    apply(last);
+    toast({
+      title: `${last.name} の回答を取り込みました`,
+      description: `12項目のうち ${got} 項目を読み取りました`
+        + (rows.length > 1 ? `（${rows.length}件のうち最新のもの）` : ''),
+    });
+  };
+
+  const saveManual = () => {
+    const values: Record<string, number> = {};
+    MENTAL12_DEF.forEach((d) => {
+      const v = draft[d.key];
+      if (v) values[d.key] = Math.round(((v - 1) / 4) * 100);
+    });
+    if (Object.keys(values).length < MENTAL12_DEF.length) {
+      toast({ title: '未回答の項目があります', variant: 'destructive' });
+      return;
+    }
+    apply({ name: name.trim() || '入力', values, savedAt: new Date().toISOString() });
+    setManual(false);
+    toast({ title: 'メンタルチェックを保存しました' });
+  };
+
+  return (
+    <div className="rounded-xl border border-stone-200 bg-stone-50/60 p-3">
+      <div className="flex items-center gap-2 mb-2">
+        <ClipboardList className="h-4 w-4 text-brand-600" />
+        <span className="text-sm font-semibold text-stone-900">メンタルチェックリスト（12項目）</span>
+        {answer && (
+          <span className="ml-auto inline-flex items-center gap-1 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5">
+            <Check className="h-3 w-3" />{answer.name}
+          </span>
+        )}
+      </div>
+
+      <p className="text-xs text-stone-500 leading-relaxed mb-2">
+        心の状態は映像からは測れません（面をつけていて視線が見えないため）。
+        本人か指導者に答えていただくと、映像から分かったことと並べて講評します。
+        答えが無い項目は「判定不能」と表示します。
+      </p>
+
+      {!editUrl && formUrl ? (
+        <div className="flex gap-2">
+          <Button asChild variant="outline" size="sm" className="gap-1 flex-1">
+            <a href={formUrl} target="_blank" rel="noreferrer">
+              <ExternalLink className="h-3.5 w-3.5" />メンタルチェックを開く
+            </a>
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setEditUrl(true)} title="フォームのリンクを変更">
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      ) : (
+        <div className="flex gap-2">
+          <Input
+            value={formUrl}
+            onChange={(e) => setFormUrl(e.target.value)}
+            placeholder="GoogleフォームのURLを貼り付け"
+            className="h-8 text-xs" />
+          <Button size="sm" onClick={() => { saveFormUrl(formUrl.trim()); setEditUrl(false); }}>保存</Button>
+        </div>
+      )}
+
+      <div className="flex gap-2 mt-2">
+        <Button variant="outline" size="sm" className="gap-1 flex-1" onClick={() => fileRef.current?.click()}>
+          <Upload className="h-3.5 w-3.5" />回答（CSV）を取り込む
+        </Button>
+        <input ref={fileRef} type="file" accept=".csv,text/csv" onChange={handleCsv} className="hidden" />
+        <Button variant="outline" size="sm" className="flex-1" onClick={() => setManual((v) => !v)}>
+          その場で答える
+        </Button>
+        {answer && (
+          <Button variant="ghost" size="sm" onClick={() => apply(null)} title="取り込んだ回答を消す">
+            <X className="h-3.5 w-3.5" />
+          </Button>
+        )}
+      </div>
+
+      {manual && (
+        <div className="mt-3 border-t border-stone-200 pt-3">
+          <Input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="選手名"
+            className="h-8 text-xs mb-2" />
+          <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+            {MENTAL12_DEF.map((d) => (
+              <div key={d.key} className="flex items-center gap-2">
+                <span className="text-xs text-stone-700 w-32 shrink-0">{d.label}</span>
+                <div className="flex gap-1">
+                  {SCALE.map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setDraft((p) => ({ ...p, [d.key]: n }))}
+                      className={`h-6 w-6 rounded text-xs border transition-colors ${
+                        draft[d.key] === n
+                          ? 'bg-brand-600 text-white border-brand-600'
+                          : 'bg-white text-stone-500 border-stone-200 hover:border-brand-300'}`}>
+                      {n}
+                    </button>
+                  ))}
+                </div>
+                {d.source === 'estimated' && (
+                  <span className="text-[10px] text-stone-400">映像からも推定</span>
+                )}
+              </div>
+            ))}
+          </div>
+          <p className="text-[10px] text-stone-400 mt-1">1 = まったく当てはまらない　5 = とてもよく当てはまる</p>
+          <Button size="sm" className="w-full mt-2" onClick={saveManual}>この内容で保存</Button>
+        </div>
+      )}
+    </div>
+  );
+}

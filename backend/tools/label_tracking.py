@@ -48,6 +48,7 @@ sys.stdout.reconfigure(encoding='utf-8')
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import jptext
 import label_strikes as LS
 import paths
 
@@ -66,10 +67,14 @@ VERDICTS = {ord('1'): 'both_ok', ord('2'): 'p1_ng', ord('3'): 'p2_ng',
 #   奥の試合    … 手前の試合だけに絞る仕組みで減らせる（写る大きさで見分けられる）
 #   観客・関係者… 同上
 #   背景・床    … 検出そのものの誤り
+#   骨格が出ていない … 別人に乗っているのではなく、そもそも線が出ていない。
+#     これは「間違い」ではなく「取りこぼし」なので、分けて数える。
+#     持ち越しをやめた分ここが増えるが、嘘の骨格を出すよりはよい。
 CAUSES = [('referee', '審判'), ('far_match', '奥の試合の選手'),
-          ('spectator', '観客・関係者'), ('background', '床・背景・物')]
-CAUSE_EN = ['1 REFEREE', '2 FAR MATCH (another court)', '3 SPECTATOR / staff',
-            '4 BACKGROUND / floor']
+          ('spectator', '観客・関係者'), ('background', '床・背景・物'),
+          ('not_shown', '骨格が出ていない')]
+CAUSE_TEXT = ['1  審判', '2  奥の試合の選手', '3  観客・関係者',
+              '4  床・背景・物', '5  骨格が出ていない（線が無い）']
 
 
 def labels_path(video):
@@ -114,8 +119,9 @@ def find_jumps(frames):
 
 def build_worklist(frames, n):
     """見ていただくコマを選ぶ。ふつうのコマと「飛んだコマ」を混ぜる。"""
-    usable = [i for i, f in enumerate(frames)
-              if any((f.get('poses') or [None, None])[:2])]
+    # 骨格が1つも出ていないコマも含める。取りこぼしを数えるには、
+    # 「出ていないコマに選手が写っていたか」を見ていただく必要がある。
+    usable = list(range(len(frames)))
     if not usable:
         return []
     jumps = sorted(find_jumps(frames) & set(usable))
@@ -160,21 +166,18 @@ def crop_box(poses, W, H):
     return int(round(cx - side / 2)), int(round(cy - side / 2)), int(round(side))
 
 
-def ask_cause(win, view, who):
+def ask_cause(win, view, who):  # noqa: D401
     """何に乗っていたかを1キーで聞く。原因別に数えられると直し方が決まる。"""
     h, w = view.shape[:2]
     panel = view.copy()
     cv2.rectangle(panel, (0, 0), (w, h), (0, 0, 0), -1)
     v = cv2.addWeighted(panel, 0.6, view, 0.4, 0)
-    cv2.putText(v, '%s is wrong.  What is it on?' % who, (36, 70),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.85, (0, 200, 255), 2, cv2.LINE_AA)
-    for i, text in enumerate(CAUSE_EN):
-        cv2.putText(v, text, (56, 150 + i * 56), cv2.FONT_HERSHEY_SIMPLEX, 0.85,
-                    (255, 255, 255), 2, cv2.LINE_AA)
-    cv2.putText(v, '0  not sure', (56, 150 + len(CAUSE_EN) * 56),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.85, (150, 150, 150), 2, cv2.LINE_AA)
-    cv2.putText(v, 'b  go back (cancel this frame)', (56, 150 + (len(CAUSE_EN) + 1) * 56),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.75, (0, 165, 255), 2, cv2.LINE_AA)
+    jptext.put(v, '%s は何に乗っていますか？' % who, (36, 76), 30, (0, 200, 255))
+    for i, text in enumerate(CAUSE_TEXT):
+        jptext.put(v, text, (56, 156 + i * 56), 28, (255, 255, 255))
+    jptext.put(v, '0  分からない', (56, 156 + len(CAUSE_TEXT) * 56), 28, (150, 150, 150))
+    jptext.put(v, 'b  このコマを押し直す', (56, 156 + (len(CAUSE_TEXT) + 1) * 56),
+               24, (0, 165, 255))
     cv2.imshow(win, v)
     while True:
         k = cv2.waitKey(0) & 0xFF
@@ -233,7 +236,7 @@ def main():
           % (len(work), len(work) - n_flag, n_flag))
     print('済 %d 個' % len(items))
     print('1=両方正しい  2=P1だけ違う  3=P2だけ違う  4=両方違う  0=分からない  b=1つ前に戻る  q=保存して終了')
-    print('違うときは続けて 1=審判 2=奥の試合の選手 3=観客 4=床背景 を押してください。')
+    print('違うときは続けて 1=審判 2=奥の試合 3=観客 4=床背景 5=骨格が出ていない を押してください。')
     print('★ 手前の試合だけが対象です。奥の試合の選手に乗っていたら「違う」です。')
     print('迷ったら 0 を押してください。間違った印は、印が無いことより害になります。')
 
@@ -267,7 +270,12 @@ def main():
                          'P%d' % (k + 1),
                          LS.STATUS_TEXT.get(status[k] if k < len(status) else '', ''))
 
-        bx, by, side = crop_box(poses[:2], W, H)
+        if not any(poses[:2]):
+            # 骨格が無いので切り出せない。画面全体を見ていただく
+            bx, by, side = 0, 0, min(W, H)
+            bx = (W - side) // 2
+        else:
+            bx, by, side = crop_box(poses[:2], W, H)
         pl, pt_, pr, pb = max(0, -bx), max(0, -by), max(0, bx + side - W), max(0, by + side - H)
         sub = img[max(0, by):min(H, by + side), max(0, bx):min(W, bx + side)]
         if sub.size == 0:
@@ -282,9 +290,8 @@ def main():
                                          'auto-flagged' if group == 'flagged' else '')
         cv2.putText(view, head, (14, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 4, cv2.LINE_AA)
         cv2.putText(view, head, (14, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 1, cv2.LINE_AA)
-        guide = '1 both ok   2 P1 wrong   3 P2 wrong   4 both wrong   0 unsure'
-        cv2.putText(view, guide, (14, VIEW - 18), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 4, cv2.LINE_AA)
-        cv2.putText(view, guide, (14, VIEW - 18), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 200, 255), 1, cv2.LINE_AA)
+        guide = '1 両方正しい   2 P1が違う   3 P2が違う   4 両方違う   0 分からない'
+        jptext.put(view, guide, (14, VIEW - 16), 20, (0, 200, 255))
 
         cv2.imshow(win, view)
         k = cv2.waitKey(0) & 0xFF
@@ -340,26 +347,36 @@ def report(data):
             return None
         ok = sum(1 for x in g if x['verdict'] == 'both_ok')
         # 骨格1つずつで数える（片方だけ違う場合を正しく反映する）
-        tot = wrong = 0
+        # 骨格1つずつで数える。「骨格が出ていない」と答えられたものは
+        # 間違いではなく取りこぼしなので、この母数から外す。
+        tot = wrong = miss = 0
         for x in g:
             for who, flag in (('p1', 'p1_ng'), ('p2', 'p2_ng')):
+                bad = x['verdict'] == flag or x['verdict'] == 'both_ng'
+                if bad and (x.get('cause') or {}).get(who) == 'not_shown':
+                    miss += 1
+                    continue
                 if not x['%s_present' % who]:
                     continue
                 tot += 1
-                if x['verdict'] == flag or x['verdict'] == 'both_ng':
+                if bad:
                     wrong += 1
-        return len(g), ok, tot, wrong
+        return len(g), ok, tot, wrong, miss
 
     u = stat('uniform')
     if u:
-        n, ok, tot, wrong = u
-        print('\n=== 正しい人物に乗っている割合（ふつうのコマ %d 個）===' % n)
+        n, ok, tot, wrong, miss = u
+        print('')
+        print('=== 正しい人物に乗っている割合（ふつうのコマ %d 個）===' % n)
         print('  両方とも正しいコマ   %d / %d (%.0f%%)' % (ok, n, ok / n * 100))
         print('  骨格1つずつで見ると  正しい %d / %d (%.0f%%)'
               % (tot - wrong, tot, (tot - wrong) / max(1, tot) * 100))
+        if miss:
+            print('  取りこぼし（線が出ていない） %d 件' % miss)
+            print('    ※間違いではない。持ち越しをやめた分ここが増える')
     f = stat('flagged')
     if f:
-        n, ok, tot, wrong = f
+        n, ok, tot, wrong, miss = f
         print('\n=== 自動判定が「飛んだ」と見たコマ %d 個 ===' % n)
         print('  実際に間違っていた骨格 %d / %d (%.0f%%)'
               % (wrong, tot, wrong / max(1, tot) * 100))

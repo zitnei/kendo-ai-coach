@@ -55,6 +55,99 @@ export interface Elements {
   mental: { score: number };                                                  // 心：安定性・残心・集中・気迫の合成（＝心スコアそのもの）
 }
 
+/**
+ * メンタルの12要素。
+ *
+ * 【重要】この12項目は、映像からは測れない。面をつけていて視線が見えず、
+ * 心の状態を示す手がかりが1カメラの映像に写っていない。
+ * 12に分けても、根拠のない点数が1つから12に増えるだけになる。
+ *
+ * そこで、項目ごとに出どころを分ける。
+ *   'estimated' … 映像に対応する測定量がある。ただし代理指標であり断定しない
+ *   'input'     … 映像からは測れない。本人か指導者に答えていただく
+ *
+ * 12のうち映像に手がかりがあるのは4つだけ。残る8つは入力が無ければ
+ * 「判定不能」として出す。それらしい点数を出す方が害が大きい。
+ */
+export type Mental12Source = 'estimated' | 'input';
+export interface Mental12Item {
+  key: string;
+  group: '意欲' | '自己コントロール' | '実力発揮' | '戦略' | 'チームワーク';
+  label: string;
+  source: Mental12Source;
+  score: number | null;      // null = 判定不能（入力が無い／測れない）
+  basis: string;             // その点数が何から出ているか。断定しないための説明
+}
+
+export const MENTAL12_DEF: Array<Omit<Mental12Item, 'score' | 'basis'> & { basis: string }> = [
+  { key: 'nintai', group: '意欲', label: '忍耐力', source: 'input',
+    basis: '苦しい状況で続ける力。映像からは測れない' },
+  { key: 'toso', group: '意欲', label: '闘争心', source: 'input',
+    basis: '負けない気持ち。前に出る量は測れるが、気持ちの強さとは別物' },
+  { key: 'jitsugen', group: '意欲', label: '自己実現意欲', source: 'input',
+    basis: '高い目標を持つ意欲。映像からは測れない' },
+  { key: 'shori', group: '意欲', label: '勝利意欲', source: 'input',
+    basis: '勝ちへのこだわり。映像からは測れない' },
+  { key: 'control', group: '自己コントロール', label: '自己コントロール力', source: 'input',
+    basis: '感情を抑える力。映像からは測れない' },
+  { key: 'relax', group: '自己コントロール', label: 'リラックス力', source: 'input',
+    basis: '緊張をほぐす力。映像からは測れない' },
+  { key: 'shuchu', group: '実力発揮', label: '集中力', source: 'estimated',
+    basis: '試合を通じて構えが崩れなかったか（姿勢の安定度の持続）' },
+  { key: 'jishin', group: '実力発揮', label: '自信', source: 'input',
+    basis: '自分を信じる力。映像からは測れない' },
+  { key: 'ketsudan', group: '実力発揮', label: '決断力', source: 'estimated',
+    basis: '迷わず打ち切れたか（打突の鋭さ・気迫の指標）' },
+  { key: 'yosoku', group: '戦略', label: '予測力', source: 'estimated',
+    basis: '相手の打ち始めを捉えられた割合（出頭の割合）' },
+  { key: 'handan', group: '戦略', label: '判断力', source: 'estimated',
+    basis: '打突が好機に当たっていた割合' },
+  { key: 'kyocho', group: 'チームワーク', label: '協調性', source: 'input',
+    basis: '個人の試合映像には写らない。団体戦でも映像からは測れない' },
+];
+
+/**
+ * メンタルの12要素を出す。
+ *
+ * input には、本人か指導者に答えていただいた点数（0〜100）を渡す。
+ * 渡されなかった項目は score=null（判定不能）になる。
+ * 映像から出す4項目も「推定」であり、断定した評価ではない。
+ */
+export function computeMental12(
+  named: Record<string, number>,
+  match: MatchAnalysis,
+  input?: Record<string, number>,
+): Mental12Item[] {
+  const g = (k: string) => (Number.isFinite(named[k]) ? named[k] : null);
+  const total = match.chances.debana + match.chances.itsuki + match.chances.uke
+    + match.chances.ato + match.chances.sagari;
+  // 好機を捉えられた割合。相手が写っていないと出せない
+  const chanceRate = match.hasOpponent && match.strikes.length > 0
+    ? Math.round(total / match.strikes.length * 100) : null;
+  const debanaRate = match.hasOpponent && total > 0
+    ? Math.round(match.chances.debana / total * 100) : null;
+
+  const fromVideo: Record<string, number | null> = {
+    shuchu: g('集中の持続'),
+    ketsudan: g('気迫・決断力'),
+    yosoku: debanaRate,
+    handan: chanceRate,
+  };
+
+  return MENTAL12_DEF.map((d) => {
+    const given = input && Number.isFinite(input[d.key]) ? input[d.key] : null;
+    if (given != null) {
+      return { ...d, source: 'input' as const, score: given, basis: '本人・指導者の入力' };
+    }
+    if (d.source === 'estimated') {
+      const v = fromVideo[d.key];
+      return { ...d, score: v == null ? null : Math.round(v),
+               basis: v == null ? d.basis + '（この動画では出せなかった）' : d.basis };
+    }
+    return { ...d, score: null };
+  });
+}
+
 export function computeElements(named: Record<string, number>, match: MatchAnalysis): Elements {
   const g = (k: string, d = 50) => (Number.isFinite(named[k]) ? named[k] : d);
   const mean = (...v: number[]) => Math.round(v.reduce((a, b) => a + b, 0) / v.length);

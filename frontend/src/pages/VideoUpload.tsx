@@ -7,9 +7,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/components/ui/use-toast';
 import PoseExtractor from '@/components/kendo/PoseExtractor';
 import PoseModelSelector from '@/components/kendo/PoseModelSelector';
+import MentalCheckCard from '@/components/kendo/MentalCheckCard';
 import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
 import { extractPose } from '@/lib/poseBackend';
 import { analyzeBothPlayers } from '@/lib/skeletonAnalysis';
+import { computeMental12 } from '@/lib/matchAnalysis';
+import { loadMental12 } from '@/lib/mental12';
+import type { Mental12Answer } from '@/lib/mental12';
 import { compareToTemplate, pickTemplateForTechnique } from '@/lib/poseTemplate';
 
 const TECH_LABELS = { men: '面', kote: '小手', do: '胴', tsuki: '突き' };
@@ -29,6 +33,9 @@ export default function VideoUpload() {
   const [ageCategory, setAgeCategory] = useState('adult');
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzeStatus, setAnalyzeStatus] = useState('');
+  // メンタル12要素は映像から測れないので、フォームで答えていただいた値を使う。
+  // 無ければ「判定不能」として出す（それらしい点数を出さない）。
+  const [mental, setMental] = useState<Mental12Answer | null>(() => loadMental12());
 
   const handleFileSelect = (e) => {
     const selected = Array.from(e.target.files as FileList).filter((f) => f.type.startsWith('video/'));
@@ -130,6 +137,20 @@ export default function VideoUpload() {
             matchAnalysis: resultB.score_details.matchAnalysis,
           };
         }
+        // メンタル12要素。フォームの回答があればそれを事実として使い、
+        // 無い項目は判定不能（null）のまま残す。映像から推定できるのは
+        // 集中力・決断力・予測力・判断力 の4つだけ。
+        try {
+          const named: Record<string, number> = {};
+          result.score_details.categories.flatMap((c: any) => c.items)
+            .forEach((it: any) => { named[it.name] = it.score; });
+          const ma = result.score_details.matchAnalysis;
+          if (ma) {
+            result.score_details.mental12 = computeMental12(named, ma, mental?.values);
+            if (mental) result.score_details.mental12Name = mental.name;
+          }
+        } catch (e) { console.error('メンタル12要素の作成に失敗:', e); }
+
         // フェーズ2: お手本の基準テンプレと比較（あれば結果に添える）
         try {
           const tpl = pickTemplateForTechnique(TECH_LABELS[technique]);
@@ -204,6 +225,8 @@ export default function VideoUpload() {
           </div>
 
           <PoseModelSelector />
+
+          <MentalCheckCard onChange={setMental} />
 
           <label className="border-2 border-dashed border-stone-200 rounded-xl flex items-center justify-center gap-3 cursor-pointer hover:border-brand-300 hover:bg-brand-50/30 transition-all py-10 flex-shrink-0">
             <Upload className="h-6 w-6 text-stone-300" />

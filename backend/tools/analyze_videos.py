@@ -267,6 +267,8 @@ LOCK_APPEAR_MIN = 0.50     # 見失った後に「同じ人」と認める見た
 LOCK_SIZE_LO = 0.70        # その選手自身の大きさに対して、認める下限
 LOCK_SIZE_HI = 1.45        # 同じく上限
 APPEAR_FREEZE_AFTER = 20   # これだけのコマで掴めたら、見た目の基準を固定する
+TRACK_APPEAR_MIN = 0.40    # 追えている間も、見た目がこれ未満なら同じ人と認めない
+UNASSIGNED_COST = 1.0      # 片方を出さずに済ませるときの重み（距離より十分大きく取る）
 SIZE_FREEZE_AFTER = 20     # これだけのコマで掴めたら、大きさの基準も固定する
 ANCHOR_MAX_DIST = 0.10     # クリック位置から、この距離までに人がいなければ掴めない
 ANCHOR_WINDOW = 15         # クリックしたコマの前後、これだけのコマから本人を探す
@@ -362,19 +364,40 @@ def track_from_targets(per_frame, targets, start_idx, M, anchors=None):
                     sim = M.appearance_similarity(st['appear'], info.get('appearance'))
                     # 見失った後に掴み直すときは、見た目の一致をより厳しく見る。
                     # 隣にいる別人を「近いから」で掴まないため。
-                    need = LOCK_APPEAR_MIN if st['miss'] > 0 else M.APPEARANCE_MIN_SIM
+                    need = LOCK_APPEAR_MIN if st['miss'] > 0 else TRACK_APPEAR_MIN
                     if sim is not None and sim < need:
                         continue
                     if sim is None and st['miss'] > 0 and st['hits'] >= APPEAR_FREEZE_AFTER:
                         continue      # 見た目を照合できない候補は、掴み直しには使わない
                     pairs.append((d - (sim if sim is not None else 0.0) * M.APPEARANCE_WEIGHT, ti, di))
-            pairs.sort()
-            assigned, used = {}, set()
-            for _cost, ti, di in pairs:
-                if ti in assigned or di in used:
-                    continue
-                assigned[ti] = di
-                used.add(di)
+            # 近い順に取る（greedy）と、二人が重なって離れた直後に
+            # 入れ替わることがある。選手は2人しかいないので、
+            # 「①をA・②をB」と「①をB・②をA」の両方を計算して、
+            # 合計の良い方を選ぶ。これで入れ替わりが起きない。
+            #
+            # 片方だけを出す場合には UNASSIGNED_COST を足す。距離より十分
+            # 大きいので、両方に良い相手がいれば必ず両方に付く。片方しか
+            # いなければ（重なって1人に見えるとき）、良い方だけに付いて
+            # もう片方は出さない。
+            cand = [{}, {}]
+            for cost, ti, di in pairs:
+                if di not in cand[ti] or cost < cand[ti][di]:
+                    cand[ti][di] = cost
+            best, assigned = None, {}
+            for d0 in list(cand[0].keys()) + [None]:
+                for d1 in list(cand[1].keys()) + [None]:
+                    if d0 is not None and d0 == d1:
+                        continue          # 同じ人に2人ぶんは付けない
+                    tot = 0.0
+                    tot += cand[0][d0] if d0 is not None else UNASSIGNED_COST
+                    tot += cand[1][d1] if d1 is not None else UNASSIGNED_COST
+                    if best is None or tot < best[0]:
+                        best = (tot, d0, d1)
+            if best:
+                if best[1] is not None:
+                    assigned[0] = best[1]
+                if best[2] is not None:
+                    assigned[1] = best[2]
             poses, status = [], []
             for ti, st in enumerate(state):
                 if ti in assigned:
