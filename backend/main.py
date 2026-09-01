@@ -46,7 +46,7 @@ import numpy as np
 from rtmlib import YOLOX, RTMPose
 from rtmlib.tools.pose_estimation.post_processings import get_simcc_maximum
 
-from tracking import run_tracking, select_player_pair, emit_frames, score_track
+from tracking import run_tracking, select_player_pair, emit_frames, score_track, missing_boxes
 import shinai_detect
 
 app = FastAPI(title="Kendo Pose Backend")
@@ -497,6 +497,69 @@ def in_roi(cx, foot_y, roi):
     return x1 <= cx <= x2 and y1 <= foot_y <= y2
 
 
+def recover_missing(video_path, per_frame, assignments, pose_model, fps, max_seconds, max_move):
+    """見失ったフレームを、予測した枠への姿勢推定で拾い直す。
+
+    検出器が2人を1つの枠にまとめてしまう鍔迫り合いでは、片方が結果に出てこない。
+    しかし本人はその枠の中に確かに居るので、前後の確定位置から枠を予測して
+    姿勢推定だけを走らせれば骨格を取り出せる。動画をもう一度読み直す分だけ遅くなるが、
+    撮り方を変えられない以上、隠れた区間を埋める最も確実な手段。
+    """
+    try:
+        want, traj_a, traj_b, _ = missing_boxes(assignments, max_court_move=max_move)
+    except Exception:
+        return []
+    if not want:
+        return []
+
+    by_frame = {}
+    for i, role, box in want:
+        by_frame.setdefault(i, []).append((role, box))
+
+    out = []
+    cap = cv2.VideoCapture(video_path)
+    try:
+        vfps = cap.get(cv2.CAP_PROP_FPS) or 30
+        step = max(1, int(round(vfps / fps)))
+        idx = 0
+        n = 0
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            if idx / vfps > max_seconds:
+                break
+            if idx % step == 0:
+                items = by_frame.get(n)
+                if items:
+                    h, w = frame.shape[:2]
+                    boxes = np.array([[b[0] * w, b[1] * h, b[2] * w, b[3] * h]
+                                      for _, b in items], dtype=np.float32)
+                    kps, scores = pose_batch(pose_model, frame, boxes)
+                    for k, (role, b) in enumerate(items):
+                        conf = _mean(list(scores[k]))
+                        if conf is None or conf < 0.35:
+                            continue          # 何も写っていない枠に無理やり出した骨格は捨てる
+                        x1, y1, x2, y2 = boxes[k]
+                        joints = kpts_to_joints(kps[k], scores[k], w, h)
+                        out.append((n, role, {
+                            "joints": joints,
+                            "cx": (x1 + x2) / 2.0 / w,
+                            "cy": (y1 + y2) / 2.0 / h,
+                            "h": (y2 - y1) / h,
+                            "bbox": (x1 / w, y1 / h, x2 / w, y2 / h),
+                            "torso_v": torso_brightness(frame, (x1, y1, x2, y2), w, h),
+                            "skin": face_skin_ratio(frame, kps[k], w, h),
+                            "court_xy": None,
+                            "kconf": conf,
+                        }))
+                n += 1
+            idx += 1
+    finally:
+        cap.release()
+    return out
+
+
 def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progress_cb=None, roi=None,
                    court_corners=None, court_w=COURT_SIZE_DEFAULT, court_h=COURT_SIZE_DEFAULT):
     """動画1本を解析して結果dictを返す（処理の本体・同期）。
@@ -704,8 +767,14 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                     pickle.dump({"per_frame": per_frame, "max_move": max_move}, f)
             assignments, summaries, merged = run_tracking(per_frame, max_court_move=max_move)
             id_a, id_b, pair_debug = select_player_pair(summaries, assignments)
+            # 見失った区間は「このあたりに居るはず」という枠を予測し、そこへ姿勢推定を
+            # かけ直して拾う。鍔迫り合いで2人が1つの枠に融合する場面を埋めるため。
+            recovered = recover_missing(video_path, per_frame, assignments, pose_model,
+                                        fps, max_seconds, max_move)
             if id_a is not None:
-                frames_out, lock_info = emit_frames(assignments, id_a, id_b, max_court_move=max_move)
+                frames_out, lock_info = emit_frames(assignments, id_a, id_b,
+                                                    max_court_move=max_move,
+                                                    recovered=recovered)
                 tracking_info = {
                     "mode": "auto_pair",
                     "player_a_track_id": id_a,
