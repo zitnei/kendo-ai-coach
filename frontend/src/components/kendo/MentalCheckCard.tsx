@@ -89,7 +89,8 @@ export default function MentalCheckCard({ onChange }: { onChange?: (a: Mental12A
       <p className="text-xs text-stone-500 leading-relaxed mb-2">
         心の状態は映像からは測れません（面をつけていて視線が見えないため）。
         本人か指導者に答えていただくと、映像から分かったことと並べて講評します。
-        答えが無い項目は「判定不能」と表示します。
+        答えが無い項目は「判定不能」と表示します。<br />
+        <span className="text-stone-600">回答を取り込むと、そのまま骨格分析が始まります（動画を追加してある場合）。</span>
       </p>
 
       {!editUrl && formUrl ? (

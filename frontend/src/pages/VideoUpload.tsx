@@ -37,6 +37,27 @@ export default function VideoUpload() {
   // 無ければ「判定不能」として出す（それらしい点数を出さない）。
   const [mental, setMental] = useState<Mental12Answer | null>(() => loadMental12());
 
+  /**
+   * メンタルチェックの回答を受け取ったときの動き。
+   *
+   * 回答が入ったら、動画が追加されていればそのまま骨格分析を始める。
+   * 「取り込む → 分析ボタンを押す」の2手間をなくすため。
+   * 動画がまだ無いときは、回答だけ覚えて分析は始めない。
+   */
+  const handleMentalChange = (a: Mental12Answer | null) => {
+    setMental(a);
+    if (!a) return;
+    if (analyzing) return;
+    if (videos.length === 0) {
+      toast({
+        title: 'メンタルチェックを取り込みました',
+        description: '動画を追加すると、この回答を使って分析します。',
+      });
+      return;
+    }
+    startAnalysis(a);
+  };
+
   const handleFileSelect = (e) => {
     const selected = Array.from(e.target.files as FileList).filter((f) => f.type.startsWith('video/'));
     if (selected.length === 0) {
@@ -91,7 +112,8 @@ export default function VideoUpload() {
     setSkeletonData((prev) => ({ ...prev, [id]: frames }));
   };
 
-  const startAnalysis = async () => {
+  const startAnalysis = async (mentalOverride?: Mental12Answer | null) => {
+    const mentalNow = mentalOverride !== undefined ? mentalOverride : mental;
     if (videos.length === 0) {
       toast({ title: '動画を追加してください', variant: 'destructive' });
       return;
@@ -146,8 +168,11 @@ export default function VideoUpload() {
             .forEach((it: any) => { named[it.name] = it.score; });
           const ma = result.score_details.matchAnalysis;
           if (ma) {
-            result.score_details.mental12 = computeMental12(named, ma, mental?.values);
-            if (mental) result.score_details.mental12Name = mental.name;
+            result.score_details.mental12 = computeMental12(named, ma, mentalNow?.values);
+            if (mentalNow) {
+              result.score_details.mental12Name = mentalNow.name;
+              if (mentalNow.note) result.score_details.mental12Note = mentalNow.note;
+            }
           }
         } catch (e) { console.error('メンタル12要素の作成に失敗:', e); }
 
@@ -226,7 +251,7 @@ export default function VideoUpload() {
 
           <PoseModelSelector />
 
-          <MentalCheckCard onChange={setMental} />
+          <MentalCheckCard onChange={handleMentalChange} />
 
           <label className="border-2 border-dashed border-stone-200 rounded-xl flex items-center justify-center gap-3 cursor-pointer hover:border-brand-300 hover:bg-brand-50/30 transition-all py-10 flex-shrink-0">
             <Upload className="h-6 w-6 text-stone-300" />
