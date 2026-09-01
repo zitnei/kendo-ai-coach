@@ -7,6 +7,12 @@
 // 呼び出し側は localStore と同じ感覚で使えるが、すべて async になる。
 
 import { base44 } from '@/api/base44Client';
+import { isAuthed } from '@/lib/authState';
+import {
+  listGuestAnalyses, getGuestAnalysis, createGuestAnalysis, updateGuestAnalysis,
+  deleteGuestAnalysis, clearGuestAnalyses,
+  listGuestPlayers, saveGuestPlayer, deleteGuestPlayer,
+} from '@/lib/guestStore';
 import {
   putLocalVideo,
   putLocalSkeleton,
@@ -50,6 +56,10 @@ function byDateDesc(a: Analysis, b: Analysis): number {
 // ---- 分析 ----
 
 export async function listAnalyses(): Promise<Analysis[]> {
+  if (!isAuthed()) {
+    const local = listGuestAnalyses();
+    return local.length ? [...local].sort(byDateDesc) : visibleDemoAnalyses();
+  }
   const rows = (await base44.entities.Analysis.list('-created_date', LIST_LIMIT)) as Analysis[];
   // 実データが無い利用者にだけ「例」を見せる（サーバーには書かない）
   if (rows.length === 0) return visibleDemoAnalyses();
@@ -58,6 +68,7 @@ export async function listAnalyses(): Promise<Analysis[]> {
 
 export async function getAnalysis(id: string): Promise<Analysis | null> {
   if (isDemoId(id)) return visibleDemoAnalyses().find((a) => a.id === id) || null;
+  if (!isAuthed()) return getGuestAnalysis(id);
   try {
     return await base44.entities.Analysis.get(id);
   } catch (err) {
@@ -68,12 +79,17 @@ export async function getAnalysis(id: string): Promise<Analysis | null> {
 }
 
 export async function createAnalysis(data: Partial<Analysis>): Promise<Analysis> {
+  if (!isAuthed()) return createGuestAnalysis(data);
   return await base44.entities.Analysis.create(data);
 }
 
 export async function updateAnalysis(a: Analysis, patch: Partial<Analysis>): Promise<void> {
   if (isDemoId(a.id)) {
     if (patch.title) renameDemo(a.id, patch.title);
+    return;
+  }
+  if (!isAuthed()) {
+    updateGuestAnalysis(a.id, patch);
     return;
   }
   await base44.entities.Analysis.update(a.id, patch);
@@ -84,6 +100,11 @@ export async function deleteAnalysis(a: Analysis): Promise<void> {
     deleteDemo(a.id);
     return;
   }
+  if (!isAuthed()) {
+    deleteGuestAnalysis(a.id);
+    await deleteLocalVideo(mediaKey(a));
+    return;
+  }
   await base44.entities.Analysis.delete(a.id);
   await deleteLocalVideo(mediaKey(a));
 }
@@ -91,6 +112,11 @@ export async function deleteAnalysis(a: Analysis): Promise<void> {
 /** 分析一覧の「すべて削除」 */
 export async function clearAnalyses(): Promise<void> {
   dismissAllDemo();
+  if (!isAuthed()) {
+    for (const a of listGuestAnalyses()) await deleteLocalVideo(mediaKey(a));
+    clearGuestAnalyses();
+    return;
+  }
   // 1回の list() では LIST_LIMIT 件しか返らないので、空になるまで繰り返す。
   // 消した分だけ次のページが繰り上がるため skip は使わない。
   for (;;) {
@@ -106,12 +132,17 @@ export async function clearAnalyses(): Promise<void> {
 // ---- 選手 ----
 
 export async function listPlayers(): Promise<Player[]> {
+  if (!isAuthed()) {
+    const local = listGuestPlayers();
+    return local.length ? local : visibleDemoPlayers();
+  }
   const rows = (await base44.entities.Player.list('-created_date', LIST_LIMIT)) as Player[];
   if (rows.length === 0) return visibleDemoPlayers();
   return rows;
 }
 
 export async function savePlayer(player: Partial<Player> & { id?: string }): Promise<Player> {
+  if (!isAuthed()) return saveGuestPlayer(player);
   const { id, ...payload } = player;
   // デモ選手は編集すると実データとして作られる（サーバーに偽データを残さないため上書きしない）
   if (id && !isDemoId(id)) return await base44.entities.Player.update(id, payload);
@@ -121,6 +152,10 @@ export async function savePlayer(player: Partial<Player> & { id?: string }): Pro
 export async function deletePlayer(id: string): Promise<void> {
   if (isDemoId(id)) {
     deleteDemo(id);
+    return;
+  }
+  if (!isAuthed()) {
+    deleteGuestPlayer(id);
     return;
   }
   await base44.entities.Player.delete(id);

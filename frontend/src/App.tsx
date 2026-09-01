@@ -55,8 +55,10 @@ const AuthenticatedApp = () => {
       <Route path="/register" element={<Register />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
-      <Route element={<ProtectedRoute unauthenticatedElement={<Navigate to="/login" replace />} />}>
-        <Route element={<AppLayout />}>
+      {/* ログインは任意。未ログインでも一通り使えるようにする（保存先は端末内）。
+          道場で「まず使ってみる」ができないと、その場で試していただけないため。
+          ログインするとサーバー保存に切り替わり、端末内の分は migrate.ts が移す。 */}
+      <Route element={<AppLayout />}>
           <Route path="/home" element={<Home />} />
           <Route path="/upload" element={<VideoUpload />} />
           <Route path="/reference-videos" element={<ReferenceVideos />} />
@@ -68,7 +70,6 @@ const AuthenticatedApp = () => {
           <Route path="/trivia" element={<Trivia />} />
           <Route path="/chat" element={<Chat />} />
           <Route path="/admin" element={<Admin />} />
-        </Route>
       </Route>
       <Route path="*" element={<PageNotFound />} />
     </Routes>

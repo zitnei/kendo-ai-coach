@@ -2,12 +2,15 @@ import React, { createContext, useState, useContext, useEffect } from 'react';
 import { base44 } from '@/api/base44Client';
 import { appParams } from '@/lib/app-params';
 import { createAxiosClient } from '@base44/sdk/dist/utils/axios-client';
+import { setAuthState } from '@/lib/authState';
 
 const AuthContext = createContext<any>(null);
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState<any>(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  // React の外（store.ts）からも保存先を判断できるようにする
+  useEffect(() => { setAuthState(isAuthenticated); }, [isAuthenticated]);
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
   const [isLoadingPublicSettings, setIsLoadingPublicSettings] = useState(true);
   const [authError, setAuthError] = useState<any>(null);

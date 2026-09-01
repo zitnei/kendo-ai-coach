@@ -217,7 +217,7 @@ export default function VideoUpload() {
     <div className="max-w-5xl mx-auto h-full flex flex-col">
       <div className="mb-3">
         <h1 className="text-xl font-bold text-stone-900">動画アップロード</h1>
-        <p className="text-stone-500 text-xs">動画から骨格を抽出し、ブラウザ内でAIが心技体を分析します（動画はこの端末内・スコアはアカウントに保存）</p>
+        <p className="text-stone-500 text-xs">動画から骨格を抽出し、ブラウザ内でAIが心技体を分析します（動画はこの端末内に保存）</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 min-h-0">
@@ -264,7 +264,8 @@ export default function VideoUpload() {
 
           <div className="text-xs text-stone-400 leading-relaxed">
             ※ 動画はサーバーに送信されず、この端末（ブラウザ）内だけで処理・保存されます。<br />
-            ※ 分析結果（スコアや選手情報）はアカウントに保存され、管理者が閲覧できます。<br />
+            ※ ログインすると分析結果（スコアや選手情報）がアカウントに保存され、管理者が閲覧できます。<br />
+            ※ ログインしていないときは、この端末内にだけ保存されます（後でログインすると引き継がれます）。<br />
             ※ 骨格は最大2人まで検出します（選手二人の動画も可）。
           </div>
 
