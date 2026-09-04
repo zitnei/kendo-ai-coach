@@ -13,10 +13,81 @@ export { MENTAL12_DEF };
 
 const KEY = 'kendo_mental12';
 const URL_KEY = 'kendo_mental12_form_url';
+const SHEET_KEY = 'kendo_mental12_sheet_url';
 
 /** 既定のフォーム。端末ごとに変えたいときは画面から差し替えられる。 */
 export const DEFAULT_FORM_URL =
-  'https://docs.google.com/forms/d/e/1FAIpQLSdpEX9fYH7LGcWUSO_fuHHza6QLwlm15r7R7iyFXKBX7Q8Rfg/viewform';
+  'https://docs.google.com/forms/d/e/1FAIpQLSf4Mn3czTPXNWyiTRHpNb5Vw8v3ic9zfbNnIE_nwQ9LMEpG1Q/viewform';
+
+/**
+ * 回答スプレッドシート（共有ドライブ「9DX利用者用 / 剣道AIコーチ」の中）。
+ *
+ * 共有ドライブの非公開ファイルは、ブラウザから直接は読めない（CORSで弾かれる）。
+ * 既定ではこのリンクを開いていただき、CSVを落として取り込む。
+ *
+ * スプレッドシートを「ウェブに公開」すると
+ *   https://docs.google.com/spreadsheets/d/e/<公開ID>/pub?output=csv
+ * が取得できるようになる。その形式のURLを設定すれば、アプリが直接読む。
+ * ただし公開するとURLを知る人は誰でも回答を見られる（選手名・自己評価が入る）。
+ */
+export const DEFAULT_SHEET_URL =
+  'https://docs.google.com/spreadsheets/d/1xXYWkEb3BZlGOyIyVkYnWOVXaoNwiWPLaV8Au49VbmM/edit'
+  + '?gid=1307422802#gid=1307422802';
+
+export function loadSheetUrl(): string {
+  try {
+    return localStorage.getItem(SHEET_KEY) || DEFAULT_SHEET_URL;
+  } catch {
+    return DEFAULT_SHEET_URL;
+  }
+}
+
+export function saveSheetUrl(url: string): void {
+  try {
+    localStorage.setItem(SHEET_KEY, url);
+  } catch { /* 保存できなくても手動の取り込みは使える */ }
+}
+
+/** そのURLをアプリから直接読めるか（「ウェブに公開」されたCSVだけが読める）。 */
+export function isFetchableCsv(url: string): boolean {
+  return /docs\.google\.com\/spreadsheets\/d\//.test(url);
+}
+
+/**
+ * スプレッドシートのURLから、CSVで取れるURLを作る。
+ *
+ * 1つのファイルに回答タブが複数あることがある（フォームを作り直すと増える）。
+ * どのタブかは URL の gid で決まるので、それも引き継ぐ。
+ * gid が無ければ先頭のタブになる。
+ */
+export function toCsvUrl(url: string): string {
+  if (/output=csv|format=csv/.test(url)) return url;
+  const m = url.match(/\/spreadsheets\/d\/(?:e\/)?([^/?#]+)/);
+  if (!m) return url;
+  const g = url.match(/[?&#]gid=(\d+)/);
+  return `https://docs.google.com/spreadsheets/d/${m[1]}/export?format=csv`
+    + (g ? `&gid=${g[1]}` : '');
+}
+
+/**
+ * 公開CSVを取ってきて回答に直す。
+ * 読めなければ理由を投げる（画面側が手順を案内する）。
+ */
+export async function fetchMental12FromSheet(url: string): Promise<Mental12Answer[]> {
+  if (!isFetchableCsv(url)) {
+    throw new Error('スプレッドシートのURLではありません。回答スプレッドシートのURLを設定してください。');
+  }
+  let res: Response;
+  try {
+    res = await fetch(toCsvUrl(url));
+  } catch {
+    // 非公開のままだとブラウザが弾く（CORS）。何をすればよいかを伝える
+    throw new Error('共有設定が「リンクを知っている全員」になっているか確認してください。'
+      + '非公開のままだとブラウザから読めません。');
+  }
+  if (!res.ok) throw new Error(`回答を取得できませんでした（${res.status}）`);
+  return parseMental12Csv(await res.text());
+}
 
 export interface Mental12Answer {
   name: string;                       // 選手名（フォームに無ければ「回答1」など）
@@ -55,6 +126,12 @@ const ANSWER_SCORE: Record<string, number> = {
   // 戦略（5段階）
   '非常に得意': 100, '得意': 75, 'どちらとも言えない': 50, '苦手': 25, '非常に苦手': 0,
 };
+
+/** 見出しの [ ] の中身。Googleフォームのグリッドは「質問 [行ラベル]」になる。 */
+function bracketLabel(header: string): string {
+  const m = header.match(/\[([^\]]+)\]\s*$/);
+  return m ? m[1].trim() : '';
+}
 
 export function toScore(v: string): number | null {
   const t = String(v ?? '').trim();
@@ -133,25 +210,63 @@ export function parseMental12Csv(text: string): Mental12Answer[] {
   if (rows.length < 2) return [];
   const [header, ...body] = rows;
 
-  const col: Record<string, number> = {};
+  // ふつうの並び: 見出しに項目名が入り、答えが程度（「高い」「4」など）
+  const byItem: Record<string, number> = {};
   for (const [key, word] of MATCH) {
-    // 「自信」は「自信がある」等にも当たりうるので、後から見つかった方で上書きしない
     const i = header.findIndex((h) => h.includes(word));
-    if (i >= 0 && !(key in col)) col[key] = i;
+    if (i >= 0 && !(key in byItem)) byItem[key] = i;
   }
-  if (Object.keys(col).length === 0) return [];
+
+  // 逆さの並び: 見出しが程度（[常にできる] [3] など）で、答えが項目名。
+  // フォームのグリッドを縦横逆に作るとこうなる。実物がこの形だったので両対応にする。
+  const levelCols: Array<[number, number]> = [];   // [列, その程度の点]
+  for (let i = 0; i < header.length; i++) {
+    const lab = bracketLabel(header[i]);
+    if (!lab) continue;
+    const sc = toScore(lab);
+    if (sc !== null) levelCols.push([i, sc]);
+  }
 
   const nameCol = header.findIndex((h) => h.includes('名前') || h.includes('選手名') || h.includes('氏名'));
   const noteCol = header.findIndex((h) => h.includes('課題'));
+  const teamCol = header.findIndex((h) => h.includes('協調性') || h.includes('チームワーク'));
 
   return body.map((r, n) => {
     const values: Record<string, number> = {};
+
     for (const [key] of MATCH) {
-      const i = col[key];
+      const i = byItem[key];
       if (i === undefined) continue;
       const v = toScore(r[i] ?? '');
       if (v !== null) values[key] = v;
     }
+
+    // 逆さの並びを拾う。同じ項目が複数の程度に入っていたら平均を取る
+    // （フォームの作りによっては、1つの項目を2か所に置けてしまうため）。
+    const seen: Record<string, number[]> = {};
+    for (const [i, sc] of levelCols) {
+      const cell = (r[i] || '').trim();
+      if (!cell) continue;
+      for (const [key, word] of MATCH) {
+        if (cell.includes(word)) {
+          (seen[key] = seen[key] || []).push(sc);
+          break;
+        }
+      }
+    }
+    for (const [key, arr] of Object.entries(seen)) {
+      if (!(key in values)) values[key] = Math.round(arr.reduce((a, b) => a + b, 0) / arr.length);
+    }
+
+    // 協調性が線形目盛（左右にだけ言葉がある）のとき、言葉が入ることがある
+    if (!('kyocho' in values) && teamCol >= 0) {
+      const cell = (r[teamCol] || '').trim();
+      const v = toScore(cell);
+      if (v !== null) values.kyocho = v;
+      else if (cell.includes('低い')) values.kyocho = 0;
+      else if (cell.includes('協力')) values.kyocho = 100;
+    }
+
     return {
       name: (nameCol >= 0 ? (r[nameCol] || '').trim() : '') || `回答${n + 1}`,
       values,

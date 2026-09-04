@@ -7,13 +7,16 @@
 //   1. フォームの回答スプレッドシートを CSV で書き出して読み込む
 //   2. その場で12項目を 1〜5 で答える（フォームを使わない場合の控え）
 import React, { useRef, useState } from 'react';
-import { ClipboardList, ExternalLink, Check, Upload, Pencil, X } from 'lucide-react';
+import {
+  ClipboardList, ExternalLink, Check, Upload, Pencil, X, FolderOpen, Loader2,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import {
   MENTAL12_DEF, loadMental12, saveMental12, clearMental12,
   loadFormUrl, saveFormUrl, parseMental12Csv,
+  loadSheetUrl, saveSheetUrl, isFetchableCsv, fetchMental12FromSheet,
 } from '@/lib/mental12';
 import type { Mental12Answer } from '@/lib/mental12';
 
@@ -27,6 +30,9 @@ export default function MentalCheckCard({ onChange }: { onChange?: (a: Mental12A
   const [manual, setManual] = useState(false);
   const [draft, setDraft] = useState<Record<string, number>>({});
   const [name, setName] = useState('');
+  const [sheetUrl, setSheetUrl] = useState(() => loadSheetUrl());
+  const [editSheet, setEditSheet] = useState(false);
+  const [fetching, setFetching] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const apply = (a: Mental12Answer | null) => {
@@ -48,7 +54,11 @@ export default function MentalCheckCard({ onChange }: { onChange?: (a: Mental12A
       });
       return;
     }
-    // 同じフォームに複数人ぶんある場合は、いちばん新しい回答（最終行）を使う
+    applyRows(rows);
+  };
+
+  /** 同じフォームに複数人ぶんある場合は、いちばん新しい回答（最終行）を使う */
+  const applyRows = (rows: Mental12Answer[]) => {
     const last = rows[rows.length - 1];
     const got = Object.keys(last.values).length;
     apply(last);
@@ -57,6 +67,24 @@ export default function MentalCheckCard({ onChange }: { onChange?: (a: Mental12A
       description: `12項目のうち ${got} 項目を読み取りました`
         + (rows.length > 1 ? `（${rows.length}件のうち最新のもの）` : ''),
     });
+  };
+
+  /** 共有ドライブの回答スプレッドシートから直接読む（ウェブに公開されている場合） */
+  const fetchFromSheet = async () => {
+    setFetching(true);
+    try {
+      const rows = await fetchMental12FromSheet(sheetUrl);
+      if (!rows.length) throw new Error('回答が1件もありませんでした');
+      applyRows(rows);
+    } catch (e: any) {
+      toast({
+        title: '共有ドライブから読み込めませんでした',
+        description: e?.message
+          || 'スプレッドシートを開いて CSV を書き出し、「回答（CSV）を取り込む」をお使いください。',
+        variant: 'destructive',
+      });
+    }
+    setFetching(false);
   };
 
   const saveManual = () => {
@@ -112,6 +140,45 @@ export default function MentalCheckCard({ onChange }: { onChange?: (a: Mental12A
             placeholder="GoogleフォームのURLを貼り付け"
             className="h-8 text-xs" />
           <Button size="sm" onClick={() => { saveFormUrl(formUrl.trim()); setEditUrl(false); }}>保存</Button>
+        </div>
+      )}
+
+      <div className="flex gap-2 mt-2">
+        {isFetchableCsv(sheetUrl) ? (
+          <Button variant="outline" size="sm" className="gap-1 flex-1"
+                  onClick={fetchFromSheet} disabled={fetching}>
+            {fetching ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      : <FolderOpen className="h-3.5 w-3.5" />}
+            共有ドライブから取り込む
+          </Button>
+        ) : (
+          <Button asChild variant="outline" size="sm" className="gap-1 flex-1">
+            <a href={sheetUrl} target="_blank" rel="noreferrer">
+              <FolderOpen className="h-3.5 w-3.5" />回答（共有ドライブ）を開く
+            </a>
+          </Button>
+        )}
+        <Button variant="ghost" size="sm" onClick={() => setEditSheet((v) => !v)}
+                title="回答スプレッドシートのリンクを変更">
+          <Pencil className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+
+      {editSheet && (
+        <div className="mt-2">
+          <div className="flex gap-2">
+            <Input
+              value={sheetUrl}
+              onChange={(e) => setSheetUrl(e.target.value)}
+              placeholder="回答スプレッドシートのURL"
+              className="h-8 text-xs" />
+            <Button size="sm" onClick={() => { saveSheetUrl(sheetUrl.trim()); setEditSheet(false); }}>保存</Button>
+          </div>
+          <p className="text-[10px] text-stone-400 mt-1 leading-relaxed">
+            共有ドライブの非公開ファイルは、ブラウザから直接読めません（開いてCSVを書き出してください）。<br />
+            スプレッドシートを「ウェブに公開」してCSV形式のURL（.../pub?output=csv）を入れると、
+            このボタンから直接取り込めます。ただし公開すると、URLを知る人は誰でも回答を見られます。
+          </p>
         </div>
       )}
 
