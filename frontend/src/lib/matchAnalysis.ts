@@ -70,9 +70,20 @@ export interface Elements {
  * 「判定不能」として出す。それらしい点数を出す方が害が大きい。
  */
 export type Mental12Source = 'estimated' | 'input';
+
+/**
+ * 12項目のまとめかたは DIPCA.3（心理的競技能力診断検査・徳永幹雄）に合わせた5因子。
+ * フォームの質問のまとまりとは違う（集中力は「精神の安定・集中」、決断力は「自信」に入る）。
+ */
+export type Mental12Factor =
+  '競技意欲' | '精神の安定・集中' | '自信' | '作戦能力' | '協調性';
+
+export const MENTAL12_FACTORS: Mental12Factor[] =
+  ['競技意欲', '精神の安定・集中', '自信', '作戦能力', '協調性'];
+
 export interface Mental12Item {
   key: string;
-  group: '意欲' | '自己コントロール' | '実力発揮' | '戦略' | 'チームワーク';
+  group: Mental12Factor;
   label: string;
   source: Mental12Source;
   score: number | null;      // null = 判定不能（入力が無い／測れない）
@@ -80,29 +91,29 @@ export interface Mental12Item {
 }
 
 export const MENTAL12_DEF: Array<Omit<Mental12Item, 'score' | 'basis'> & { basis: string }> = [
-  { key: 'nintai', group: '意欲', label: '忍耐力', source: 'input',
+  { key: 'nintai', group: '競技意欲', label: '忍耐力', source: 'input',
     basis: '苦しい状況で続ける力。映像からは測れない' },
-  { key: 'toso', group: '意欲', label: '闘争心', source: 'input',
+  { key: 'toso', group: '競技意欲', label: '闘争心', source: 'input',
     basis: '負けない気持ち。前に出る量は測れるが、気持ちの強さとは別物' },
-  { key: 'jitsugen', group: '意欲', label: '自己実現意欲', source: 'input',
+  { key: 'jitsugen', group: '競技意欲', label: '自己実現意欲', source: 'input',
     basis: '高い目標を持つ意欲。映像からは測れない' },
-  { key: 'shori', group: '意欲', label: '勝利意欲', source: 'input',
+  { key: 'shori', group: '競技意欲', label: '勝利意欲', source: 'input',
     basis: '勝ちへのこだわり。映像からは測れない' },
-  { key: 'control', group: '自己コントロール', label: '自己コントロール力', source: 'input',
+  { key: 'control', group: '精神の安定・集中', label: '自己コントロール力', source: 'input',
     basis: '感情を抑える力。映像からは測れない' },
-  { key: 'relax', group: '自己コントロール', label: 'リラックス力', source: 'input',
+  { key: 'relax', group: '精神の安定・集中', label: 'リラックス力', source: 'input',
     basis: '緊張をほぐす力。映像からは測れない' },
-  { key: 'shuchu', group: '実力発揮', label: '集中力', source: 'estimated',
+  { key: 'shuchu', group: '精神の安定・集中', label: '集中力', source: 'estimated',
     basis: '試合を通じて構えが崩れなかったか（姿勢の安定度の持続）' },
-  { key: 'jishin', group: '実力発揮', label: '自信', source: 'input',
+  { key: 'jishin', group: '自信', label: '自信', source: 'input',
     basis: '自分を信じる力。映像からは測れない' },
-  { key: 'ketsudan', group: '実力発揮', label: '決断力', source: 'estimated',
+  { key: 'ketsudan', group: '自信', label: '決断力', source: 'estimated',
     basis: '迷わず打ち切れたか（打突の鋭さ・気迫の指標）' },
-  { key: 'yosoku', group: '戦略', label: '予測力', source: 'estimated',
+  { key: 'yosoku', group: '作戦能力', label: '予測力', source: 'estimated',
     basis: '相手の打ち始めを捉えられた割合（出頭の割合）' },
-  { key: 'handan', group: '戦略', label: '判断力', source: 'estimated',
+  { key: 'handan', group: '作戦能力', label: '判断力', source: 'estimated',
     basis: '打突が好機に当たっていた割合' },
-  { key: 'kyocho', group: 'チームワーク', label: '協調性', source: 'input',
+  { key: 'kyocho', group: '協調性', label: '協調性', source: 'input',
     basis: '個人の試合映像には写らない。団体戦でも映像からは測れない' },
 ];
 
@@ -146,6 +157,44 @@ export function computeMental12(
     }
     return { ...d, score: null };
   });
+}
+
+/** 因子ごとのまとめ。答えのある項目だけで平均する。 */
+export interface Mental12FactorScore {
+  factor: Mental12Factor;
+  score: number | null;      // null = この因子は1つも答えが無い
+  answered: number;          // 点が出せた項目数
+  total: number;             // その因子の項目数
+  items: Mental12Item[];
+}
+
+/**
+ * 12項目を DIPCA.3 の5因子にまとめる。
+ *
+ * 答えの無い項目は平均に入れない。入れると「低い」のか「答えていない」のかが
+ * 混ざってしまい、指導者が誤って読む。何項目から出した平均かも一緒に返す。
+ */
+export function groupMental12(items: Mental12Item[]): Mental12FactorScore[] {
+  return MENTAL12_FACTORS.map((factor) => {
+    const own = items.filter((i) => i.group === factor);
+    const got = own.filter((i) => i.score != null).map((i) => i.score as number);
+    return {
+      factor,
+      score: got.length ? Math.round(got.reduce((a, b) => a + b, 0) / got.length) : null,
+      answered: got.length,
+      total: own.length,
+      items: own,
+    };
+  });
+}
+
+/** 12項目の総合。答えのある項目だけの平均（DIPCA.3 でいう総合得点にあたる）。 */
+export function totalMental12(items: Mental12Item[]): { score: number | null; answered: number } {
+  const got = items.filter((i) => i.score != null).map((i) => i.score as number);
+  return {
+    score: got.length ? Math.round(got.reduce((a, b) => a + b, 0) / got.length) : null,
+    answered: got.length,
+  };
 }
 
 export function computeElements(named: Record<string, number>, match: MatchAnalysis): Elements {

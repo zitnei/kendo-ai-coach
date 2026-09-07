@@ -9,6 +9,7 @@ import VisibilitySection from '@/components/kendo/VisibilitySection';
 import PlayerCountsSection from '@/components/kendo/PlayerCountsSection';
 import StrengthsWeaknesses from '@/components/kendo/StrengthsWeaknesses';
 import ShinGiTaiSection from '@/components/kendo/ShinGiTaiSection';
+import Mental12Section from '@/components/kendo/Mental12Section';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
 import { getAnalysis, getAnalysisVideoUrl, getAnalysisSkeleton } from '@/lib/store';
 import type { Analysis, Frame, ScoreDetails } from '@/lib/types';
@@ -200,14 +201,23 @@ export default function AnalysisDetail() {
         <FaceCloseup videoUrl={videoUrl} skeletonData={skeleton} />
       )}
 
-      {/* 心技体 Detailed Sections */}
+      {/* 心技体。心はメンタル12項目（DIPCA.3の5因子）に置き換える。
+          回答も推定も無い古い分析では、これまでどおりの心の欄を出す。 */}
       {categories.map((cat) => (
-        <ShinGiTaiSection
-          key={cat.key}
-          categoryKey={cat.key}
-          categoryName={cat.name}
-          score={cat.score}
-          items={cat.items} />
+        cat.key === 'shin' && scoreDetails?.mental12?.length ? (
+          <Mental12Section
+            key={cat.key}
+            items={scoreDetails.mental12}
+            name={scoreDetails.mental12Name}
+            note={scoreDetails.mental12Note} />
+        ) : (
+          <ShinGiTaiSection
+            key={cat.key}
+            categoryKey={cat.key}
+            categoryName={cat.name}
+            score={cat.score}
+            items={cat.items} />
+        )
       ))}
 
       {/* Practice Menu */}
