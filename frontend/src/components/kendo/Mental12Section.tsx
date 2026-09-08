@@ -7,9 +7,10 @@
 // 答えが無い項目は、それらしい点を作らず「判定不能」と出す。
 // 指導者が見るものなので、埋めることより「間違ったものを見せない」ことを優先する。
 import React from 'react';
-import { HelpCircle, Video, ClipboardCheck } from 'lucide-react';
+import { HelpCircle, Video, ClipboardCheck, ExternalLink } from 'lucide-react';
 import { groupMental12, totalMental12 } from '@/lib/matchAnalysis';
 import type { Mental12Item } from '@/lib/matchAnalysis';
+import { DIPCA_URL } from '@/lib/mental12';
 
 const BAR = 'bg-[#a86a3c]';
 const TEXT = 'text-[#8a5430]';
@@ -123,6 +124,14 @@ export default function Mental12Section(
               <> 答えの無い{missing}項目は<b>判定不能</b>と出しています。
               アップロード画面の「メンタルチェックリスト」から回答を取り込むと埋まります。</>
             )}
+            <p className="mt-1.5">
+              出典：DIPCA.3（心理的競技能力診断検査）の12項目を参考にした簡易版です。
+              本来は1項目4問・全52問のところ、1項目1問にしています。
+              <a href={DIPCA_URL} target="_blank" rel="noreferrer"
+                 className="inline-flex items-center gap-0.5 text-brand-600 hover:underline ml-1">
+                DIPCA.3について<ExternalLink className="h-3 w-3" />
+              </a>
+            </p>
           </div>
         </div>
       </div>

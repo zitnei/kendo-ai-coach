@@ -16,7 +16,7 @@ import { useToast } from '@/components/ui/use-toast';
 import {
   MENTAL12_DEF, loadMental12, saveMental12, clearMental12,
   loadFormUrl, saveFormUrl, parseMental12Csv,
-  loadSheetUrl, saveSheetUrl, isFetchableCsv, fetchMental12FromSheet,
+  loadSheetUrl, saveSheetUrl, isFetchableCsv, fetchMental12FromSheet, DIPCA_URL,
 } from '@/lib/mental12';
 import type { Mental12Answer } from '@/lib/mental12';
 
@@ -118,7 +118,12 @@ export default function MentalCheckCard({ onChange }: { onChange?: (a: Mental12A
         心の状態は映像からは測れません（面をつけていて視線が見えないため）。
         本人か指導者に答えていただくと、映像から分かったことと並べて講評します。
         答えが無い項目は「判定不能」と表示します。<br />
-        <span className="text-stone-600">回答を取り込むと、そのまま骨格分析が始まります（動画を追加してある場合）。</span>
+        <span className="text-stone-600">回答を取り込むと、そのまま骨格分析が始まります（動画を追加してある場合）。</span><br />
+        出典：DIPCA.3（心理的競技能力診断検査）の12項目を参考にした簡易版です。
+        <a href={DIPCA_URL} target="_blank" rel="noreferrer"
+           className="inline-flex items-center gap-0.5 text-brand-600 hover:underline">
+          DIPCA.3について<ExternalLink className="h-3 w-3" />
+        </a>
       </p>
 
       {!editUrl && formUrl ? (

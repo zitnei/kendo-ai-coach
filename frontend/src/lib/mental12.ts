@@ -15,6 +15,9 @@ const KEY = 'kendo_mental12';
 const URL_KEY = 'kendo_mental12_form_url';
 const SHEET_KEY = 'kendo_mental12_sheet_url';
 
+/** 12項目の出どころ。指導者に見せるものなので、どこから来た枠組みかを画面に出す。 */
+export const DIPCA_URL = 'https://www.saccess55.co.jp/kobetu/detail/dipca.html';
+
 /** 既定のフォーム。端末ごとに変えたいときは画面から差し替えられる。 */
 export const DEFAULT_FORM_URL =
   'https://docs.google.com/forms/d/e/1FAIpQLSf4Mn3czTPXNWyiTRHpNb5Vw8v3ic9zfbNnIE_nwQ9LMEpG1Q/viewform';
