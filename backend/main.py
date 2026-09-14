@@ -50,9 +50,12 @@ from tracking import run_tracking, select_player_pair, emit_frames, score_track,
 import shinai_detect
 
 app = FastAPI(title="Kendo Pose Backend")
+# 骨格サーバーを使ってよいサイト。VPS で常時起動するときは公開アプリだけに絞る
+# （deploy/kagoya/kendo-pose.service で指定）。手元で動かすときは指定なし＝どこからでも。
+_ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "*").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_ALLOWED_ORIGINS,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],

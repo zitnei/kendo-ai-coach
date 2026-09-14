@@ -1,0 +1,21 @@
+[Unit]
+Description=Kendo AI Coach pose backend (RTMPose, CPU)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=kendo
+Group=kendo
+WorkingDirectory=/opt/kendo-pose
+Environment=HOME=/opt/kendo-pose
+Environment=POSE_DEVICE=cpu
+Environment=POSE_MODEL=m
+# 骨格サーバーを使ってよいサイト（公開アプリと、手元の開発画面）
+Environment=ALLOWED_ORIGINS=https://kendo-ai-coach.vercel.app,http://localhost:5173,http://127.0.0.1:5173
+# ジョブの状態をメモリに持つので、1プロセスで動かす
+ExecStart=/opt/kendo-pose/venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
