@@ -2,25 +2,48 @@
 import { extractPoseFrames } from '@/lib/poseExtraction';
 import { getPoseModelParam } from '@/lib/poseModel';
 
-// VITE_POSE_BACKEND を設定するとリモート(クラウド)バックエンドを使う。未設定ならローカル(既定)。
-const REMOTE = import.meta.env.VITE_POSE_BACKEND;
-const BACKEND = REMOTE || 'http://127.0.0.1:8000';
+// 骨格サーバーは2か所を順に探す。
+//   1. このPCで動かしている骨格サーバー（GPUがあれば速い）
+//   2. 常時起動のサーバー（KAGOYA CLOUD VPS・CPU）。VITE_POSE_BACKEND で差し替えられる
+// どちらも使えなければ、ブラウザだけで骨格を出す。
+const LOCAL_BACKEND = 'http://127.0.0.1:8000';
+const REMOTE_BACKEND = import.meta.env.VITE_POSE_BACKEND || 'https://133-18-141-81.sslip.io';
+// 常時起動のサーバーで使うモデル（CPU なので固定。画面の選択はこのPCの骨格サーバーにだけ効く）
+export const REMOTE_TIER = 'm';
 
-// ヘルスチェックのタイムアウト。リモートはコールドスタートがあるので長め、ローカルは即応前提で短め
-// （ローカル未起動時に素早くブラウザ処理へフォールバックできるように）。
-const HEALTH_TIMEOUT_MS = REMOTE ? 8000 : 1500;
+/** いま使っている骨格サーバーが、常時起動のサーバー（VPS）か。 */
+export function usingRemoteBackend(): boolean {
+  return cachedAvailable === true && BACKEND === REMOTE_BACKEND;
+}
 
+// ローカルは即応するはずなので短く（未起動ならすぐ次へ）、リモートは通信のぶん長めに待つ
+const LOCAL_TIMEOUT_MS = 1500;
+const REMOTE_TIMEOUT_MS = 8000;
+
+let BACKEND = LOCAL_BACKEND;
 let cachedAvailable: boolean | null = null;
+
+async function ping(base: string, timeoutMs: number): Promise<boolean> {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), timeoutMs);
+    const res = await fetch(`${base}/health`, { signal: ctrl.signal });
+    clearTimeout(t);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
 
 export async function backendAvailable() {
   if (cachedAvailable !== null) return cachedAvailable;
-  try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), HEALTH_TIMEOUT_MS);
-    const res = await fetch(`${BACKEND}/health`, { signal: ctrl.signal });
-    clearTimeout(t);
-    cachedAvailable = res.ok;
-  } catch {
+  if (await ping(LOCAL_BACKEND, LOCAL_TIMEOUT_MS)) {
+    BACKEND = LOCAL_BACKEND;
+    cachedAvailable = true;
+  } else if (REMOTE_BACKEND && await ping(REMOTE_BACKEND, REMOTE_TIMEOUT_MS)) {
+    BACKEND = REMOTE_BACKEND;
+    cachedAvailable = true;
+  } else {
     cachedAvailable = false;
   }
   return cachedAvailable;
@@ -57,8 +80,11 @@ function buildForm(file, { fps, maxSeconds, targets, model }) {
   form.append('fps', String(fps));
   form.append('max_seconds', String(maxSeconds));
   form.append('targets', targets && targets.length ? JSON.stringify(targets) : '');
-  // 選択中のモデルティア(t/s/m/l/x)。未指定なら保存済みの選択を使う
-  form.append('model', model || getPoseModelParam());
+  // 選択中のモデルティア(t/s/m/l/x)。未指定なら保存済みの選択を使う。
+  // 常時起動のサーバー（VPS）はCPUしか無く、l/x だと1分の動画に数十分かかるので m に固定する
+  // （実測: 10秒の動画で m=115秒・s=84秒・t=75秒。今までの精度は m で測ってきた）。
+  const tier = BACKEND === REMOTE_BACKEND ? REMOTE_TIER : (model || getPoseModelParam());
+  form.append('model', tier);
   return form;
 }
 
