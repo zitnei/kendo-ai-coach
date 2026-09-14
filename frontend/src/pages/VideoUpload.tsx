@@ -172,6 +172,10 @@ export default function VideoUpload() {
             if (mentalNow) {
               result.score_details.mental12Name = mentalNow.name;
               if (mentalNow.note) result.score_details.mental12Note = mentalNow.note;
+              // 52問で答えたか、1項目1問の簡易版か。結果画面の出典の書き方が変わる
+              result.score_details.mental12Method = mentalNow.method || 'simple12';
+              if (mentalNow.raw) result.score_details.mental12Raw = mentalNow.raw;
+              if (mentalNow.total != null) result.score_details.mental12Total = mentalNow.total;
             }
           }
         } catch (e) { console.error('メンタル12要素の作成に失敗:', e); }

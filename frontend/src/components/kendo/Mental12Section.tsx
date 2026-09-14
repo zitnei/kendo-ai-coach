@@ -28,7 +28,10 @@ function Score({ score }: { score: number | null }) {
 }
 
 export default function Mental12Section(
-  { items, name, note }: { items: Mental12Item[]; name?: string; note?: string },
+  { items, name, note, method, raw, total: rawTotal }: {
+    items: Mental12Item[]; name?: string; note?: string;
+    method?: 'dipca52' | 'simple12'; raw?: Record<string, number>; total?: number;
+  },
 ) {
   if (!items || items.length === 0) return null;
 
@@ -99,7 +102,12 @@ export default function Mental12Section(
                         style={{ width: `${item.score}%` }} />
                     )}
                   </div>
-                  <p className="text-xs text-stone-500 leading-relaxed">{item.basis}</p>
+                  <p className="text-xs text-stone-500 leading-relaxed">
+                    {item.basis}
+                    {item.source === 'input' && raw && raw[item.key] != null && (
+                      <>（4問の合計 {raw[item.key]}/20点）</>
+                    )}
+                  </p>
                 </div>
               ))}
             </div>
@@ -125,8 +133,14 @@ export default function Mental12Section(
               アップロード画面の「メンタルチェックリスト」から回答を取り込むと埋まります。</>
             )}
             <p className="mt-1.5">
-              出典：DIPCA.3（心理的競技能力診断検査）の12項目を参考にした簡易版です。
-              本来は1項目4問・全52問のところ、1項目1問にしています。
+              {method === 'dipca52' ? (
+                <>出典：DIPCA.3（心理的競技能力診断検査）の52問（12尺度×4問）で回答
+                {rawTotal != null && <>・素点合計 {rawTotal}/240点</>}。
+                点数は各尺度の素点（4〜20点）を0〜100に直したもので、手引書の基準表による判定ではありません。</>
+              ) : (
+                <>出典：DIPCA.3（心理的競技能力診断検査）の12項目を参考にした簡易版です。
+                本来は1項目4問・全52問のところ、1項目1問にしています。</>
+              )}
               <a href={DIPCA_URL} target="_blank" rel="noreferrer"
                  className="inline-flex items-center gap-0.5 text-brand-600 hover:underline ml-1">
                 DIPCA.3について<ExternalLink className="h-3 w-3" />

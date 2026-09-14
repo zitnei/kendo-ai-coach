@@ -97,6 +97,30 @@ export interface Mental12Answer {
   values: Record<string, number>;     // key → 0〜100
   note?: string;                      // 自由記述（いま最も課題だと感じていること）
   savedAt: string;
+  /** どの答え方か。dipca52 = 52問の検査ページ／simple12 = 1項目1問（フォーム・その場で答える） */
+  method?: 'dipca52' | 'simple12';
+  raw?: Record<string, number>;       // dipca52 のとき、各尺度の素点（4〜20）
+  total?: number;                     // dipca52 のとき、12尺度の素点合計（48〜240）
+}
+
+/** 52問の検査ページ（frontend/public/mental-check.html）。アプリと同じ場所に置いてある。 */
+export const MENTAL_CHECK_PAGE = '/mental-check.html';
+
+/**
+ * 別のタブで回答が保存されたら知らせる。
+ *
+ * 検査ページは別タブで開く（同じタブで開くと、追加した動画が消えるため）。
+ * そのページが localStorage に書いた瞬間、こちらのタブに storage イベントが届く。
+ */
+export function onMental12Saved(cb: (a: Mental12Answer) => void): () => void {
+  const handler = (e: StorageEvent) => {
+    if (e.key !== KEY || !e.newValue) return;
+    try {
+      cb(JSON.parse(e.newValue) as Mental12Answer);
+    } catch { /* 壊れた値は無視する */ }
+  };
+  window.addEventListener('storage', handler);
+  return () => window.removeEventListener('storage', handler);
 }
 
 /** CSVの見出しから項目を見つけるための言葉。フォームの行ラベルと合わせてある。 */

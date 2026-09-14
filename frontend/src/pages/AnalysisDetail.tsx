@@ -209,7 +209,10 @@ export default function AnalysisDetail() {
             key={cat.key}
             items={scoreDetails.mental12}
             name={scoreDetails.mental12Name}
-            note={scoreDetails.mental12Note} />
+            note={scoreDetails.mental12Note}
+            method={scoreDetails.mental12Method}
+            raw={scoreDetails.mental12Raw}
+            total={scoreDetails.mental12Total} />
         ) : (
           <ShinGiTaiSection
             key={cat.key}

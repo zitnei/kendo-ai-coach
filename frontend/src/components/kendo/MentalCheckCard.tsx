@@ -6,7 +6,7 @@
 // 取り込みは2通り。どちらでも同じ結果になる。
 //   1. フォームの回答スプレッドシートを CSV で書き出して読み込む
 //   2. その場で12項目を 1〜5 で答える（フォームを使わない場合の控え）
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ClipboardList, ExternalLink, Check, Upload, Pencil, X, FolderOpen, Loader2,
 } from 'lucide-react';
@@ -17,6 +17,7 @@ import {
   MENTAL12_DEF, loadMental12, saveMental12, clearMental12,
   loadFormUrl, saveFormUrl, parseMental12Csv,
   loadSheetUrl, saveSheetUrl, isFetchableCsv, fetchMental12FromSheet, DIPCA_URL,
+  MENTAL_CHECK_PAGE, onMental12Saved,
 } from '@/lib/mental12';
 import type { Mental12Answer } from '@/lib/mental12';
 
@@ -39,6 +40,35 @@ export default function MentalCheckCard({ onChange }: { onChange?: (a: Mental12A
     setAnswer(a);
     if (a) saveMental12(a); else clearMental12();
     onChange?.(a);
+  };
+
+  // 親の onChange は描画のたびに作り直される（追加した動画の一覧を持つため）。
+  // イベントから呼ぶときに古いものを使わないよう、いつも最新を指しておく。
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  // 52問の検査ページで「送る」が押されたら、ここで受け取る
+  useEffect(() => onMental12Saved((a) => {
+    setAnswer(a);
+    toast({
+      title: `${a.name} の回答を受け取りました`,
+      description: a.method === 'dipca52' && a.total != null
+        ? `52問・素点合計 ${a.total} 点（48〜240）`
+        : '12項目の回答を受け取りました',
+    });
+    onChangeRef.current?.(a);
+  }), []);
+
+  const openCheckPage = () => {
+    // 同じタブで開くと追加した動画が消えるので、必ず別のタブで開く
+    const w = window.open(MENTAL_CHECK_PAGE, 'kendo-mental-check');
+    if (!w) {
+      toast({
+        title: '別のタブを開けませんでした',
+        description: 'ブラウザがポップアップを止めています。許可してから、もう一度押してください。',
+        variant: 'destructive',
+      });
+    }
   };
 
   const handleCsv = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -97,7 +127,7 @@ export default function MentalCheckCard({ onChange }: { onChange?: (a: Mental12A
       toast({ title: '未回答の項目があります', variant: 'destructive' });
       return;
     }
-    apply({ name: name.trim() || '入力', values, savedAt: new Date().toISOString() });
+    apply({ name: name.trim() || '入力', values, savedAt: new Date().toISOString(), method: 'simple12' });
     setManual(false);
     toast({ title: 'メンタルチェックを保存しました' });
   };
@@ -109,7 +139,7 @@ export default function MentalCheckCard({ onChange }: { onChange?: (a: Mental12A
         <span className="text-sm font-semibold text-stone-900">メンタルチェックリスト（12項目）</span>
         {answer && (
           <span className="ml-auto inline-flex items-center gap-1 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5">
-            <Check className="h-3 w-3" />{answer.name}
+            <Check className="h-3 w-3" />{answer.name}{answer.method === 'dipca52' ? '・52問' : ''}
           </span>
         )}
       </div>
@@ -119,18 +149,23 @@ export default function MentalCheckCard({ onChange }: { onChange?: (a: Mental12A
         本人か指導者に答えていただくと、映像から分かったことと並べて講評します。
         答えが無い項目は「判定不能」と表示します。<br />
         <span className="text-stone-600">回答を取り込むと、そのまま骨格分析が始まります（動画を追加してある場合）。</span><br />
-        出典：DIPCA.3（心理的競技能力診断検査）の12項目を参考にした簡易版です。
+        出典：DIPCA.3（心理的競技能力診断検査）。52問版は1尺度4問で答えます。
+        Googleフォームと「その場で答える」は1項目1問の簡易版です。
         <a href={DIPCA_URL} target="_blank" rel="noreferrer"
            className="inline-flex items-center gap-0.5 text-brand-600 hover:underline">
           DIPCA.3について<ExternalLink className="h-3 w-3" />
         </a>
       </p>
 
+      <Button size="sm" className="gap-1 w-full mb-2" onClick={openCheckPage}>
+        <ClipboardList className="h-3.5 w-3.5" />心理的競技能力診断検査（52問）を開く
+      </Button>
+
       {!editUrl && formUrl ? (
         <div className="flex gap-2">
           <Button asChild variant="outline" size="sm" className="gap-1 flex-1">
             <a href={formUrl} target="_blank" rel="noreferrer">
-              <ExternalLink className="h-3.5 w-3.5" />メンタルチェックを開く
+              <ExternalLink className="h-3.5 w-3.5" />Googleフォーム（12問の簡易版）
             </a>
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setEditUrl(true)} title="フォームのリンクを変更">
