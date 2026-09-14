@@ -270,7 +270,12 @@ export default function VideoUpload() {
             ※ 動画はサーバーに送信されず、この端末（ブラウザ）内だけで処理・保存されます。<br />
             ※ ログインすると分析結果（スコアや選手情報）がアカウントに保存され、管理者が閲覧できます。<br />
             ※ ログインしていないときは、この端末内にだけ保存されます（後でログインすると引き継がれます）。<br />
-            ※ 骨格は最大2人まで検出します（選手二人の動画も可）。
+            ※ 骨格は最大2人まで検出します（選手二人の動画も可）。<br />
+            ※ 参考資料：文部科学省「
+            <a href="https://www.mext.go.jp/a_menu/sports/stamina/03040901.htm"
+               target="_blank" rel="noreferrer"
+               className="text-brand-600 hover:underline">新体力テスト実施要項</a>
+            」
           </div>
 
           {videos.length > 0 && (
