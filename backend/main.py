@@ -125,12 +125,36 @@ _pose: dict = {}       # tier -> RTMPose
 _actual_device = {"value": None}  # 実際に使われた実行デバイス（cuda/cpu）を記録
 
 
+# ONNX Runtime の「スピン待ち」を切るか。
+# 既定では、計算が終わったあともスレッドが少しの間CPUを回し続けて次の仕事を待つ。
+# このアプリは1コマごとに「検出 → 骨格」を交互に呼ぶので、片方のスレッドが空回りしている間に
+# もう片方が同じCPUを取り合い、CPUしか無い環境では両方とも遅くなる。
+# 切っても計算の中身は変わらない（待ち方だけの設定）。
+# 実測（KAGOYA 4コア・10秒の動画・100コマ・m）: 115〜117秒 → 57秒、関節の位置は元と同じ。
+# 元に戻すときは KENDO_ORT_SPIN=1。
+ORT_ALLOW_SPINNING = os.environ.get("KENDO_ORT_SPIN", "0").strip() == "1"
+
+
+def _without_spinning(session):
+    """同じモデル・同じ実行方式のまま、スピン待ちを切ったセッションを作り直す。"""
+    import onnxruntime as ort
+    path = getattr(session, "_model_path", None)
+    if not path:
+        return session          # 作り直せないときは元のまま使う（速さ以外は変わらない）
+    so = ort.SessionOptions()
+    so.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    so.add_session_config_entry("session.inter_op.allow_spinning", "0")
+    return ort.InferenceSession(path, so, providers=session.get_providers())
+
+
 def _make(cls, **kw):
     """指定デバイスでモデルを作る。CUDAが使えなければCPUで作り直し、実デバイスを記録する。"""
     try:
         obj = cls(backend="onnxruntime", device=DEVICE, **kw)
     except Exception:
         obj = cls(backend="onnxruntime", device="cpu", **kw)
+    if not ORT_ALLOW_SPINNING:
+        obj.session = _without_spinning(obj.session)
     providers = obj.session.get_providers()
     _actual_device["value"] = "cuda" if "CUDAExecutionProvider" in providers else "cpu"
     return obj

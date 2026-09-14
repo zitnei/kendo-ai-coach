@@ -82,7 +82,7 @@ function buildForm(file, { fps, maxSeconds, targets, model }) {
   form.append('targets', targets && targets.length ? JSON.stringify(targets) : '');
   // 選択中のモデルティア(t/s/m/l/x)。未指定なら保存済みの選択を使う。
   // 常時起動のサーバー（VPS）はCPUしか無く、l/x だと1分の動画に数十分かかるので m に固定する
-  // （実測: 10秒の動画で m=115秒・s=84秒・t=75秒。今までの精度は m で測ってきた）。
+  // （実測: 10秒の動画で m=約57秒。今までの精度は m で測ってきた）。
   const tier = BACKEND === REMOTE_BACKEND ? REMOTE_TIER : (model || getPoseModelParam());
   form.append('model', tier);
   return form;

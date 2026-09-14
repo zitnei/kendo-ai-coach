@@ -31,7 +31,7 @@ export default function PoseModelSelector({ className = '' }: { className?: stri
       </Select>
       <p className="text-[11px] text-stone-400 mt-1 leading-relaxed">
         {tier.note}。この選択は、このPCで骨格サーバーを起動しているときに使われます。
-        起動していないときは常時起動のサーバー（CPUのため「バランス」固定・1分の動画で約11分）、
+        起動していないときは常時起動のサーバー（CPUのため「バランス」固定・1分の動画で約6分）、
         それも使えないときはブラウザ処理になります。
       </p>
     </div>
