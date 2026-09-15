@@ -155,26 +155,29 @@ export default function FitnessTestCard({ onChange }: { onChange?: (e: FitnessEn
                 {itemsFor(band, cardioNow).map((d) => {
                   const r = result?.items.find((i) => i.key === d.key);
                   return (
-                    <div key={d.key} className="p-2 grid grid-cols-[1fr_auto] sm:grid-cols-[9rem_1fr_5.5rem] gap-x-2 gap-y-1 items-center">
+                    // 入力欄は項目名の下に横いっぱいに並べる（握力は4つあるので、横に詰めると数字が見えない）
+                    <div key={d.key} className="p-2 grid grid-cols-[1fr_auto] gap-x-2 gap-y-1.5 items-center">
                       <div className="text-sm text-stone-800">
                         {d.label}
                         <span className="text-[10px] text-stone-400 ml-1">{d.key === 'endurance' || d.key === 'walk' ? (sex === 'male' ? '1500m' : '1000m') : d.unit}</span>
                       </div>
-                      <div className="text-right sm:order-3">
+                      <div className="text-right">
                         {r?.score != null ? (
                           <span className="text-xs text-stone-500">
                             {formatRecord(d.key, r.record!)} → <b className="text-base text-[#5f6a3c]">{r.score}</b>点
                           </span>
                         ) : <span className="text-xs text-stone-300">未入力</span>}
                       </div>
-                      <div className="col-span-2 sm:col-span-1 sm:order-2 flex gap-1">
+                      <div className="col-span-2 flex gap-1.5">
                         {FIELDS[d.key].map((f) => (
                           <Input key={f.k} type="number" inputMode="decimal" step={f.step ?? 'any'} min={0}
                                  value={raw[f.k]} onChange={(e) => set(f.k, e.target.value)}
-                                 placeholder={f.ph} className="h-9 text-sm px-2" />
+                                 placeholder={f.ph}
+                                 // 数値の上下ボタンは幅を取って数字が隠れるので出さない
+                                 className="h-10 flex-1 min-w-0 text-base px-2 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" />
                         ))}
                       </div>
-                      <p className="col-span-2 sm:col-span-3 sm:order-4 text-[10px] text-stone-400">{ITEM_DEFS[d.key].rule}</p>
+                      <p className="col-span-2 text-[10px] text-stone-400">{ITEM_DEFS[d.key].rule}</p>
                     </div>
                   );
                 })}
