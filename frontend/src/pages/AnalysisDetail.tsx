@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { Loader2, ArrowLeft, MessageSquare, Ruler } from 'lucide-react';
+import { Loader2, ArrowLeft, MessageSquare, Ruler, Brain } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import FaceCloseup from '@/components/kendo/FaceCloseup';
 import AnalysisReferences from '@/components/kendo/AnalysisReferences';
@@ -10,8 +10,11 @@ import PlayerCountsSection from '@/components/kendo/PlayerCountsSection';
 import StrengthsWeaknesses from '@/components/kendo/StrengthsWeaknesses';
 import ShinGiTaiSection from '@/components/kendo/ShinGiTaiSection';
 import Mental12Section from '@/components/kendo/Mental12Section';
+import DipcaResultSection from '@/components/kendo/DipcaResultSection';
+import FitnessResultSection from '@/components/kendo/FitnessResultSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
 import { getAnalysis, getAnalysisVideoUrl, getAnalysisSkeleton } from '@/lib/store';
+import { mentalComment, type ShinGiTai } from '@/lib/coachAssessment';
 import type { Analysis, Frame, ScoreDetails } from '@/lib/types';
 
 const CATEGORY_META = {
@@ -19,6 +22,16 @@ const CATEGORY_META = {
   tai: { kanji: '体', subtitle: 'フィジカル', text: 'text-[#5f6a3c]', bar: 'bg-[#7d8a52]' },
   shin: { kanji: '心', subtitle: 'メンタル', text: 'text-[#8a5430]', bar: 'bg-[#a86a3c]' },
 };
+
+function SectionHeading({ kanji, title, note }: { kanji: string; title: string; note?: string }) {
+  return (
+    <div className="flex items-baseline gap-2 pt-2">
+      <span className="text-2xl font-bold font-heading text-stone-900">{kanji}</span>
+      <h2 className="text-base font-bold text-stone-800">{title}</h2>
+      {note && <span className="text-xs text-stone-400">{note}</span>}
+    </div>
+  );
+}
 
 export default function AnalysisDetail() {
   const { id } = useParams();
@@ -74,8 +87,15 @@ export default function AnalysisDetail() {
     .slice()
     .sort((a, b) => (CATEGORY_ORDER[a.key] ?? 9) - (CATEGORY_ORDER[b.key] ?? 9));
 
+  // 心=診断検査・技=骨格・体=新体力テスト で採点した分析（2026-09 以降）。
+  // それより前の分析は、骨格だけで心技体を出していたので、今までの並びで出す。
+  const sgt: ShinGiTai | undefined = scoreDetails?.shinGiTai;
+  const giCategory = categories.find((c) => c.key === 'gi');
+  const mentalText = sgt ? mentalComment(scoreDetails?.mental12, scoreDetails?.mental12Name) : null;
+  const totalScore = sgt ? sgt.total : analysis.total_score;
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6 sm:space-y-8">
       <div className="flex items-center gap-3">
         <Link to="/analyses">
           <Button variant="ghost" size="sm" className="gap-1 text-stone-500">
@@ -85,22 +105,49 @@ export default function AnalysisDetail() {
       </div>
 
       {/* Title + Total Score */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-stone-900">分析結果</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-stone-900">分析結果</h1>
           <p className="text-sm text-stone-500 mt-0.5">
-            {analysis.title || '選手動画'}・{analysis.age_category === 'child' ? '子供' : '大人'}
+            {scoreDetails?.mental12Name || scoreDetails?.fitnessMeta?.name || analysis.title || '選手動画'}
+            ・{analysis.age_category === 'child' ? '子供' : '大人'}
           </p>
         </div>
-        <div className="flex items-center gap-2 bg-gradient-to-r from-brand-600 to-brand-600 text-white rounded-xl px-5 py-3">
+        <div className="flex items-center gap-2 bg-gradient-to-r from-brand-600 to-brand-600 text-white rounded-xl px-4 sm:px-5 py-2.5 sm:py-3 self-stretch sm:self-auto justify-center">
           <span className="text-sm font-medium opacity-80">総合スコア</span>
-          <span className="text-3xl font-bold">{analysis.total_score}</span>
+          <span className="text-3xl font-bold">{totalScore ?? '—'}</span>
           <span className="text-sm opacity-60">/100</span>
         </div>
       </div>
 
-      {/* 心技体 Summary */}
-      {categories.length > 0 && (
+      {/* 心技体のまとめ */}
+      {sgt ? (
+        <div className="space-y-1.5">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+            {sgt.categories.map((c) => {
+              const meta = CATEGORY_META[c.key];
+              return (
+                <div key={c.key} className="bg-white rounded-2xl border border-stone-100 p-3 sm:p-5 text-center">
+                  <p className="text-3xl sm:text-5xl font-bold font-heading text-stone-900 mb-0.5">{c.kanji}</p>
+                  <p className="text-[11px] sm:text-xs text-stone-400 mb-2">{c.label}</p>
+                  <div className="w-full bg-stone-200 rounded-full h-2 mb-2">
+                    {c.score != null && <div className={`h-2 rounded-full ${meta.bar}`} style={{ width: `${c.score}%` }} />}
+                  </div>
+                  {c.score != null
+                    ? <p className={`text-xl sm:text-3xl font-bold ${meta.text}`}>{c.score}<span className="text-xs text-stone-400 ml-0.5">/100</span></p>
+                    : <p className="text-sm sm:text-base font-bold text-stone-300">未入力</p>}
+                  <p className="text-[10px] sm:text-[11px] text-stone-400 mt-1 leading-snug">{c.basis}</p>
+                </div>
+              );
+            })}
+          </div>
+          {sgt.counted < 3 && sgt.total != null && (
+            <p className="text-xs text-stone-500">
+              総合スコアは、入力のある{sgt.counted}分野の平均です（{sgt.missing.join('・')}は未入力）。
+            </p>
+          )}
+        </div>
+      ) : categories.length > 0 && (
         <div className="grid grid-cols-3 gap-3">
           {categories.map((cat) => {
             const meta = CATEGORY_META[cat.key] || {};
@@ -120,8 +167,70 @@ export default function AnalysisDetail() {
         </div>
       )}
 
-      {/* 良いところ・よくないところ（8段基準・数値化・両方） */}
-      <StrengthsWeaknesses categories={categories} templateComparison={scoreDetails?.templateComparison} />
+      {sgt && (
+        <>
+          {/* 心 */}
+          <SectionHeading kanji="心" title="メンタル" note="心理的競技能力診断検査" />
+          {scoreDetails?.mental12Answers && (
+            <DipcaResultSection answers={scoreDetails.mental12Answers} name={scoreDetails.mental12Name} />
+          )}
+          {scoreDetails?.mental12?.length ? (
+            <Mental12Section
+              items={scoreDetails.mental12}
+              name={scoreDetails.mental12Name}
+              note={scoreDetails.mental12Note}
+              method={scoreDetails.mental12Method}
+              raw={scoreDetails.mental12Raw}
+              total={scoreDetails.mental12Total} />
+          ) : null}
+          {mentalText ? (
+            <div className="rounded-2xl bg-[#fbf3ec] border border-[#efdccb] p-4 sm:p-5">
+              <p className="text-xs font-semibold text-[#8a5430] mb-1 flex items-center gap-1">
+                <Brain className="h-3.5 w-3.5" /> AIコーチ（メンタル）
+              </p>
+              <p className="text-sm text-stone-700 leading-relaxed whitespace-pre-wrap">{mentalText}</p>
+            </div>
+          ) : (
+            <p className="text-sm text-stone-500 bg-white rounded-2xl border border-stone-100 p-4">
+              心理的競技能力診断検査が未回答です。アップロード画面の「心理的競技能力診断検査（52問）を開く」から回答すると、採点表・図1・図2とコメントが出ます。
+            </p>
+          )}
+
+          {/* 技 */}
+          <SectionHeading kanji="技" title="技術" note="骨格分析" />
+          {giCategory && (
+            <ShinGiTaiSection
+              categoryKey="gi"
+              categoryName={giCategory.name}
+              score={giCategory.score}
+              items={giCategory.items} />
+          )}
+
+          {/* 体 */}
+          <SectionHeading kanji="体" title="体力" note="新体力テスト" />
+          <FitnessResultSection fitness={scoreDetails?.fitness} measuredOn={scoreDetails?.fitnessMeta?.measuredOn} />
+
+          {/* 総合のAIコーチコメント */}
+          {analysis.ai_comment && (
+            <div className="bg-gradient-to-br from-brand-50 to-brand-50 rounded-2xl border border-brand-100 p-4 sm:p-6">
+              <div className="flex items-center gap-2 mb-3">
+                <MessageSquare className="h-5 w-5 text-brand-600" />
+                <h3 className="font-semibold text-brand-900">AIコーチコメント（総合）</h3>
+              </div>
+              <p className="text-stone-700 text-sm sm:text-base leading-relaxed whitespace-pre-wrap">{analysis.ai_comment}</p>
+            </div>
+          )}
+
+          <div className="pt-2 border-t border-stone-200">
+            <h2 className="text-sm font-bold text-stone-500">動画の詳しい分析</h2>
+          </div>
+        </>
+      )}
+
+      {/* 良いところ・よくないところ（8段基準・数値化・両方）。新しい採点では、骨格で測っている技だけを並べる */}
+      <StrengthsWeaknesses
+        categories={sgt ? categories.filter((c) => c.key === 'gi') : categories}
+        templateComparison={scoreDetails?.templateComparison} />
 
       {/* お手本との比較（基準テンプレがある場合・フェーズ2） */}
       {scoreDetails?.templateComparison && (
@@ -201,9 +310,8 @@ export default function AnalysisDetail() {
         <FaceCloseup videoUrl={videoUrl} skeletonData={skeleton} />
       )}
 
-      {/* 心技体。心はメンタル12項目（DIPCA.3の5因子）に置き換える。
-          回答も推定も無い古い分析では、これまでどおりの心の欄を出す。 */}
-      {categories.map((cat) => (
+      {/* 以前の分析: 心技体を骨格から出していたときの並び */}
+      {!sgt && categories.map((cat) => (
         cat.key === 'shin' && scoreDetails?.mental12?.length ? (
           <Mental12Section
             key={cat.key}
@@ -226,8 +334,8 @@ export default function AnalysisDetail() {
       {/* Practice Menu */}
       {analysis.practice_menu && <PracticeMenuSection menu={analysis.practice_menu} />}
 
-      {/* AI Comment */}
-      {analysis.ai_comment && (
+      {/* AI Comment（以前の分析） */}
+      {!sgt && analysis.ai_comment && (
         <div className="bg-gradient-to-br from-brand-50 to-brand-50 rounded-2xl border border-brand-100 p-6">
           <div className="flex items-center gap-2 mb-3">
             <MessageSquare className="h-5 w-5 text-brand-600" />

@@ -8,6 +8,10 @@ import { useToast } from '@/components/ui/use-toast';
 import PoseExtractor from '@/components/kendo/PoseExtractor';
 import PoseModelSelector from '@/components/kendo/PoseModelSelector';
 import MentalCheckCard from '@/components/kendo/MentalCheckCard';
+import FitnessTestCard from '@/components/kendo/FitnessTestCard';
+import { evaluateEntry, loadFitness, type FitnessEntry } from '@/lib/fitnessStore';
+import { combineShinGiTai, overallComment } from '@/lib/coachAssessment';
+import { EIGHTDAN_FALLBACK } from '@/lib/referenceLinks';
 import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
 import { extractPose } from '@/lib/poseBackend';
 import { analyzeBothPlayers } from '@/lib/skeletonAnalysis';
@@ -36,6 +40,8 @@ export default function VideoUpload() {
   // メンタル12要素は映像から測れないので、フォームで答えていただいた値を使う。
   // 無ければ「判定不能」として出す（それらしい点数を出さない）。
   const [mental, setMental] = useState<Mental12Answer | null>(() => loadMental12());
+  // 体の点数は新体力テストの記録から出す（骨格からは体力を測らない）
+  const [fitness, setFitness] = useState<FitnessEntry | null>(() => loadFitness());
 
   /**
    * メンタルチェックの回答を受け取ったときの動き。
@@ -113,7 +119,11 @@ export default function VideoUpload() {
   };
 
   const startAnalysis = async (mentalOverride?: Mental12Answer | null) => {
-    const mentalNow = mentalOverride !== undefined ? mentalOverride : mental;
+    // 回答そのもの（values を持つもの）か null だけを「差し替え」とみなす。
+    // ボタンから直接呼ばれるとクリックのイベントが入ってくるので、それは無視して保存済みの回答を使う
+    // （以前はイベントを回答と取り違え、分析ボタンを押すとメンタルの回答が使われていなかった）。
+    const isAnswer = (x: unknown): x is Mental12Answer => !!x && typeof x === 'object' && 'values' in (x as object);
+    const mentalNow = mentalOverride === null ? null : isAnswer(mentalOverride) ? mentalOverride : mental;
     if (videos.length === 0) {
       toast({ title: '動画を追加してください', variant: 'destructive' });
       return;
@@ -188,6 +198,39 @@ export default function VideoUpload() {
             if (cmp) result.score_details.templateComparison = cmp;
           }
         } catch (e) { console.error('お手本比較に失敗:', e); }
+
+        // 心・技・体の点数をそろえる。心=診断検査の回答、技=骨格、体=新体力テスト。
+        // 無い分野は null（未入力）のまま、残りだけで総合を出す。
+        const fitnessResult = evaluateEntry(fitness);
+        if (mentalNow?.method === 'dipca52' && Array.isArray(mentalNow.answers)) {
+          result.score_details.mental12Answers = mentalNow.answers;
+          if (mentalNow.lie != null) result.score_details.mental12Lie = mentalNow.lie;
+        }
+        if (fitnessResult) {
+          result.score_details.fitness = fitnessResult;
+          result.score_details.fitnessMeta = { name: fitness?.name, measuredOn: fitness?.measuredOn };
+        }
+        const shinGiTai = combineShinGiTai({
+          mental12: result.score_details.mental12,
+          mentalMethod: mentalNow?.method,
+          giScore: result.gi_score,
+          fitness: fitnessResult,
+        });
+        result.score_details.shinGiTai = shinGiTai;
+        const giCategory = result.score_details.categories.find((c: any) => c.key === 'gi');
+        const coachComment = overallComment({
+          name: mentalNow?.name || fitness?.name,
+          age: fitnessResult?.age,
+          shinGiTai,
+          mental12: result.score_details.mental12,
+          fitness: fitnessResult,
+          giItems: giCategory?.items,
+          teaching: result.score_details.teaching,
+          scienceRef: result.score_details.scienceRef,
+          eightDan: EIGHTDAN_FALLBACK,
+        });
+        const catScore = (k: string) => shinGiTai.categories.find((c) => c.key === k)?.score ?? undefined;
+
         // 先に分析を作ってサーバー採番のIDを得る。動画・骨格はそのIDで端末内に保存する
         const saved = await createAnalysis({
           status: 'completed',
@@ -195,13 +238,13 @@ export default function VideoUpload() {
           performed_date: new Date().toISOString(),
           technique_type: technique === 'none' ? undefined : technique,
           age_category: result.age_category,
-          total_score: result.total_score,
-          gi_score: result.gi_score,
-          tai_score: result.tai_score,
-          shin_score: result.shin_score,
+          total_score: shinGiTai.total ?? undefined,
+          gi_score: catScore('gi'),
+          tai_score: catScore('tai'),
+          shin_score: catScore('shin'),
           score_details: JSON.stringify(result.score_details),
           practice_menu: JSON.stringify(result.practice_menu),
-          ai_comment: result.ai_comment,
+          ai_comment: coachComment,
         });
         lastId = saved.id;
         await putAnalysisMedia(saved.id, video.file, frames);
@@ -257,6 +300,8 @@ export default function VideoUpload() {
 
           <MentalCheckCard onChange={handleMentalChange} />
 
+          <FitnessTestCard onChange={setFitness} />
+
           <label className="border-2 border-dashed border-stone-200 rounded-xl flex items-center justify-center gap-3 cursor-pointer hover:border-brand-300 hover:bg-brand-50/30 transition-all py-10 flex-shrink-0">
             <Upload className="h-6 w-6 text-stone-300" />
             <div>
@@ -280,7 +325,7 @@ export default function VideoUpload() {
 
           {videos.length > 0 && (
             <Button
-              onClick={startAnalysis}
+              onClick={() => startAnalysis()}
               disabled={analyzing}
               className="w-full gap-2 bg-brand-600 hover:bg-brand-700 mt-auto"
               size="lg">

@@ -101,6 +101,8 @@ export interface Mental12Answer {
   method?: 'dipca52' | 'simple12';
   raw?: Record<string, number>;       // dipca52 のとき、各尺度の素点（4〜20）
   total?: number;                     // dipca52 のとき、12尺度の素点合計（48〜240）
+  answers?: number[];                 // dipca52 のとき、52問の回答（1〜5）。採点表・図1・図2に使う
+  lie?: number;                       // dipca52 のとき、Lie Scale の素点（4〜20）
 }
 
 /** 52問の検査ページ（frontend/public/mental-check.html）。アプリと同じ場所に置いてある。 */
