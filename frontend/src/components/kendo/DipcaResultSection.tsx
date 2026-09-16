@@ -31,7 +31,8 @@ const FACTORS = [
   { name: '協調性', min: 5, max: 20, ticks: [5, 10, 15, 20], span: 1 },
 ];
 
-const INK = '#1a1d23', AI = '#22406e', SHU = '#b0442c', RULE = '#d7dbe3';
+// 図1（尺度別）は赤・ピンク、図2（因子別）は濃い水色で太い線（2026-09-15 打ち合わせ）
+const INK = '#1a1d23', PINK = '#d6336c', CYAN = '#0e7490', SHU = '#b0442c', RULE = '#d7dbe3';
 
 function pointOf(v: number, rev: boolean) { return rev ? 6 - v : v; }
 function scaleSum(answers: number[], s: Scale) {
@@ -50,7 +51,7 @@ function Radar({ sums }: { sums: number[] }) {
   return (
     <svg viewBox="0 0 640 640" className="w-full max-w-[520px] mx-auto h-auto" role="img" aria-label="12尺度のレーダーチャート">
       {[5, 10, 15, 20].map((v) => (
-        <polygon key={v} points={ring(v)} fill="none" stroke={v === 20 ? AI : RULE} strokeWidth={v === 20 ? 1.4 : 1} />
+        <polygon key={v} points={ring(v)} fill="none" stroke={v === 20 ? PINK : RULE} strokeWidth={v === 20 ? 1.6 : 1} />
       ))}
       {SCALES.map((s, i) => {
         const deg = -90 + i * 30;
@@ -85,13 +86,13 @@ function Radar({ sums }: { sums: number[] }) {
         );
       })}
       <polygon points={data.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')}
-               fill="rgba(34,64,110,0.13)" stroke={AI} strokeWidth="2.4" strokeLinejoin="round" />
+               fill="rgba(214,51,108,0.15)" stroke={PINK} strokeWidth="3.2" strokeLinejoin="round" />
       {data.map(([x, y], i) => {
         const [tx, ty] = pol(CX, CY, (R * sums[i]) / MAX - 18, -90 + i * 30);
         return (
           <g key={i}>
-            <circle cx={x} cy={y} r="4.5" fill={AI} />
-            <text x={tx} y={ty + 4} fontSize="13" fontWeight="700" fill={AI} textAnchor="middle">{sums[i]}</text>
+            <circle cx={x} cy={y} r="5" fill={PINK} />
+            <text x={tx} y={ty + 4} fontSize="13.5" fontWeight="700" fill={PINK} textAnchor="middle">{sums[i]}</text>
           </g>
         );
       })}
@@ -134,9 +135,9 @@ function FactorBars({ totals }: { totals: number[] }) {
                 </g>
               );
             })}
-            <line x1={L} y1={y} x2={x} y2={y} stroke={AI} strokeWidth="3" />
-            <circle cx={x} cy={y} r="6.5" fill={SHU} stroke="#fff" strokeWidth="1.6" />
-            <text x={Math.min(Math.max(x, L + 46), Rt - 6)} y={y - 12} fontSize="13" fontWeight="700" fill={SHU}
+            <line x1={L} y1={y} x2={x} y2={y} stroke={CYAN} strokeWidth="7" strokeLinecap="round" />
+            <circle cx={x} cy={y} r="7.5" fill={CYAN} stroke="#fff" strokeWidth="2" />
+            <text x={Math.min(Math.max(x, L + 46), Rt - 6)} y={y - 14} fontSize="13.5" fontWeight="700" fill={CYAN}
                   textAnchor={x > Rt - 80 ? 'end' : 'middle'}>{sum}点（{band}/5）</text>
           </g>
         );

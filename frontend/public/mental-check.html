@@ -257,9 +257,9 @@ footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color
 <nav class="toc">
   <a href="#program">メンタルトレーニングプログラム</a>
   <a href="#questions">質問項目・回答欄</a>
+  <a href="#table2">表2 採点表</a>
   <a href="#fig1">図1 尺度別プロフィール</a>
   <a href="#fig2">図2 因子別プロフィール</a>
-  <a href="#table2">表2 採点表</a>
   <a href="#defs">各尺度の意味</a>
   <a href="#send">剣道AIコーチに送る</a>
 </nav>
@@ -302,18 +302,6 @@ footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color
   <div class="qsheet" id="qsheet"></div>
 </section>
 
-<section id="fig1">
-  <div class="sec-head"><span class="sec-num">図 1</span><h2>心理的競技能力の尺度別プロフィール</h2></div>
-  <p class="sec-sub">12尺度それぞれの得点（4〜20点）。外側にいくほど高得点です。</p>
-  <div class="chart-card"><div class="chart-scroll"><svg id="radar" viewBox="0 0 640 640" role="img" aria-label="12尺度のレーダーチャート"></svg></div></div>
-</section>
-
-<section id="fig2">
-  <div class="sec-head"><span class="sec-num">図 2</span><h2>心理的競技能力の因子別プロフィール</h2></div>
-  <p class="sec-sub">5因子の合計得点。背景の1〜5は、その因子の得点の幅を5等分したときの位置の目安です（手引書の基準表による判定ではありません）。</p>
-  <div class="chart-card"><div class="chart-scroll"><svg id="bars" viewBox="0 0 780 340" role="img" aria-label="5因子の得点プロフィール"></svg></div></div>
-</section>
-
 <section id="table2">
   <div class="sec-head"><span class="sec-num">表 2</span><h2>採点表</h2></div>
   <p class="sec-sub">各尺度の4問で選んだ数字を合計して小計とし、因子ごとの合計を出します。<b>Lie Scale</b> は検査結果の信頼性をみるもので、合計には加えません。</p>
@@ -326,6 +314,18 @@ footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color
     <tfoot><tr><td colspan="3">総合得点（Lie Scale を除く 48〜240点）</td><td colspan="2" id="grandTotal">—</td></tr></tfoot>
   </table></div>
   <p class="note">採点のしかた：各尺度の（横の欄）で選んだ数字を合計して小計と合計得点を記入してください。5・6・7番の尺度と Lie Scale の質問は、5→1、4→2 …と逆に採点します（採点は自動で行います）。</p>
+</section>
+
+<section id="fig1">
+  <div class="sec-head"><span class="sec-num">図 1</span><h2>心理的競技能力の尺度別プロフィール</h2></div>
+  <p class="sec-sub">12尺度それぞれの得点（4〜20点）。外側にいくほど高得点です。</p>
+  <div class="chart-card"><div class="chart-scroll"><svg id="radar" viewBox="0 0 640 640" role="img" aria-label="12尺度のレーダーチャート"></svg></div></div>
+</section>
+
+<section id="fig2">
+  <div class="sec-head"><span class="sec-num">図 2</span><h2>心理的競技能力の因子別プロフィール</h2></div>
+  <p class="sec-sub">5因子の合計得点。背景の1〜5は、その因子の得点の幅を5等分したときの位置の目安です（手引書の基準表による判定ではありません）。</p>
+  <div class="chart-card"><div class="chart-scroll"><svg id="bars" viewBox="0 0 780 340" role="img" aria-label="5因子の得点プロフィール"></svg></div></div>
 </section>
 
 <section id="defs">
@@ -564,7 +564,7 @@ function drawRadar(){
   [5,10,15,20].forEach(function(v){
     var pts=[];
     for(var i=0;i<N;i++){ var p=pol(CX,CY,R*v/MAX,-90+i*30); pts.push(p[0].toFixed(1)+","+p[1].toFixed(1)); }
-    s += '<polygon points="'+pts.join(" ")+'" fill="none" stroke="'+(v===20?"#22406e":"#d7dbe3")+'" stroke-width="'+(v===20?1.4:1)+'"/>';
+    s += '<polygon points="'+pts.join(" ")+'" fill="none" stroke="'+(v===20?"#d6336c":"#d7dbe3")+'" stroke-width="'+(v===20?1.4:1)+'"/>';
   });
   // axes + minor ticks
   for(var i=0;i<N;i++){
@@ -611,12 +611,12 @@ function drawRadar(){
     pts.push(p);
   }
   if(any){
-    s += '<polygon points="'+pts.map(function(p){return p[0].toFixed(1)+","+p[1].toFixed(1);}).join(" ")+'" fill="rgba(34,64,110,0.13)" stroke="#22406e" stroke-width="2.4" stroke-linejoin="round"/>';
+    s += '<polygon points="'+pts.map(function(p){return p[0].toFixed(1)+","+p[1].toFixed(1);}).join(" ")+'" fill="rgba(214,51,108,0.15)" stroke="#d6336c" stroke-width="3.2" stroke-linejoin="round"/>';
     pts.forEach(function(p,i){
-      s += '<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="4.2" fill="#22406e"/>';
+      s += '<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="5" fill="#d6336c"/>';
       var sc = scoreOf(SCALES[i]);
       var lp = pol(CX,CY,R*Math.max(sc.sum,0)/MAX - 16, -90+i*30);
-      s += '<text x="'+lp[0].toFixed(1)+'" y="'+(lp[1]+4).toFixed(1)+'" font-size="11.5" fill="#22406e" text-anchor="middle" font-family="ui-monospace,monospace" font-weight="700">'+sc.sum+'</text>';
+      s += '<text x="'+lp[0].toFixed(1)+'" y="'+(lp[1]+4).toFixed(1)+'" font-size="12.5" fill="#d6336c" text-anchor="middle" font-family="ui-monospace,monospace" font-weight="700">'+sc.sum+'</text>';
     });
   } else {
     s += '<text x="'+CX+'" y="'+CY+'" font-size="13" fill="#7c8496" text-anchor="middle">回答するとプロフィールが描かれます</text>';
@@ -658,11 +658,11 @@ function drawBars(){
     if(sum>0){
       var x = L + W*(Math.min(Math.max(sum,f.min),f.max)-f.min)/(f.max-f.min);
       var band = Math.min(5, Math.floor((sum-f.min)/((f.max-f.min)/5))+1);
-      s += '<line x1="'+L+'" y1="'+y+'" x2="'+x.toFixed(1)+'" y2="'+y+'" stroke="#22406e" stroke-width="3"/>';
-      s += '<circle cx="'+x.toFixed(1)+'" cy="'+y+'" r="6" fill="#b0442c" stroke="#fff" stroke-width="1.6"/>';
+      s += '<line x1="'+L+'" y1="'+y+'" x2="'+x.toFixed(1)+'" y2="'+y+'" stroke="#0e7490" stroke-width="7" stroke-linecap="round"/>';
+      s += '<circle cx="'+x.toFixed(1)+'" cy="'+y+'" r="7" fill="#0e7490" stroke="#fff" stroke-width="2"/>';
       var lx = Math.min(Math.max(x, L+42), Rt-6);
       var la = (x > Rt-70) ? "end" : "middle";
-      s += '<text x="'+lx.toFixed(1)+'" y="'+(y-11)+'" font-size="12" fill="#b0442c" text-anchor="'+la+'" font-family="ui-monospace,monospace" font-weight="700">'+sum+'点（'+band+'/5）</text>';
+      s += '<text x="'+lx.toFixed(1)+'" y="'+(y-11)+'" font-size="12.5" fill="#0e7490" text-anchor="'+la+'" font-family="ui-monospace,monospace" font-weight="700">'+sum+'点（'+band+'/5）</text>';
     }
   });
   document.getElementById("bars").innerHTML = s;
