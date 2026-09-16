@@ -46,9 +46,31 @@ kendo-backend.service（127.0.0.1:8000・常時起動）  … /etc/systemd/syste
 ssh -i %USERPROFILE%\.ssh\kendo_vps -p 2222 root@133.18.141.81
 ```
 
+## AIコメントの設定（APIキー）
+
+AIコーチのコメントは、このサーバーが作る。キーはここにだけ置く（アプリ側には置かない）。
+無料枠のAIを何社か並べておくと、上限に当たったとき自動で次のAIに切り替わる。
+
+`/etc/kendo-backend.env` に足す:
+
+```
+KENDO_LLM_PROVIDERS=gemini,groq,cerebras,openrouter
+KENDO_LLM_KEY_GEMINI=（https://aistudio.google.com/apikey で取る）
+KENDO_LLM_KEY_GROQ=（https://console.groq.com/keys）
+KENDO_LLM_KEY_CEREBRAS=（https://cloud.cerebras.ai）
+KENDO_LLM_KEY_OPENROUTER=（https://openrouter.ai/keys）
+```
+
+書いたら `systemctl restart kendo-backend`。
+確認は `curl -s https://133-18-141-81.sslip.io/health` の `llm` の欄。
+`ready: true` のAIが使われ、`resting_seconds` が入っているAIは上限で休み中。
+
+キーを1つも入れなければ、AIコメントは出ず、アプリの決まった文章がそのまま出る（画面は止まらない）。
+
 ## コードを更新する
 
-このPCの `backend` の3ファイルを送って再起動する。起動しなければ自動で元に戻す。
+このPCの `backend` のファイル（main.py・tracking.py・shinai_detect.py・llm_comment.py・prompts/）を
+送って再起動する。起動しなければ自動で元に戻す。
 
 ```
 backend\deploy\kagoya\update_vps.bat

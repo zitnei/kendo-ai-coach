@@ -6,10 +6,17 @@
      事実に無い数字が入っていたら、その文章は捨てる（アプリ側の決まった文章が出る）。
   3. 失敗しても例外を投げない。使えるものだけ返す。画面が止まらないことを最優先にする。
 
+  4. AIは何社か並べておく。上限に当たった・落ちた・作り話をしたときは、
+     自動で次のAIに聞き直す（無料枠のまま長く使うため）。
+
 設定（/etc/kendo-backend.env）:
-  KENDO_LLM_PROVIDER = gemini | echo | off   （echo は鍵なしの動作確認用）
-  KENDO_LLM_KEY      = APIキー
-  KENDO_LLM_MODEL    = gemini-2.5-flash など
+  KENDO_LLM_PROVIDERS = "gemini,groq,cerebras,openrouter"  上から順に試す
+        使えるもの: gemini / groq / cerebras / openrouter / mistral / openai
+        echo は鍵なしの動作確認用、off は使わない
+  KENDO_LLM_KEY_GEMINI / _GROQ / _CEREBRAS ... = AIごとのAPIキー
+  KENDO_LLM_KEY        = 上が無いときに使う共通のキー
+  KENDO_LLM_MODEL_GROQ ... = モデルを変えたいときだけ
+  KENDO_LLM_COOLDOWN   = 上限に当たったAIを休ませる秒数（既定1800＝30分）
 指示文は prompts/coach_comment.txt。文章の調子を変えたいときは、このファイルだけ直す。
 外部ライブラリは使わない（標準の urllib のみ）。入れ替えや更新で壊れないようにするため。
 """
@@ -23,26 +30,88 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-PROVIDER = os.environ.get("KENDO_LLM_PROVIDER", "off").strip().lower()
-API_KEY = os.environ.get("KENDO_LLM_KEY", "").strip()
-MODEL = os.environ.get("KENDO_LLM_MODEL", "gemini-2.5-flash").strip()
-TIMEOUT = float(os.environ.get("KENDO_LLM_TIMEOUT", "25"))
-MAX_CHARS = int(os.environ.get("KENDO_LLM_MAX_CHARS", "400"))
-
 _PROMPT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "coach_comment.txt")
 
 SECTIONS = ("mental", "technique", "fitness", "overall")
 
+# 使うAIを、上から順に並べる。上限に当たった／失敗した／文章が検査を通らなかったときは、
+# 自動で次のAIに聞き直す。すべて無料枠で使える。
+#   例: KENDO_LLM_PROVIDERS="gemini,groq,cerebras,openrouter"
+# 鍵は、まとめて KENDO_LLM_KEY か、AIごとに KENDO_LLM_KEY_GEMINI などで指定する。
+_ORDER_RAW = os.environ.get("KENDO_LLM_PROVIDERS") or os.environ.get("KENDO_LLM_PROVIDER", "off")
+PROVIDERS = [p.strip().lower() for p in _ORDER_RAW.split(",") if p.strip()]
+TIMEOUT = float(os.environ.get("KENDO_LLM_TIMEOUT", "25"))
+MAX_CHARS = int(os.environ.get("KENDO_LLM_MAX_CHARS", "400"))
+# 上限に当たったAIを、次に試すまで休ませる時間（秒）。既定30分
+COOLDOWN = float(os.environ.get("KENDO_LLM_COOLDOWN", "1800"))
+
+# OpenAI と同じ形で呼べるAIたち: (呼び出し先, 既定のモデル)
+OPENAI_COMPAT: dict[str, tuple[str, str]] = {
+    "groq":       ("https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile"),
+    "cerebras":   ("https://api.cerebras.ai/v1/chat/completions", "llama-3.3-70b"),
+    "openrouter": ("https://openrouter.ai/api/v1/chat/completions", "meta-llama/llama-3.3-70b-instruct:free"),
+    "mistral":    ("https://api.mistral.ai/v1/chat/completions", "mistral-large-latest"),
+    "openai":     ("https://api.openai.com/v1/chat/completions", "gpt-4o-mini"),
+}
+DEFAULT_MODEL = {"gemini": "gemini-2.5-flash", **{k: v[1] for k, v in OPENAI_COMPAT.items()}}
+
+
+def key_for(provider: str) -> str:
+    """そのAIの鍵。AIごとの設定が無ければ、共通の KENDO_LLM_KEY を使う。"""
+    return (os.environ.get(f"KENDO_LLM_KEY_{provider.upper()}")
+            or os.environ.get("KENDO_LLM_KEY", "")).strip()
+
+
+def model_for(provider: str) -> str:
+    return (os.environ.get(f"KENDO_LLM_MODEL_{provider.upper()}")
+            or os.environ.get("KENDO_LLM_MODEL", "")
+            or DEFAULT_MODEL.get(provider, "")).strip()
+
+
+def provider_ready(provider: str) -> bool:
+    if provider == "echo":
+        return True
+    if provider not in DEFAULT_MODEL:
+        return False
+    return bool(key_for(provider))
+
+
+# 上限に当たったAIを休ませる置き場（このプロセスが動いている間だけ覚える）
+_cooldown_until: dict[str, float] = {}
+
+
+def _resting(provider: str) -> bool:
+    return time.monotonic() < _cooldown_until.get(provider, 0.0)
+
+
+def _rest(provider: str, seconds: float | None = None) -> None:
+    _cooldown_until[provider] = time.monotonic() + (seconds if seconds else COOLDOWN)
+
+
+def usable_providers() -> list[str]:
+    """設定されていて、いま休んでいないAI。並び順はそのまま（上ほど優先）"""
+    return [p for p in PROVIDERS if provider_ready(p) and not _resting(p)]
+
 
 def available() -> bool:
     """AIコメントを出せる状態か。"""
-    if PROVIDER == "echo":
-        return True
-    return PROVIDER == "gemini" and bool(API_KEY)
+    return any(provider_ready(p) for p in PROVIDERS)
 
 
 def status() -> dict:
-    return {"provider": PROVIDER, "model": MODEL if PROVIDER == "gemini" else None, "ready": available()}
+    now = time.monotonic()
+    return {
+        "providers": [
+            {
+                "name": p,
+                "model": model_for(p) if p != "echo" else None,
+                "ready": provider_ready(p),
+                "resting_seconds": max(0, round(_cooldown_until.get(p, 0.0) - now)) or None,
+            }
+            for p in PROVIDERS
+        ],
+        "ready": available(),
+    }
 
 
 def load_prompt() -> str:
@@ -123,9 +192,9 @@ def check_text(text: str, allowed: set[str]) -> tuple[bool, list[str]]:
 
 # ---- AIの呼び出し ------------------------------------------------------------
 
-def _call_gemini(prompt: str) -> str:
-    url = (f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
-           f"?key={urllib.parse.quote(API_KEY)}")
+def _call_gemini(prompt: str, model: str, key: str) -> str:
+    url = (f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+           f"?key={urllib.parse.quote(key)}")
     body = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0.4, "maxOutputTokens": 1200, "responseMimeType": "application/json"},
@@ -136,9 +205,38 @@ def _call_gemini(prompt: str) -> str:
     return data["candidates"][0]["content"]["parts"][0]["text"]
 
 
-def _call_echo(prompt: str) -> str:
+def _call_openai_compat(prompt: str, model: str, key: str, url: str) -> str:
+    """Groq・Cerebras・OpenRouter・Mistral など、OpenAI と同じ形で呼べるAI。"""
+    body = json.dumps({
+        "model": model,
+        "temperature": 0.4,
+        "max_tokens": 1200,
+        "response_format": {"type": "json_object"},
+        "messages": [{"role": "user", "content": prompt}],
+    }).encode("utf-8")
+    req = urllib.request.Request(url, data=body, headers={
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {key}",
+    })
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as res:
+        data = json.loads(res.read().decode("utf-8"))
+    return data["choices"][0]["message"]["content"]
+
+
+def _call_echo(prompt: str, model: str = "", key: str = "") -> str:
     """鍵なしで仕組みだけ確かめるための偽物。事実に無い数字は出さない。"""
     return json.dumps({k: f"（動作確認用の文章です。{k}）" for k in SECTIONS}, ensure_ascii=False)
+
+
+def call_provider(provider: str, prompt: str) -> str:
+    """1つのAIに聞く。失敗したら例外を投げる（呼び出し側が次のAIに回す）。"""
+    if provider == "echo":
+        return _call_echo(prompt)
+    model, key = model_for(provider), key_for(provider)
+    if provider == "gemini":
+        return _call_gemini(prompt, model, key)
+    url = OPENAI_COMPAT[provider][0]
+    return _call_openai_compat(prompt, model, key, url)
 
 
 def _parse(raw: str) -> dict:
@@ -158,40 +256,90 @@ def _parse(raw: str) -> dict:
             return {}
 
 
-def generate(facts: dict) -> dict:
-    """
-    事実からコメントを作る。返すもの:
-      {"ok": bool, "comments": {section: text}, "rejected": {section: 理由}, "model": str, "seconds": float, "error": str|None}
-    ok=False でも例外は投げない。呼び出し側は、使える項目だけ使い、
-    残りはアプリの決まった文章を出せばよい。
-    """
-    t0 = time.monotonic()
-    result = {"ok": False, "comments": {}, "rejected": {}, "model": MODEL, "seconds": 0.0, "error": None}
-    if not available():
-        result["error"] = "AIコメントは設定されていません"
-        return result
-
-    prompt = load_prompt().replace("{facts}", json.dumps(facts, ensure_ascii=False, indent=1))
-    try:
-        raw = _call_echo(prompt) if PROVIDER == "echo" else _call_gemini(prompt)
-    except urllib.error.HTTPError as e:
-        result["error"] = f"AIの呼び出しに失敗しました（HTTP {e.code}）"
-        result["seconds"] = round(time.monotonic() - t0, 2)
-        return result
-    except Exception as e:
-        result["error"] = f"AIの呼び出しに失敗しました（{type(e).__name__}）"
-        result["seconds"] = round(time.monotonic() - t0, 2)
-        return result
-
-    parsed = _parse(raw)
-    allowed = allowed_numbers(facts)
+def _check_all(parsed: dict, allowed: set[str]) -> tuple[dict, dict]:
+    """返ってきた文章を項目ごとに検査し、（使える文章, 捨てた理由）に分ける。"""
+    good, rejected = {}, {}
     for key in SECTIONS:
         text = (parsed.get(key) or "").strip()
         ok, bad = check_text(text, allowed)
         if ok:
-            result["comments"][key] = text
+            good[key] = text
         elif text:
-            result["rejected"][key] = bad[0] if bad else "使えない文章"
-    result["ok"] = bool(result["comments"])
+            rejected[key] = bad[0] if bad else "使えない文章"
+    return good, rejected
+
+
+def generate(facts: dict) -> dict:
+    """
+    事実からコメントを作る。
+    設定した順にAIへ聞き、うまくいかなければ次のAIに回す:
+      ・上限（HTTP 429）やサーバー障害 → そのAIをしばらく休ませて、次へ
+      ・文章が1つも検査を通らなかった → 作り話をしたということなので、次のAIへ
+    返すもの:
+      {"ok": bool, "comments": {...}, "rejected": {...}, "provider": str, "model": str,
+       "tried": [...], "seconds": float, "error": str|None}
+    どんな場合も例外は投げない。呼び出し側は、使える項目だけ使い、
+    残りはアプリの決まった文章を出せばよい。
+    """
+    t0 = time.monotonic()
+    result: dict = {"ok": False, "comments": {}, "rejected": {}, "provider": None,
+                    "model": None, "tried": [], "seconds": 0.0, "error": None}
+    order = usable_providers()
+    if not order:
+        result["error"] = ("AIコメントは設定されていません" if not available()
+                           else "いま使えるAIがありません（上限のため少し時間をおいてください）")
+        result["seconds"] = round(time.monotonic() - t0, 2)
+        return result
+
+    prompt = load_prompt().replace("{facts}", json.dumps(facts, ensure_ascii=False, indent=1))
+    allowed = allowed_numbers(facts)
+    best: dict | None = None      # どのAIも完璧でなければ、いちばん多く通ったものを使う
+
+    for provider in order:
+        note = {"provider": provider, "model": model_for(provider) or None}
+        try:
+            raw = call_provider(provider, prompt)
+        except urllib.error.HTTPError as e:
+            note["error"] = f"HTTP {e.code}"
+            if e.code == 429 or e.code >= 500:
+                # 上限・混雑。しばらく休ませて次のAIへ
+                _rest(provider, _retry_after(e))
+                note["resting"] = True
+            result["tried"].append(note)
+            continue
+        except Exception as e:
+            note["error"] = type(e).__name__
+            _rest(provider, 300)   # つながらない時は5分休ませる
+            result["tried"].append(note)
+            continue
+
+        good, rejected = _check_all(_parse(raw), allowed)
+        note["採用"] = len(good)
+        note["不採用"] = rejected or None
+        result["tried"].append(note)
+
+        if len(good) == len(SECTIONS):
+            result.update(ok=True, comments=good, rejected=rejected,
+                          provider=provider, model=model_for(provider) or None)
+            result["seconds"] = round(time.monotonic() - t0, 2)
+            return result
+        if good and (best is None or len(good) > len(best["comments"])):
+            best = {"comments": good, "rejected": rejected, "provider": provider}
+        # 1つも通らなかった＝事実に無いことを書いた。次のAIに聞き直す
+
+    if best:
+        result.update(ok=True, comments=best["comments"], rejected=best["rejected"],
+                      provider=best["provider"], model=model_for(best["provider"]) or None)
+    else:
+        result["error"] = "AIコメントを作れませんでした"
     result["seconds"] = round(time.monotonic() - t0, 2)
     return result
+
+
+def _retry_after(e: urllib.error.HTTPError) -> float | None:
+    """サーバーが「何秒後に来て」と言っていればそれに従う。"""
+    try:
+        v = float(e.headers.get("Retry-After", ""))
+        return max(60.0, min(v, 6 * 3600))
+    except Exception:
+        return None
