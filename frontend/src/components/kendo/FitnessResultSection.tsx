@@ -2,8 +2,18 @@
 // 左に項目別の記録と得点、右に総合評価（スマホでは総合評価を先に出す）。
 import React from 'react';
 import { Activity, ExternalLink } from 'lucide-react';
-import { formatRecord, type FitnessResult } from '@/lib/fitnessTest';
+import { ITEM_DEFS, formatRecord, type FitnessResult } from '@/lib/fitnessTest';
 import { fitnessComment } from '@/lib/coachAssessment';
+import {
+  BAND_TEXT, GRADE_LABEL, SURVEY_NAME, SURVEY_URL, SURVEY_YEAR,
+  compareToNational, surveyGradeForAge, type Comparison,
+} from '@/lib/fitnessAverage';
+
+const BAND_STYLE: Record<Comparison['band'], string> = {
+  above: 'text-emerald-700 bg-emerald-50 border-emerald-200',
+  around: 'text-stone-600 bg-stone-100 border-stone-200',
+  below: 'text-orange-700 bg-orange-50 border-orange-200',
+};
 
 const GRADE_COLOR: Record<string, string> = {
   A: 'bg-emerald-600', B: 'bg-lime-600', C: 'bg-amber-500', D: 'bg-orange-600', E: 'bg-red-600',
@@ -27,6 +37,10 @@ export default function FitnessResultSection(
   }
 
   const comment = fitnessComment(fitness);
+  // 全国平均と比べられるのは、調査の対象学年（小5・中2）に当たる年齢のときだけ
+  const grade = surveyGradeForAge(fitness.age);
+  const sexLabel = fitness.sex === 'male' ? '男子' : '女子';
+  const totalCmp = grade && fitness.complete ? compareToNational(grade, fitness.sex, 'total', fitness.total) : null;
 
   return (
     <div className="bg-white rounded-2xl border border-stone-100 overflow-hidden">
@@ -63,6 +77,30 @@ export default function FitnessResultSection(
             <span className="text-xs text-stone-400"> / {fitness.maxTotal}点</span>
           </p>
           {fitness.fitnessAge && <p className="text-xs text-stone-600 mt-1">体力年齢 <b>{fitness.fitnessAge}</b></p>}
+          {totalCmp && (
+            <div className="mt-3 pt-3 border-t border-stone-200 text-left">
+              <p className="text-[11px] text-stone-500">全国平均（{GRADE_LABEL[grade!]}{sexLabel}）</p>
+              <p className="text-sm text-stone-700">
+                {totalCmp.stat.mean}点 →{' '}
+                <span className={`inline-block text-[11px] border rounded px-1 ${BAND_STYLE[totalCmp.band]}`}>
+                  {BAND_TEXT[totalCmp.band]}
+                </span>
+              </p>
+              {/* 平均を真ん中に置いた目盛り。印が右にあるほど平均より上 */}
+              <div className="relative h-6 mt-2">
+                <div className="absolute inset-x-0 top-2.5 h-1 rounded bg-gradient-to-r from-orange-200 via-stone-200 to-emerald-200" />
+                <div className="absolute top-1 bottom-1 left-1/2 w-px bg-stone-400" />
+                <div className="absolute top-0.5 h-5 w-5 -ml-2.5 rounded-full border-2 border-white bg-[#5f6a3c] shadow"
+                     style={{ left: `${Math.max(4, Math.min(96, 50 + totalCmp.z * 16))}%` }} />
+              </div>
+              <p className="text-[10px] text-stone-400">同じ学年の中で、およそ上位{Math.round(totalCmp.topPercent)}%（目安）</p>
+            </div>
+          )}
+          {!grade && (
+            <p className="text-[11px] text-stone-400 mt-3 pt-3 border-t border-stone-200 text-left">
+              全国平均との比較は、調査の対象である小学5年生（10〜11歳）と中学2年生（13〜14歳）のときだけ出ます。
+            </p>
+          )}
           {!fitness.complete && (
             <p className="text-[11px] text-amber-700 mt-2 text-left">
               未入力: {fitness.missing.join('・')}。全項目がそろうと総合評価と体の点数が出ます。
@@ -78,28 +116,46 @@ export default function FitnessResultSection(
                 <tr className="bg-stone-100 text-xs text-stone-600">
                   <th className="px-3 py-2 text-left">項目</th>
                   <th className="px-3 py-2 text-right">記録</th>
-                  <th className="px-3 py-2 text-left w-[40%]">得点（10点満点）</th>
+                  {grade && <th className="px-3 py-2 text-right whitespace-nowrap">全国平均</th>}
+                  <th className="px-3 py-2 text-left w-[36%]">得点（10点満点）</th>
                 </tr>
               </thead>
               <tbody>
-                {fitness.items.map((i) => (
-                  <tr key={i.key} className="border-t border-stone-100">
-                    <td className="px-3 py-2 text-stone-800 whitespace-nowrap">{i.label}</td>
-                    <td className="px-3 py-2 text-right text-stone-600 whitespace-nowrap">
-                      {i.record != null ? formatRecord(i.key, i.record) : <span className="text-stone-300">—</span>}
-                    </td>
-                    <td className="px-3 py-2">
-                      {i.score != null ? (
-                        <div className="flex items-center gap-2">
-                          <div className="flex-1 bg-stone-200 rounded-full h-2">
-                            <div className="h-2 rounded-full bg-[#7d8a52]" style={{ width: `${i.score * 10}%` }} />
+                {fitness.items.map((i) => {
+                  const cmp = grade && i.record != null
+                    ? compareToNational(grade, fitness.sex, i.key, i.record, ITEM_DEFS[i.key].lowerIsBetter)
+                    : null;
+                  return (
+                    <tr key={i.key} className="border-t border-stone-100">
+                      <td className="px-3 py-2 text-stone-800 whitespace-nowrap">{i.label}</td>
+                      <td className="px-3 py-2 text-right text-stone-600 whitespace-nowrap">
+                        {i.record != null ? formatRecord(i.key, i.record) : <span className="text-stone-300">—</span>}
+                      </td>
+                      {grade && (
+                        <td className="px-3 py-2 text-right whitespace-nowrap">
+                          {cmp ? (
+                            <>
+                              <span className="text-stone-500">{formatRecord(i.key, cmp.stat.mean)}</span>
+                              <span className={`ml-1.5 inline-block text-[10px] border rounded px-1 ${BAND_STYLE[cmp.band]}`}>
+                                {BAND_TEXT[cmp.band]}
+                              </span>
+                            </>
+                          ) : <span className="text-stone-300">—</span>}
+                        </td>
+                      )}
+                      <td className="px-3 py-2">
+                        {i.score != null ? (
+                          <div className="flex items-center gap-2">
+                            <div className="flex-1 bg-stone-200 rounded-full h-2">
+                              <div className="h-2 rounded-full bg-[#7d8a52]" style={{ width: `${i.score * 10}%` }} />
+                            </div>
+                            <b className="text-[#5f6a3c] w-6 text-right">{i.score}</b>
                           </div>
-                          <b className="text-[#5f6a3c] w-6 text-right">{i.score}</b>
-                        </div>
-                      ) : <span className="text-xs text-stone-300">未入力</span>}
-                    </td>
-                  </tr>
-                ))}
+                        ) : <span className="text-xs text-stone-300">未入力</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -113,10 +169,18 @@ export default function FitnessResultSection(
             </div>
           )}
 
-          <a href={fitness.sourceUrl} target="_blank" rel="noreferrer"
-             className="inline-flex items-center gap-0.5 text-[11px] text-brand-600 hover:underline mt-2">
-            出典：文部科学省 新体力テスト実施要項（{fitness.bandLabel}）の項目別得点表・総合評価基準表<ExternalLink className="h-3 w-3" />
-          </a>
+          <div className="mt-2 space-y-0.5">
+            <a href={fitness.sourceUrl} target="_blank" rel="noreferrer"
+               className="flex items-center gap-0.5 text-[11px] text-brand-600 hover:underline">
+              出典：文部科学省 新体力テスト実施要項（{fitness.bandLabel}）の項目別得点表・総合評価基準表<ExternalLink className="h-3 w-3" />
+            </a>
+            {grade && (
+              <a href={SURVEY_URL} target="_blank" rel="noreferrer"
+                 className="flex items-center gap-0.5 text-[11px] text-brand-600 hover:underline">
+                全国平均の出典：スポーツ庁 {SURVEY_YEAR} {SURVEY_NAME}（{GRADE_LABEL[grade]}・全国集計）<ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+          </div>
         </div>
       </div>
     </div>

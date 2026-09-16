@@ -10,7 +10,8 @@
 // コメントは点数と、アプリに入っている資料（古文書・八段のスライド・メンタルトレーニングの
 // プログラム）だけから決まった形で作る。点数に無いことは書かない。
 import { groupMental12, type Mental12Item, type Mental12FactorScore } from './matchAnalysis';
-import type { FitnessResult, ItemKey } from './fitnessTest';
+import { ITEM_DEFS, type FitnessResult, type ItemKey } from './fitnessTest';
+import { BAND_TEXT, GRADE_LABEL, compareToNational, surveyGradeForAge } from './fitnessAverage';
 
 export type CategoryKey = 'shin' | 'gi' | 'tai';
 
@@ -135,6 +136,24 @@ export function fitnessComment(f: FitnessResult | null | undefined): string | nu
   const scored = f.items.filter((i) => i.score != null) as (typeof f.items[number] & { score: number })[];
   if (!scored.length) return null;
   const lines: string[] = [];
+
+  // 全国平均との比較（小5・中2の調査に当たる年齢のときだけ）
+  const grade = surveyGradeForAge(f.age);
+  if (grade) {
+    const totalCmp = f.complete ? compareToNational(grade, f.sex, 'total', f.total) : null;
+    if (totalCmp) {
+      lines.push(`体力合計点は${f.total}点で、${GRADE_LABEL[grade]}${f.sex === 'male' ? '男子' : '女子'}の全国平均`
+        + `${totalCmp.stat.mean}点と比べて${BAND_TEXT[totalCmp.band]}です`
+        + `（同じ学年の中でおよそ上位${Math.round(totalCmp.topPercent)}%の位置）。`);
+    }
+    const cmps = scored
+      .map((i) => ({ item: i, c: compareToNational(grade, f.sex, i.key, i.record, ITEM_DEFS[i.key].lowerIsBetter) }))
+      .filter((x): x is { item: typeof scored[number]; c: NonNullable<ReturnType<typeof compareToNational>> } => !!x.c);
+    const over = cmps.filter((x) => x.c.band === 'above').sort((a, b) => b.c.z - a.c.z).slice(0, 2);
+    const under = cmps.filter((x) => x.c.band === 'below').sort((a, b) => a.c.z - b.c.z).slice(0, 2);
+    if (over.length) lines.push(`全国平均より上: ${over.map((x) => `${x.item.label}（平均${x.c.stat.mean}）`).join('、')}。`);
+    if (under.length) lines.push(`全国平均より下: ${under.map((x) => `${x.item.label}（平均${x.c.stat.mean}）`).join('、')}。`);
+  }
   if (f.complete) {
     lines.push(`新体力テストは合計${f.total}点（${f.maxTotal}点満点）で、${f.age}歳の総合評価は「${f.grade}」です（A〜Eの5段階・Aが最も高い）。`
       + (f.fitnessAge ? `体力年齢は${f.fitnessAge}です。` : ''));
