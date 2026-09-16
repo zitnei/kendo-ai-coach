@@ -52,6 +52,9 @@ OPENAI_COMPAT: dict[str, tuple[str, str]] = {
     "openrouter": ("https://openrouter.ai/api/v1/chat/completions", "meta-llama/llama-3.3-70b-instruct:free"),
     "mistral":    ("https://api.mistral.ai/v1/chat/completions", "mistral-large-latest"),
     "openai":     ("https://api.openai.com/v1/chat/completions", "gpt-4o-mini"),
+    # このVPSの中で動かす自前のAI（llama.cpp の llama-server）。鍵も上限も無い。
+    # 場所を変えるときは KENDO_LLM_URL_LOCAL で指定する。
+    "local":      (os.environ.get("KENDO_LLM_URL_LOCAL", "http://127.0.0.1:8090/v1/chat/completions"), "local"),
 }
 DEFAULT_MODEL = {"gemini": "gemini-2.5-flash", **{k: v[1] for k, v in OPENAI_COMPAT.items()}}
 
@@ -69,11 +72,19 @@ def model_for(provider: str) -> str:
 
 
 def provider_ready(provider: str) -> bool:
-    if provider == "echo":
-        return True
+    if provider in ("echo", "local"):
+        return True      # 自前のAIは鍵がいらない（動いていなければ、次のAIに回る）
     if provider not in DEFAULT_MODEL:
         return False
     return bool(key_for(provider))
+
+
+def timeout_for(provider: str) -> float:
+    """待つ秒数。自前のAIはCPUで動かすぶん遅いので、既定を長くする。"""
+    v = os.environ.get(f"KENDO_LLM_TIMEOUT_{provider.upper()}")
+    if v:
+        return float(v)
+    return 180.0 if provider == "local" else TIMEOUT
 
 
 # 上限に当たったAIを休ませる置き場（このプロセスが動いている間だけ覚える）
@@ -171,7 +182,8 @@ BANNED: list[tuple[str, str]] = [
     (r"第?\s*\d+\s*位", "順位の断定"),
     (r"順位|ランキング|上位入賞|入賞|優勝|全国大会|県大会|地区大会", "大会・順位の話（渡していない）"),
     (r"偏差値", "偏差値（出していない）"),
-    (r"診断|病気|疾患|治療|受診|骨折|捻挫|肉離れ|故障して", "医療の話"),
+    # 「心理的競技能力診断検査」「自己診断シート」は検査の名前なので、医療の話ではない
+    (r"診断(?!検査|シート)|病気|疾患|治療|受診|骨折|捻挫|肉離れ|故障して", "医療の話"),
     (r"必ず勝|絶対に勝|確実に勝", "勝敗の断定"),
     (r"才能がな|向いていな|センスがな|ダメ", "選手を否定する言い方"),
 ]
@@ -205,7 +217,7 @@ def _call_gemini(prompt: str, model: str, key: str) -> str:
     return data["candidates"][0]["content"]["parts"][0]["text"]
 
 
-def _call_openai_compat(prompt: str, model: str, key: str, url: str) -> str:
+def _call_openai_compat(prompt: str, model: str, key: str, url: str, timeout: float = 0) -> str:
     """Groq・Cerebras・OpenRouter・Mistral など、OpenAI と同じ形で呼べるAI。"""
     body = json.dumps({
         "model": model,
@@ -218,7 +230,7 @@ def _call_openai_compat(prompt: str, model: str, key: str, url: str) -> str:
         "Content-Type": "application/json",
         "Authorization": f"Bearer {key}",
     })
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as res:
+    with urllib.request.urlopen(req, timeout=timeout or TIMEOUT) as res:
         data = json.loads(res.read().decode("utf-8"))
     return data["choices"][0]["message"]["content"]
 
@@ -236,7 +248,7 @@ def call_provider(provider: str, prompt: str) -> str:
     if provider == "gemini":
         return _call_gemini(prompt, model, key)
     url = OPENAI_COMPAT[provider][0]
-    return _call_openai_compat(prompt, model, key, url)
+    return _call_openai_compat(prompt, model, key, url, timeout_for(provider))
 
 
 def _parse(raw: str) -> dict:
