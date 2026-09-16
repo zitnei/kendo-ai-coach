@@ -49,6 +49,54 @@ FACTS = {
 LABEL = {"mental": "心（メンタル）", "technique": "技（骨格）", "fitness": "体（体力）", "overall": "総合"}
 
 
+def probe(key: str):
+    """キーが使えるか確かめ、使えるモデル名を1つ返す。だめなら None（理由を表示する）。"""
+    import urllib.error
+    import urllib.request
+
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/models",
+        headers={"x-goog-api-key": key},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as res:
+            data = json.loads(res.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")
+        print(f"\nX キーが使えませんでした（HTTP {e.code}）")
+        print("  Google からの返事:")
+        try:
+            msg = json.loads(detail).get("error", {})
+            print(f"    {msg.get('status', '')}: {msg.get('message', '')}")
+        except Exception:
+            print("    " + detail[:600])
+        if e.code in (401, 403):
+            print("\n  → このキーでは Gemini API が使えません。考えられること:")
+            print("     ・キーを作ったプロジェクトで Generative Language API が有効になっていない")
+            print("     ・キーに制限（IPやアプリの限定）がかかっている")
+            print("     ・そもそも Gemini API 用のキーではない")
+            print("     AI Studio の https://aistudio.google.com/apikey で")
+            print("     新しいキーを作り直すと直ることが多いです。")
+        return None
+    except Exception as e:
+        print(f"\nX 通信できませんでした（{type(e).__name__}）")
+        return None
+
+    names = [m["name"].replace("models/", "") for m in data.get("models", [])
+             if "generateContent" in m.get("supportedGenerationMethods", [])]
+    print(f"OK  キーは使えます。使えるモデル {len(names)}種類")
+    for pick in ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"):
+        if pick in names:
+            return pick
+    flash = [n for n in names if "flash" in n]
+    if flash:
+        return flash[0]
+    if names:
+        return names[0]
+    print("X このキーでは文章を作れるモデルがありません")
+    return None
+
+
 def main() -> int:
     print("=" * 62)
     print(" Gemini でAIコメントが出せるか試します（本番には影響しません）")
@@ -63,9 +111,17 @@ def main() -> int:
         print("\nキーが入力されませんでした。終わります。")
         return 1
 
+    print(f"\n受け取ったキー: {key[:6]}…{key[-4:]}（{len(key)}文字）")
+
+    # まずキーが通るかだけ確かめる。だめなら Google の返事をそのまま出す
+    model = probe(key)
+    if model is None:
+        return 1
+
     # ここで初めて設定を読み込ませる（llm_comment は読み込み時に環境変数を見るため）
     os.environ["KENDO_LLM_PROVIDERS"] = "gemini"
     os.environ["KENDO_LLM_KEY"] = key
+    os.environ["KENDO_LLM_MODEL_GEMINI"] = model
     import llm_comment as L
 
     print(f"\n使うAI: gemini / モデル: {L.model_for('gemini')}")
