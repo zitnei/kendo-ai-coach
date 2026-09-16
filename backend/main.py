@@ -38,7 +38,7 @@ def _enable_cuda_dlls():
 
 _CUDA_LIB = _enable_cuda_dlls()
 
-from fastapi import FastAPI, UploadFile, File, Form, BackgroundTasks
+from fastapi import FastAPI, UploadFile, File, Form, BackgroundTasks, Body, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 import cv2
@@ -48,6 +48,7 @@ from rtmlib.tools.pose_estimation.post_processings import get_simcc_maximum
 
 from tracking import run_tracking, select_player_pair, emit_frames, score_track, missing_boxes
 import shinai_detect
+import llm_comment
 
 app = FastAPI(title="Kendo Pose Backend")
 # 骨格サーバーを使ってよいサイト。VPS で常時起動するときは公開アプリだけに絞る
@@ -418,7 +419,39 @@ def health():
         "device": _actual_device["value"] or DEVICE,
         "default": DEFAULT_TIER,
         "loaded": list(_pose.keys()),
+        "llm": llm_comment.status(),
     }
+
+
+# --- AIコーチのコメント -------------------------------------------------------
+# アプリが計算した「事実」（点数・全国平均・比較）を受け取り、AIに文章を書かせて返す。
+# APIキーはこのサーバーの中だけに置く（アプリの画面やGitHubには出さない）。
+# 失敗しても 200 で返し、使える項目だけ返す。アプリは足りない分を自前の文章で埋める。
+
+_LLM_HITS: dict = {}          # IP -> [時刻, ...] 使いすぎを防ぐだけの簡単な制限
+LLM_PER_HOUR = int(os.environ.get("KENDO_LLM_PER_HOUR", "60"))
+
+
+def _too_many(ip: str) -> bool:
+    now = time.monotonic()
+    hits = [t for t in _LLM_HITS.get(ip, []) if now - t < 3600]
+    hits.append(now)
+    _LLM_HITS[ip] = hits
+    return len(hits) > LLM_PER_HOUR
+
+
+@app.post("/comment")
+def comment(request: Request, payload: dict = Body(...)):
+    ip = (request.client.host if request.client else "?")
+    if _too_many(ip):
+        return {"ok": False, "comments": {}, "error": "しばらく時間をおいてからお試しください（1時間あたりの上限）"}
+    facts = payload.get("facts") if isinstance(payload, dict) else None
+    if not isinstance(facts, dict) or not facts:
+        return {"ok": False, "comments": {}, "error": "facts がありません"}
+    try:
+        return llm_comment.generate(facts)
+    except Exception as e:      # ここで落ちてもアプリの画面は止めない
+        return {"ok": False, "comments": {}, "error": f"内部エラー（{type(e).__name__}）"}
 
 
 @app.get("/models")

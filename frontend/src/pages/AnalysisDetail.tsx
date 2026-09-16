@@ -15,7 +15,18 @@ import FitnessResultSection from '@/components/kendo/FitnessResultSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
 import { getAnalysis, getAnalysisVideoUrl, getAnalysisSkeleton } from '@/lib/store';
 import { mentalComment, type ShinGiTai } from '@/lib/coachAssessment';
+import { buildFacts, fetchAiCommentsCached, pickComment, type AiCommentResult } from '@/lib/aiComment';
 import type { Analysis, Frame, ScoreDetails } from '@/lib/types';
+
+/** AIが書いた文章のときだけ付ける小さな断り書き */
+function AiNote() {
+  return (
+    <p className="text-[10px] text-stone-400 mt-2">
+      ※ この文章はAIが書いています。点数・記録・全国平均はこのページの検査結果のとおりで、
+      それ以外の数字や事実が入っていた場合は表示しない仕組みです。
+    </p>
+  );
+}
 
 const CATEGORY_META = {
   gi: { kanji: '技', subtitle: '技術', text: 'text-brand-600', bar: 'bg-brand-500' },
@@ -60,6 +71,29 @@ export default function AnalysisDetail() {
     return () => { if (revoked) URL.revokeObjectURL(revoked); };
   }, [id]);
 
+  // AIコーチのコメントをサーバーに作ってもらう。
+  // 失敗しても画面は止めない（下のコメント欄は、これまでどおりの文章で必ず埋まる）。
+  const [ai, setAi] = useState<AiCommentResult | null>(null);
+  useEffect(() => {
+    if (!analysis?.score_details) return;
+    let sd: ScoreDetails | null = null;
+    try { sd = JSON.parse(analysis.score_details); } catch { return; }
+    if (!sd?.shinGiTai) return;   // 心技体で採点した分析（2026-09以降）のときだけ
+    const gi = (sd.categories || []).find((c) => c.key === 'gi');
+    const facts = buildFacts({
+      name: sd.mental12Name || sd.fitnessMeta?.name,
+      mental12: sd.mental12,
+      mentalMethod: sd.mental12Method,
+      giScore: gi?.score ?? null,
+      giNotes: (gi?.items || []).map((i) => `${i.name}（${i.score}点）`),
+      fitness: sd.fitness,
+      shinGiTai: sd.shinGiTai,
+    });
+    let cancelled = false;
+    fetchAiCommentsCached(id || analysis.id, facts).then((r) => { if (!cancelled) setAi(r); });
+    return () => { cancelled = true; };
+  }, [analysis]);
+
   if (loading) {
     return (
       <div className="flex justify-center py-20">
@@ -91,7 +125,10 @@ export default function AnalysisDetail() {
   // それより前の分析は、骨格だけで心技体を出していたので、今までの並びで出す。
   const sgt: ShinGiTai | undefined = scoreDetails?.shinGiTai;
   const giCategory = categories.find((c) => c.key === 'gi');
-  const mentalText = sgt ? mentalComment(scoreDetails?.mental12, scoreDetails?.mental12Name) : null;
+  // AIの文章があればそれを、無ければアプリの決まった文章を出す
+  const mental = pickComment(ai, 'mental', sgt ? mentalComment(scoreDetails?.mental12, scoreDetails?.mental12Name) : null);
+  const overall = pickComment(ai, 'overall', analysis.ai_comment || null);
+  const technique = ai?.comments?.technique || null;
   const totalScore = sgt ? sgt.total : analysis.total_score;
 
   return (
@@ -183,12 +220,13 @@ export default function AnalysisDetail() {
               raw={scoreDetails.mental12Raw}
               total={scoreDetails.mental12Total} />
           ) : null}
-          {mentalText ? (
+          {mental.text ? (
             <div className="rounded-2xl bg-[#fbf3ec] border border-[#efdccb] p-4 sm:p-5">
               <p className="text-xs font-semibold text-[#8a5430] mb-1 flex items-center gap-1">
                 <Brain className="h-3.5 w-3.5" /> AIコーチ（メンタル）
               </p>
-              <p className="text-sm text-stone-700 leading-relaxed whitespace-pre-wrap">{mentalText}</p>
+              <p className="text-sm text-stone-700 leading-relaxed whitespace-pre-wrap">{mental.text}</p>
+              {mental.byAi && <AiNote />}
             </div>
           ) : (
             <p className="text-sm text-stone-500 bg-white rounded-2xl border border-stone-100 p-4">
@@ -205,19 +243,32 @@ export default function AnalysisDetail() {
               score={giCategory.score}
               items={giCategory.items} />
           )}
+          {technique && (
+            <div className="rounded-2xl bg-brand-50 border border-brand-100 p-4 sm:p-5">
+              <p className="text-xs font-semibold text-brand-700 mb-1 flex items-center gap-1">
+                <MessageSquare className="h-3.5 w-3.5" /> AIコーチ（技術）
+              </p>
+              <p className="text-sm text-stone-700 leading-relaxed whitespace-pre-wrap">{technique}</p>
+              <AiNote />
+            </div>
+          )}
 
           {/* 体 */}
           <SectionHeading kanji="体" title="体力" note="新体力テスト" />
-          <FitnessResultSection fitness={scoreDetails?.fitness} measuredOn={scoreDetails?.fitnessMeta?.measuredOn} />
+          <FitnessResultSection
+            fitness={scoreDetails?.fitness}
+            measuredOn={scoreDetails?.fitnessMeta?.measuredOn}
+            aiComment={ai?.comments?.fitness} />
 
           {/* 総合のAIコーチコメント */}
-          {analysis.ai_comment && (
+          {overall.text && (
             <div className="bg-gradient-to-br from-brand-50 to-brand-50 rounded-2xl border border-brand-100 p-4 sm:p-6">
               <div className="flex items-center gap-2 mb-3">
                 <MessageSquare className="h-5 w-5 text-brand-600" />
                 <h3 className="font-semibold text-brand-900">AIコーチコメント（総合）</h3>
               </div>
-              <p className="text-stone-700 text-sm sm:text-base leading-relaxed whitespace-pre-wrap">{analysis.ai_comment}</p>
+              <p className="text-stone-700 text-sm sm:text-base leading-relaxed whitespace-pre-wrap">{overall.text}</p>
+              {overall.byAi && <AiNote />}
             </div>
           )}
 
