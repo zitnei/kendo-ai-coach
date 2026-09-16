@@ -81,7 +81,7 @@ def main() -> int:
         print("X うまくいきませんでした:", result["error"])
         print("\n  よくある原因:")
         print("   ・キーの貼り間違い（前後に空白が入っている等）")
-        print("   ・HTTP 400 → キーが正しくない")
+        print("   ・HTTP 400 / 401 → キーが正しくない（貼り直してください）")
         print("   ・HTTP 429 → 1日の上限に達している（時間をおく）")
         print("   ・HTTP 403 → そのキーで Gemini API が有効になっていない")
         return 1

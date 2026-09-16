@@ -205,13 +205,16 @@ def check_text(text: str, allowed: set[str]) -> tuple[bool, list[str]]:
 # ---- AIの呼び出し ------------------------------------------------------------
 
 def _call_gemini(prompt: str, model: str, key: str) -> str:
-    url = (f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-           f"?key={urllib.parse.quote(key)}")
+    # キーはURLではなくヘッダーで送る（新しい形式のキーに対応。URLに残らないので安全）
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     body = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0.4, "maxOutputTokens": 1200, "responseMimeType": "application/json"},
     }).encode("utf-8")
-    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(url, data=body, headers={
+        "Content-Type": "application/json",
+        "x-goog-api-key": key,
+    })
     with urllib.request.urlopen(req, timeout=TIMEOUT) as res:
         data = json.loads(res.read().decode("utf-8"))
     return data["candidates"][0]["content"]["parts"][0]["text"]
