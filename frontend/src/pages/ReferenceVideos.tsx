@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { base44 } from '@/api/base44Client';
-import { Upload, Video, Loader2 } from 'lucide-react';
+import { Upload, Video, Loader2, Presentation, ScrollText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
-import { isYouTubePlaylist, getYouTubeId } from '@/components/kendo/VideoThumbnail';
+import { isYouTubePlaylist, getYouTubeId, isSlideFile } from '@/components/kendo/VideoThumbnail';
 import VideoCard from '@/components/kendo/VideoCard';
 import { extractPose } from '@/lib/poseBackend';
 import { buildTemplate, describeTemplate, saveTemplate, listTemplates } from '@/lib/poseTemplate';
@@ -13,7 +13,11 @@ import { KENGO } from '@/lib/kengoData';
 import { KengoGrid } from '@/components/kendo/KengoCard';
 import SlideDeckViewer from '@/components/kendo/SlideDeckViewer';
 
-const KENGO_TAB = '剣豪・古文書';
+// 大会・審査のまとまり（先生の名前ではないタブ）。先生のタブとは別の段に並べる
+const EVENT_GROUPS = ['八段選抜大会（全剣連公式）', '範士八段の部（東京剣道祭）', '八段審査 合格者の立合', '再生リスト'];
+
+// スライド資料か（固定のスライド、または登録された pptx）。動画のタブには混ぜない
+const isSlideItem = (v: any) => !!v._staticSlides || isSlideFile(v.video_url) || isSlideFile(v.source_url);
 
 // 固定のお手本動画/スライド資料（バックエンド登録不要で常に表示）
 const STATIC_REF_VIDEOS_BY_MASTER = [
@@ -281,13 +285,9 @@ export default function ReferenceVideos() {
       const yid = getYouTubeId(v.video_url);
       if (yid) staticIds.add(yid);
     });
-    STATIC_SLIDE_DECKS.forEach((v) => {
-      const key = v.master_name || 'その他';
-      if (!groups[key]) groups[key] = [];
-      groups[key].push(v);
-    });
     const filtered = validIds ? videos.filter(v => validIds[v.id]) : [];
     filtered.forEach((v) => {
+      if (isSlideItem(v)) return; // スライド資料は「スライド資料」の方に出す
       const yid = getYouTubeId(v.video_url) || getYouTubeId(v.source_url);
       if (yid && staticIds.has(yid)) return; // 固定動画と重複する分はスキップ
       let key;
@@ -302,16 +302,29 @@ export default function ReferenceVideos() {
     return groups;
   }, [videos, validIds]);
 
+  // スライド資料（固定のスライド＋登録された pptx）
+  const slideItems = useMemo(() => {
+    const uploaded = validIds ? videos.filter(v => validIds[v.id] && isSlideItem(v)) : [];
+    return [...STATIC_SLIDE_DECKS, ...uploaded];
+  }, [videos, validIds]);
+
   const masterNames = Array.from(new Set([
     ...PREDEFINED_MASTERS,
     ...Object.keys(groupedVideos)
-  ])).sort((a, b) => {
-    if (a === '再生リスト') return 1;
-    if (b === '再生リスト') return -1;
-    return 0;
-  });
-  // 先生タブの末尾に「剣豪・古文書」タブを追加
-  const masterTabs = [...masterNames, KENGO_TAB];
+  ])).filter(n => (groupedVideos[n] || []).length > 0 || PREDEFINED_MASTERS.includes(n));
+  // 先生のタブと、大会・審査のタブを分けて並べる
+  const teacherTabs = masterNames.filter(n => !EVENT_GROUPS.includes(n));
+  const eventTabs = EVENT_GROUPS.filter(n => (groupedVideos[n] || []).length > 0);
+  const videoCount = masterNames.reduce((s, n) => s + (groupedVideos[n] || []).length, 0);
+
+  // いちばん上の切り替え: 動画 / スライド資料 / 剣豪・古文書
+  const [section, setSection] = useState<'video' | 'slides' | 'kengo'>('video');
+  const SECTIONS = [
+    { key: 'video' as const, label: 'お手本動画', short: '動画', count: videoCount, Icon: Video },
+    { key: 'slides' as const, label: 'スライド資料', short: 'スライド', count: slideItems.length, Icon: Presentation },
+    { key: 'kengo' as const, label: '剣豪・古文書', short: '古文書', count: KENGO.length, Icon: ScrollText },
+  ];
+
   const [activeMaster, setActiveMaster] = useState('');
   const [showUploadForm, setShowUploadForm] = useState(false);
   const [viewerDeck, setViewerDeck] = useState<any>(null);
@@ -328,7 +341,6 @@ export default function ReferenceVideos() {
 
   const activeMasterVideos = groupedVideos[activeMaster] || [];
   const isPlaylistTab = activeMaster === '再生リスト';
-  const isKengoTab = activeMaster === KENGO_TAB;
 
   const categoryFilteredVideos = isPlaylistTab || activeCategory === 'all'
     ? activeMasterVideos
@@ -338,6 +350,23 @@ export default function ReferenceVideos() {
     { key: 'all', label: 'すべて' },
     { key: 'training', label: 'トレーニング' },
   ];
+  // 種類が1つしか無いときは「すべて／トレーニング」を出さない（同じ中身が2つ並んで分かりにくいため）
+  const hasSeveralCategories = new Set(activeMasterVideos.map(v => v.category || 'training')).size > 1;
+
+  const tabButton = (name: string) => (
+    <button
+      key={name}
+      onClick={() => setActiveMaster(name)}
+      className={`px-4 py-2 text-sm font-semibold border shadow-sm transition-all rounded-lg active:translate-y-px ${
+      activeMaster === name ?
+      'bg-brand-600 border-brand-700 text-white' :
+      'bg-white/80 border-[#ddd2bf] text-stone-700 hover:bg-white hover:border-brand-400 hover:text-brand-700 hover:shadow'}`}>
+      {name}
+      <span className={`ml-1.5 text-xs ${activeMaster === name ? 'text-brand-100' : 'text-stone-400'}`}>
+        ({(groupedVideos[name] || []).length})
+      </span>
+    </button>
+  );
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -450,84 +479,126 @@ export default function ReferenceVideos() {
       </section>
       }
 
-      {/* Master Tabs */}
-      {masterTabs.length > 0 &&
-      <div className="flex flex-wrap gap-2">
-          {masterTabs.map((name) =>
-        <button
-          key={name}
-          onClick={() => setActiveMaster(name)}
-          className={`px-4 py-2 text-sm font-semibold border shadow-sm transition-all rounded-lg active:translate-y-px ${
-          activeMaster === name ?
-          'bg-brand-600 border-brand-700 text-white' :
-          'bg-white/80 border-[#ddd2bf] text-stone-700 hover:bg-white hover:border-brand-400 hover:text-brand-700 hover:shadow'}`
-          }>
+      {/* いちばん上の切り替え: 動画 / スライド資料 / 剣豪・古文書（同じ見た目のボタンに混ぜない） */}
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        {SECTIONS.map(({ key, label, short, count, Icon }) => (
+          <button
+            key={key}
+            onClick={() => setSection(key)}
+            aria-pressed={section === key}
+            className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 rounded-xl border-2 px-2 py-2.5 sm:py-3 text-sm font-bold transition-all active:translate-y-px ${
+              section === key
+                ? 'bg-stone-900 border-stone-900 text-white shadow'
+                : 'bg-white border-[#ddd2bf] text-stone-700 hover:border-brand-400 hover:text-brand-700'}`}>
+            <Icon className="h-5 w-5" />
+            {/* スマホでは短い名前にして、途中で折り返さないようにする */}
+            <span className="whitespace-nowrap sm:hidden">{short}</span>
+            <span className="whitespace-nowrap hidden sm:inline">{label}</span>
+            <span className={`text-xs font-semibold ${section === key ? 'text-stone-300' : 'text-stone-400'}`}>{count}</span>
+          </button>
+        ))}
+      </div>
 
-              {name}
-              <span className={`ml-1.5 text-xs ${activeMaster === name ? 'text-brand-100' : 'text-stone-400'}`}>
-                ({groupedVideos[name] ? groupedVideos[name].length : KENGO.length})
-              </span>
-            </button>
-        )}
-        </div>
-      }
+      {section === 'video' && (
+        <>
+          {/* 先生 と 大会・審査 を分けて並べる */}
+          <div className="space-y-3">
+            <div>
+              <p className="text-xs font-semibold text-stone-500 mb-1.5">先生</p>
+              <div className="flex flex-wrap gap-2">{teacherTabs.map(tabButton)}</div>
+            </div>
+            {eventTabs.length > 0 && (
+              <div>
+                <p className="text-xs font-semibold text-stone-500 mb-1.5">大会・審査</p>
+                <div className="flex flex-wrap gap-2">{eventTabs.map(tabButton)}</div>
+              </div>
+            )}
+          </div>
 
-      {/* Sub Tabs — すべて / トレーニング (only for non-playlist masters) */}
-      {!isPlaylistTab && !isKengoTab && activeMasterVideos.length > 0 && (
-        <div className="flex gap-2">
-          {CATEGORY_TABS.map((tab) => {
-            const count = tab.key === 'all'
-              ? activeMasterVideos.length
-              : activeMasterVideos.filter(v => (v.category || 'training') === tab.key).length;
-            return (
-              <button
-                key={tab.key}
-                onClick={() => setActiveCategory(tab.key)}
-                className={`px-3 py-1.5 text-xs font-semibold border shadow-sm transition-all rounded-md active:translate-y-px ${
-                  activeCategory === tab.key
-                    ? 'bg-brand-600 border-brand-700 text-white'
-                    : 'bg-white/80 border-[#ddd2bf] text-stone-700 hover:bg-white hover:border-brand-400 hover:text-brand-700 hover:shadow'
-                }`}
-              >
-                {tab.label}
-                <span className={`ml-1 text-xs ${activeCategory === tab.key ? 'text-brand-100' : 'text-stone-400'}`}>
-                  ({count})
-                </span>
-              </button>
-            );
-          })}
-        </div>
+          {/* すべて / トレーニング（種類が2つ以上あるときだけ） */}
+          {!isPlaylistTab && hasSeveralCategories && (
+            <div className="flex gap-2">
+              {CATEGORY_TABS.map((tab) => {
+                const count = tab.key === 'all'
+                  ? activeMasterVideos.length
+                  : activeMasterVideos.filter(v => (v.category || 'training') === tab.key).length;
+                return (
+                  <button
+                    key={tab.key}
+                    onClick={() => setActiveCategory(tab.key)}
+                    className={`px-3 py-1.5 text-xs font-semibold border shadow-sm transition-all rounded-md active:translate-y-px ${
+                      activeCategory === tab.key
+                        ? 'bg-brand-600 border-brand-700 text-white'
+                        : 'bg-white/80 border-[#ddd2bf] text-stone-700 hover:bg-white hover:border-brand-400 hover:text-brand-700 hover:shadow'
+                    }`}
+                  >
+                    {tab.label}
+                    <span className={`ml-1 text-xs ${activeCategory === tab.key ? 'text-brand-100' : 'text-stone-400'}`}>
+                      ({count})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <section>
+            <h2 className="text-base font-bold text-stone-800 mb-2">{activeMaster}</h2>
+            {categoryFilteredVideos.length > 0 ?
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {categoryFilteredVideos.map((video) => (
+                  <VideoCard
+                    key={video.id}
+                    video={video}
+                    techniqueLabel={TECHNIQUE_LABELS[video.technique_type] || video.technique_type}
+                    onDelete={video._static ? undefined : handleDelete}
+                    onMakeTemplate={video._static ? undefined : handleMakeTemplate}
+                    templateBusy={templateBusy === video.id}
+                    templateLines={templateLines[video.id]}
+                    onOpenSlides={setViewerDeck}
+                  />
+                ))}
+              </div> :
+            loading ?
+            <div className="flex justify-center py-12">
+                <Loader2 className="h-6 w-6 animate-spin text-stone-300" />
+              </div> :
+            <div className="text-center py-12 bg-white rounded-2xl border border-stone-100">
+                <Video className="h-10 w-10 text-stone-200 mx-auto mb-3" />
+                <p className="text-stone-400">この先生の動画はまだ登録されていません</p>
+              </div>
+            }
+          </section>
+        </>
       )}
 
-      {/* Video List — grouped by active master + category（固定動画は読み込みを待たず即表示） */}
-      <section>
-        {isKengoTab ?
-        <KengoGrid items={KENGO} /> :
-        categoryFilteredVideos.length > 0 ?
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {categoryFilteredVideos.map((video) => (
+      {section === 'slides' && (
+        <section>
+          <p className="text-sm text-stone-500 mb-3">
+            剣道の攻め・打突の好機・構えなどを、図と文章でまとめた資料です。カードを押すと、1枚ずつめくって読めます。
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {slideItems.map((video) => (
               <VideoCard
                 key={video.id}
                 video={video}
                 techniqueLabel={TECHNIQUE_LABELS[video.technique_type] || video.technique_type}
-                onDelete={video._static || video._staticSlides ? undefined : handleDelete}
-                onMakeTemplate={video._static || video._staticSlides ? undefined : handleMakeTemplate}
-                templateBusy={templateBusy === video.id}
-                templateLines={templateLines[video.id]}
+                onDelete={video._staticSlides ? undefined : handleDelete}
+                onMakeTemplate={undefined}
+                templateBusy={false}
+                templateLines={undefined}
                 onOpenSlides={setViewerDeck}
               />
             ))}
-          </div> :
-        loading ?
-        <div className="flex justify-center py-12">
-            <Loader2 className="h-6 w-6 animate-spin text-stone-300" />
-          </div> :
-        <div className="text-center py-12 bg-white rounded-2xl border border-stone-100">
-            <Video className="h-10 w-10 text-stone-200 mx-auto mb-3" />
-            <p className="text-stone-400">お手本動画/スライド資料はまだ登録されていません</p>
           </div>
-        }
-      </section>
+        </section>
+      )}
+
+      {section === 'kengo' && (
+        <section>
+          <KengoGrid items={KENGO} />
+        </section>
+      )}
 
       <SlideDeckViewer deck={viewerDeck} onClose={() => setViewerDeck(null)} />
     </div>);
