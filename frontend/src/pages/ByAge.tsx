@@ -16,7 +16,8 @@ function Illustrations({ group }: { group: AgeGroup }) {
     );
   }
   return (
-    <div className="space-y-3">
+    // 2枚以上あるときは、PCでは横に2つ並べる（スマホは縦のまま）
+    <div className={shown.length > 1 ? 'grid gap-3 md:grid-cols-2' : 'space-y-3'}>
       {shown.map((f, i) => {
         const src = `/illustrations/by-age/${f}`;
         return (
@@ -74,7 +75,8 @@ export default function ByAge() {
         ))}
       </div>
 
-      <section className="grid gap-4 md:grid-cols-2 md:items-start">
+      {/* イラストが1枚なら「絵｜決まり」の横並び。2枚以上なら、PCでは絵を横に2つ並べ、決まりはその下 */}
+      <section className={group.images.length > 1 ? 'space-y-4' : 'grid gap-4 md:grid-cols-2 md:items-start'}>
         <Illustrations key={group.key} group={group} />
 
         <div className="bg-white rounded-2xl border border-stone-100 shadow-sm overflow-hidden">
