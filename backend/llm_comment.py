@@ -63,7 +63,11 @@ OPENAI_COMPAT: dict[str, tuple[str, str]] = {
 }
 # Gemini はモデルごとに上限（1分・1日の回数）が別枠。同じキーのまま別モデルを並べると、
 # Flash が上限のときに Flash-Lite へ自動で回せる（例: KENDO_LLM_PROVIDERS=gemini,gemini-lite）
-GEMINI_MODELS = {"gemini": "gemini-2.5-flash", "gemini-lite": "gemini-2.5-flash-lite"}
+# 2026-09-18 に同じ事実で比べた結果（検査はすべて合格）:
+#   3.8 Flash（考える量 low）… 文章が最も具体的で正確。12秒。1回約0.26円（2027年1月から約2倍）
+#   3.5 Flash-Lite          … 1秒。正確。1回約0.11円
+#   2.5 Flash               … 以前「平均くらい」を「上回る」と言い換えた
+GEMINI_MODELS = {"gemini": "gemini-3.8-flash", "gemini-lite": "gemini-3.5-flash-lite"}
 DEFAULT_MODEL = {**GEMINI_MODELS, **{k: v[1] for k, v in OPENAI_COMPAT.items()}}
 
 
@@ -288,6 +292,10 @@ def _call_gemini(prompt: str, model: str, key: str) -> str:
         # 2.5 Flash は答える前に「考える」ぶんの文字数も上限に数える。
         # そのせいで文章が途中で切れることがあるので、考える時間は使わない（速く・安くもなる）
         config["thinkingConfig"] = {"thinkingBudget": 0}
+    elif model.startswith("gemini-3") and "lite" not in model:
+        # Gemini 3 系は考える量を段階で決める。考えた分も料金に入るので少なめにする
+        # （3.5 Flash で標準のままだと、1回の料金が約6倍・時間も15秒かかった）
+        config["thinkingConfig"] = {"thinkingLevel": os.environ.get("KENDO_LLM_THINKING", "low")}
     body = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": config,
