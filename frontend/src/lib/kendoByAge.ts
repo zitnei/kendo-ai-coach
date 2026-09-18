@@ -27,8 +27,9 @@ export interface AgeGroup {
 export const AGE_GROUPS: AgeGroup[] = [
   {
     key: 'elementary',
-    // 2026-09-18 受領。文字を直した版（タイトルの「実践すべきと」の「と」だけ残っている）
-    images: ['elementary-1.webp'],
+    // 1枚目: 試合で実践すべき9つのこと（顔を出した絵）。タイトルの「実践すべきと」の「と」が残る
+    // 2枚目: 同じ内容・面をかぶった絵。帯の「取りる」と黒板の意味のない文字を、こちらで直した版
+    images: ['elementary-1.webp', 'elementary-2.webp'],
     title: '小学生',
     ages: '6〜12歳',
     rules: [
