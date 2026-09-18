@@ -16,6 +16,13 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# 止まったときは、赤い英語の長いエラーではなく、理由だけを分かりやすく出す
+trap {
+  Write-Host ''
+  Write-Host "X 途中で止まりました: $($_.Exception.Message)" -ForegroundColor Red
+  Write-Host '  この画面をそのまま見せてください。' -ForegroundColor Red
+  exit 1
+}
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $SshOpt = @('-i', $Key, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ConnectionAttempts=3')
 $Public = 'https://133-18-141-81.sslip.io'
