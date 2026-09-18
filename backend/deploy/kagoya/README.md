@@ -51,7 +51,11 @@ ssh -i %USERPROFILE%\.ssh\kendo_vps -p 2222 root@133.18.141.81
 AIコーチのコメントは、このサーバーが作る。キーはここにだけ置く（アプリ側には置かない）。
 無料枠のAIを何社か並べておくと、上限に当たったとき自動で次のAIに切り替わる。
 
-`/etc/kendo-backend.env` に足す:
+**いちばん簡単な方法**: このPCで `backend\deploy\kagoya\VPSにAIキーを設定.bat` をダブルクリックし、
+キーを貼るだけ。キーが使えるかの確認 → 最新コードの送信 → キーの設定と再起動 → 公開URLからの試験まで、
+全部自動でやる。キーは画面にも、このPCにも残らない。キーを変えたいときも、これをもう一度実行する。
+
+手で書く場合は、`/etc/kendo-backend.env` に足す:
 
 ```
 KENDO_LLM_PROVIDERS=gemini,groq,cerebras,openrouter

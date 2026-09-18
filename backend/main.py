@@ -440,9 +440,22 @@ def _too_many(ip: str) -> bool:
     return len(hits) > LLM_PER_HOUR
 
 
+def _client_ip(request: Request) -> str:
+    """使っている人のIP。VPSでは nginx を通るので、そのままだと全員 127.0.0.1 になる。
+    nginx が書き足した X-Forwarded-For の末尾だけを使う（先頭は利用者が偽れるため）。
+    nginx を通っていない（直接つないできた）ときは、ヘッダーを信用しない。"""
+    direct = request.client.host if request.client else "?"
+    if direct in ("127.0.0.1", "::1"):
+        fwd = request.headers.get("x-forwarded-for", "")
+        last = fwd.split(",")[-1].strip() if fwd else ""
+        if last:
+            return last
+    return direct
+
+
 @app.post("/comment")
 def comment(request: Request, payload: dict = Body(...)):
-    ip = (request.client.host if request.client else "?")
+    ip = _client_ip(request)
     if _too_many(ip):
         return {"ok": False, "comments": {}, "error": "しばらく時間をおいてからお試しください（1時間あたりの上限）"}
     facts = payload.get("facts") if isinstance(payload, dict) else None
