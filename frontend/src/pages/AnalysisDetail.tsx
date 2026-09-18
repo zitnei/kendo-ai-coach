@@ -28,6 +28,9 @@ function AiNote() {
   );
 }
 
+// 心技体で採点した分析の並び（2026-09 打ち合わせ: 体 → 技 → 心、総合は右）
+const SGT_ORDER: Record<string, number> = { tai: 0, gi: 1, shin: 2 };
+
 const CATEGORY_META = {
   gi: { kanji: '技', subtitle: '技術', text: 'text-brand-600', bar: 'bg-brand-500' },
   tai: { kanji: '体', subtitle: 'フィジカル', text: 'text-[#5f6a3c]', bar: 'bg-[#7d8a52]' },
@@ -74,6 +77,7 @@ export default function AnalysisDetail() {
   // AIコーチのコメントをサーバーに作ってもらう。
   // 失敗しても画面は止めない（下のコメント欄は、これまでどおりの文章で必ず埋まる）。
   const [ai, setAi] = useState<AiCommentResult | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
   useEffect(() => {
     if (!analysis?.score_details) return;
     let sd: ScoreDetails | null = null;
@@ -90,8 +94,22 @@ export default function AnalysisDetail() {
       shinGiTai: sd.shinGiTai,
     });
     let cancelled = false;
-    fetchAiCommentsCached(id || analysis.id, facts).then((r) => { if (!cancelled) setAi(r); });
-    return () => { cancelled = true; };
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    const count = (r: AiCommentResult | null) => Object.keys(r?.comments || {}).length;
+    const run = (attempt: number) => {
+      setAiLoading(true);
+      fetchAiCommentsCached(id || analysis.id, facts)
+        .then((r) => {
+          if (cancelled) return;
+          // 前より多くそろったときだけ入れ替える（2回目が上限で空でも、1回目の文章は消さない）
+          setAi((prev) => (count(r) >= count(prev) ? r : prev));
+          // 4つそろわなかった（AIの1分あたりの上限など）ときは、1分後にもう一度だけ取りに行く
+          if (attempt === 1 && count(r) < 4) retryTimer = setTimeout(() => run(2), 60_000);
+        })
+        .finally(() => { if (!cancelled) setAiLoading(false); });
+    };
+    run(1);
+    return () => { cancelled = true; if (retryTimer) clearTimeout(retryTimer); };
   }, [analysis]);
 
   if (loading) {
@@ -128,7 +146,8 @@ export default function AnalysisDetail() {
   // AIの文章があればそれを、無ければアプリの決まった文章を出す
   const mental = pickComment(ai, 'mental', sgt ? mentalComment(scoreDetails?.mental12, scoreDetails?.mental12Name) : null);
   const overall = pickComment(ai, 'overall', analysis.ai_comment || null);
-  const technique = ai?.comments?.technique || null;
+  const technique = pickComment(ai, 'technique', null);
+  const fitnessAi = pickComment(ai, 'fitness', null);
   const totalScore = sgt ? sgt.total : analysis.total_score;
 
   return (
@@ -161,7 +180,7 @@ export default function AnalysisDetail() {
       {sgt ? (
         <div className="space-y-1.5">
           <div className="grid grid-cols-3 gap-2 sm:gap-3">
-            {sgt.categories.map((c) => {
+            {[...sgt.categories].sort((a, b) => SGT_ORDER[a.key] - SGT_ORDER[b.key]).map((c) => {
               const meta = CATEGORY_META[c.key];
               return (
                 <div key={c.key} className="bg-white rounded-2xl border border-stone-100 p-3 sm:p-5 text-center">
@@ -206,71 +225,98 @@ export default function AnalysisDetail() {
 
       {sgt && (
         <>
-          {/* 心 */}
-          <SectionHeading kanji="心" title="メンタル" note="心理的競技能力診断検査" />
-          {scoreDetails?.mental12Answers && (
-            <DipcaResultSection answers={scoreDetails.mental12Answers} name={scoreDetails.mental12Name} />
-          )}
-          {scoreDetails?.mental12?.length ? (
-            <Mental12Section
-              items={scoreDetails.mental12}
-              name={scoreDetails.mental12Name}
-              note={scoreDetails.mental12Note}
-              method={scoreDetails.mental12Method}
-              raw={scoreDetails.mental12Raw}
-              total={scoreDetails.mental12Total} />
-          ) : null}
-          {mental.text ? (
-            <div className="rounded-2xl bg-[#fbf3ec] border border-[#efdccb] p-4 sm:p-5">
-              <p className="text-xs font-semibold text-[#8a5430] mb-1 flex items-center gap-1">
-                <Brain className="h-3.5 w-3.5" /> AIコーチ（メンタル）
-              </p>
-              <p className="text-sm text-stone-700 leading-relaxed whitespace-pre-wrap">{mental.text}</p>
-              {mental.byAi && <AiNote />}
+          {/* 広い画面（1400px以上）では左に 体 → 技 → 心、右に総合。それより狭いと 体 → 技 → 心 → 総合 の縦並び
+              （狭い画面で2列にすると、体の表の記録が読めなくなるため） */}
+          <div className="min-[1400px]:grid min-[1400px]:grid-cols-[minmax(0,1fr)_19rem] min-[1400px]:gap-6 min-[1400px]:items-start">
+            <div className="space-y-6 sm:space-y-8 min-w-0">
+              {/* 体 */}
+              <section className="space-y-3">
+                <SectionHeading kanji="体" title="体力" note="新体力テスト" />
+                <FitnessResultSection
+                  fitness={scoreDetails?.fitness}
+                  measuredOn={scoreDetails?.fitnessMeta?.measuredOn}
+                  aiComment={fitnessAi.byAi ? fitnessAi.text : null} />
+              </section>
+
+              {/* 技 */}
+              <section className="space-y-3">
+                <SectionHeading kanji="技" title="技術" note="骨格分析" />
+                {giCategory && (
+                  <ShinGiTaiSection
+                    categoryKey="gi"
+                    categoryName={giCategory.name}
+                    score={giCategory.score}
+                    items={giCategory.items} />
+                )}
+                {technique.text && (
+                  <div className="rounded-2xl bg-brand-50 border border-brand-100 p-4 sm:p-5">
+                    <p className="text-xs font-semibold text-brand-700 mb-1 flex items-center gap-1">
+                      <MessageSquare className="h-3.5 w-3.5" /> AIコーチ（技術）
+                    </p>
+                    <p className="text-sm text-stone-700 leading-relaxed whitespace-pre-wrap">{technique.text}</p>
+                    {technique.byAi && <AiNote />}
+                  </div>
+                )}
+              </section>
+
+              {/* 心 */}
+              <section className="space-y-3">
+                <SectionHeading kanji="心" title="メンタル" note="心理的競技能力診断検査" />
+                {scoreDetails?.mental12Answers && (
+                  <DipcaResultSection answers={scoreDetails.mental12Answers} name={scoreDetails.mental12Name} />
+                )}
+                {scoreDetails?.mental12?.length ? (
+                  <Mental12Section
+                    items={scoreDetails.mental12}
+                    name={scoreDetails.mental12Name}
+                    note={scoreDetails.mental12Note}
+                    method={scoreDetails.mental12Method}
+                    raw={scoreDetails.mental12Raw}
+                    total={scoreDetails.mental12Total} />
+                ) : null}
+                {mental.text ? (
+                  <div className="rounded-2xl bg-[#fbf3ec] border border-[#efdccb] p-4 sm:p-5">
+                    <p className="text-xs font-semibold text-[#8a5430] mb-1 flex items-center gap-1">
+                      <Brain className="h-3.5 w-3.5" /> AIコーチ（メンタル）
+                    </p>
+                    <p className="text-sm text-stone-700 leading-relaxed whitespace-pre-wrap">{mental.text}</p>
+                    {mental.byAi && <AiNote />}
+                  </div>
+                ) : (
+                  <p className="text-sm text-stone-500 bg-white rounded-2xl border border-stone-100 p-4">
+                    心理的競技能力診断検査が未回答です。アップロード画面の「心理的競技能力診断検査（52問）を開く」から回答すると、採点表・図1・図2とコメントが出ます。
+                  </p>
+                )}
+              </section>
             </div>
-          ) : (
-            <p className="text-sm text-stone-500 bg-white rounded-2xl border border-stone-100 p-4">
-              心理的競技能力診断検査が未回答です。アップロード画面の「心理的競技能力診断検査（52問）を開く」から回答すると、採点表・図1・図2とコメントが出ます。
-            </p>
-          )}
 
-          {/* 技 */}
-          <SectionHeading kanji="技" title="技術" note="骨格分析" />
-          {giCategory && (
-            <ShinGiTaiSection
-              categoryKey="gi"
-              categoryName={giCategory.name}
-              score={giCategory.score}
-              items={giCategory.items} />
-          )}
-          {technique && (
-            <div className="rounded-2xl bg-brand-50 border border-brand-100 p-4 sm:p-5">
-              <p className="text-xs font-semibold text-brand-700 mb-1 flex items-center gap-1">
-                <MessageSquare className="h-3.5 w-3.5" /> AIコーチ（技術）
-              </p>
-              <p className="text-sm text-stone-700 leading-relaxed whitespace-pre-wrap">{technique}</p>
-              <AiNote />
-            </div>
-          )}
-
-          {/* 体 */}
-          <SectionHeading kanji="体" title="体力" note="新体力テスト" />
-          <FitnessResultSection
-            fitness={scoreDetails?.fitness}
-            measuredOn={scoreDetails?.fitnessMeta?.measuredOn}
-            aiComment={ai?.comments?.fitness} />
-
-          {/* 総合のAIコーチコメント */}
-          {overall.text && (
-            <div className="bg-gradient-to-br from-brand-50 to-brand-50 rounded-2xl border border-brand-100 p-4 sm:p-6">
-              <div className="flex items-center gap-2 mb-3">
-                <MessageSquare className="h-5 w-5 text-brand-600" />
-                <h3 className="font-semibold text-brand-900">AIコーチコメント（総合）</h3>
+            {/* 右: 総合のAIコーチコメント（PCでは画面を下げても見える） */}
+            <aside className="mt-6 min-[1400px]:mt-0 min-[1400px]:sticky min-[1400px]:top-4 space-y-2">
+              <SectionHeading kanji="総" title="総合" note="心技体をまとめて" />
+              <div className="bg-gradient-to-br from-brand-50 to-brand-50 rounded-2xl border border-brand-100 p-4 sm:p-5">
+                <div className="flex items-center gap-2 mb-2">
+                  <MessageSquare className="h-5 w-5 text-brand-600" />
+                  <h3 className="font-semibold text-brand-900">AIコーチコメント（総合）</h3>
+                </div>
+                {overall.text ? (
+                  <p className="text-stone-700 text-sm leading-relaxed whitespace-pre-wrap">{overall.text}</p>
+                ) : aiLoading ? (
+                  <p className="text-sm text-stone-500 flex items-center gap-2">
+                    <Loader2 className="h-4 w-4 animate-spin" /> AIコーチがコメントを書いています…
+                  </p>
+                ) : (
+                  <p className="text-sm text-stone-500">総合のコメントはまだありません。</p>
+                )}
+                {overall.text && overall.byAi && <AiNote />}
               </div>
-              <p className="text-stone-700 text-sm sm:text-base leading-relaxed whitespace-pre-wrap">{overall.text}</p>
-              {overall.byAi && <AiNote />}
-            </div>
-          )}
+              {aiLoading && (
+                <p className="text-[11px] text-stone-400 flex items-center gap-1">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  体・技・心のコメントも、AIが書き終わると入れ替わります（10秒ほど）
+                </p>
+              )}
+            </aside>
+          </div>
 
           <div className="pt-2 border-t border-stone-200">
             <h2 className="text-sm font-bold text-stone-500">動画の詳しい分析</h2>

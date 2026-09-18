@@ -17,19 +17,37 @@ const COMMENT_BACKEND: string =
   import.meta.env.VITE_COMMENT_BACKEND || import.meta.env.VITE_POSE_BACKEND || 'https://133-18-141-81.sslip.io';
 
 const TIMEOUT_MS = 30000;
+// n8n は4つを順に書く（ふつう6〜10秒。AIの切り替えが起きると長くなる）
+const N8N_TIMEOUT_MS = 90000;
 
 export type CommentKey = 'mental' | 'technique' | 'fitness' | 'overall';
 
 export interface AiCommentResult {
   ok: boolean;
   comments: Partial<Record<CommentKey, string>>;
+  /** 誰が書いたか。'fixed' は未入力のときの決まった1文（AIは書いていない） */
+  by?: Partial<Record<CommentKey, 'ai' | 'fixed'>>;
   /** 使わなかった文章とその理由。画面には出さないが、原因を追うために残す */
   rejected: Partial<Record<CommentKey, string>>;
   error: string | null;
   seconds?: number;
+  /** どの道で作ったか（n8n の流れ / サーバーの1回まとめ / この端末に保存したもの） */
+  via?: 'n8n' | 'server' | 'cache';
 }
 
 const EMPTY: AiCommentResult = { ok: false, comments: {}, rejected: {}, error: null };
+const KEYS: CommentKey[] = ['mental', 'technique', 'fitness', 'overall'];
+
+/** null や空の項目を落とす（n8n は書けなかった分野を null で返す） */
+function compact<T>(obj: unknown): Partial<Record<CommentKey, T>> {
+  const out: Partial<Record<CommentKey, T>> = {};
+  if (!obj || typeof obj !== 'object') return out;
+  for (const k of KEYS) {
+    const v = (obj as Record<string, unknown>)[k];
+    if (v != null && v !== '') out[k] = v as T;
+  }
+  return out;
+}
 
 // ---- AIに渡す「事実」を組み立てる ---------------------------------------------
 
@@ -79,7 +97,11 @@ function fitnessFacts(f: FitnessResult | null | undefined) {
       項目: i.label,
       記録: i.record != null ? formatRecord(i.key, i.record) : '未入力',
       得点: i.score,
-      ...(cmp ? { 全国平均: formatRecord(i.key, cmp.stat.mean), 平均と比べて: BAND_TEXT[cmp.band] } : {}),
+      // 「平均くらい」の項目には平均の数字を渡さない。渡すとAIが記録と見比べて
+      // 「上回る」「速い」と自分で判定してしまい、画面の判定（平均くらい）と食い違うため
+      ...(cmp ? (cmp.band === 'around'
+        ? { 平均と比べて: BAND_TEXT[cmp.band] }
+        : { 全国平均: formatRecord(i.key, cmp.stat.mean), 平均と比べて: BAND_TEXT[cmp.band] }) : {}),
     };
   });
   const totalCmp = grade && f.complete ? compareToNational(grade, f.sex, 'total', f.total) : null;
@@ -127,33 +149,66 @@ export function buildFacts(input: FactsInput) {
 
 // ---- サーバーに聞く -----------------------------------------------------------
 
-/** 失敗しても例外を投げない。呼び出し側は使える項目だけ使えばよい。 */
-export async function fetchAiComments(facts: unknown): Promise<AiCommentResult> {
-  if (!COMMENT_BACKEND) return { ...EMPTY, error: 'AIコメントのサーバーが設定されていません' };
+async function postJson(url: string, facts: unknown, timeoutMs: number): Promise<{ data?: any; error?: string }> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(`${COMMENT_BACKEND}/comment`, {
+    const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ facts }),
       signal: ctrl.signal,
     });
-    if (!res.ok) return { ...EMPTY, error: `AIコメントを取得できませんでした（HTTP ${res.status}）` };
-    const data = await res.json();
-    return {
-      ok: !!data?.ok,
-      comments: (data?.comments || {}) as AiCommentResult['comments'],
-      rejected: (data?.rejected || {}) as AiCommentResult['rejected'],
-      error: data?.error ?? null,
-      seconds: data?.seconds,
-    };
+    if (!res.ok) return { error: `HTTP ${res.status}` };
+    return { data: await res.json() };
   } catch (e: unknown) {
     const aborted = e instanceof DOMException && e.name === 'AbortError';
-    return { ...EMPTY, error: aborted ? 'AIコメントの取得が時間切れになりました' : 'AIコメントのサーバーにつながりませんでした' };
+    return { error: aborted ? '時間切れ' : 'つながらない' };
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * AIコメントを作ってもらう。失敗しても例外を投げない。
+ * 1. n8n の流れ（体 → 技 → 心 → 総合 を1つずつ書く）
+ * 2. だめなら、サーバーの1回まとめ（/comment）
+ * 3. それもだめなら ok=false。画面はアプリの決まった文章を出す
+ * どちらの道でも、サーバー側で作り話の検査を必ず通る。
+ */
+export async function fetchAiComments(facts: unknown): Promise<AiCommentResult> {
+  if (!COMMENT_BACKEND) return { ...EMPTY, error: 'AIコメントのサーバーが設定されていません' };
+
+  // 1. n8n の流れ（4つを順に書くので、1回まとめより少し時間がかかる）
+  const n8n = await postJson(`${COMMENT_BACKEND}/webhook/kendo-comment`, facts, N8N_TIMEOUT_MS);
+  const n8nComments = compact<string>(n8n.data?.comments);
+  const n8nBy = compact<'ai' | 'fixed'>(n8n.data?.by);
+  // 未入力の分野の決まった1文しか無いときは、AIが書けなかった（上限など）ということなので次の道へ
+  const n8nWroteSomething = Object.keys(n8nComments).some((k) => n8nBy[k as CommentKey] !== 'fixed');
+  if (n8n.data?.ok && n8nWroteSomething) {
+    return {
+      ok: true,
+      comments: n8nComments,
+      by: n8nBy,
+      rejected: compact<string>(n8n.data?.rejected),
+      error: null,
+      via: 'n8n',
+    };
+  }
+
+  // 2. サーバーの1回まとめ
+  const one = await postJson(`${COMMENT_BACKEND}/comment`, facts, TIMEOUT_MS);
+  if (one.error) {
+    return { ...EMPTY, error: `AIコメントを取得できませんでした（n8n: ${n8n.error || '文章なし'} / サーバー: ${one.error}）` };
+  }
+  return {
+    ok: !!one.data?.ok,
+    comments: compact<string>(one.data?.comments),
+    rejected: compact<string>(one.data?.rejected),
+    error: one.data?.error ?? null,
+    seconds: one.data?.seconds,
+    via: 'server',
+  };
 }
 
 // ---- 一度作った文章はこの端末に保存して使い回す ---------------------------------
@@ -170,7 +225,7 @@ function factsHash(facts: unknown): string {
   return `${h.toString(36)}.${s.length}`;
 }
 
-type CacheRow = { hash: string; at: number; comments: AiCommentResult['comments'] };
+type CacheRow = { hash: string; at: number; comments: AiCommentResult['comments']; by?: AiCommentResult['by'] };
 
 function readCache(): Record<string, CacheRow> {
   try { return JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); } catch { return {}; }
@@ -193,11 +248,12 @@ export async function fetchAiCommentsCached(id: string, facts: unknown): Promise
   const all = readCache();
   const hit = all[id];
   if (hit && hit.hash === hash && Object.keys(hit.comments || {}).length) {
-    return { ok: true, comments: hit.comments, rejected: {}, error: null };
+    return { ok: true, comments: hit.comments, by: hit.by, rejected: {}, error: null, via: 'cache' };
   }
   const res = await fetchAiComments(facts);
-  if (res.ok && Object.keys(res.comments).length) {
-    all[id] = { hash, at: Date.now(), comments: res.comments };
+  // 保存するのは4つそろったときだけ。欠けていれば（上限や検査で落ちた等）、次に開いたときに作り直す
+  if (res.ok && KEYS.every((k) => res.comments[k])) {
+    all[id] = { hash, at: Date.now(), comments: res.comments, by: res.by };
     writeCache(all);
   }
   return res;
@@ -206,6 +262,7 @@ export async function fetchAiCommentsCached(id: string, facts: unknown): Promise
 /** 画面用: AIの文章があればそれを、なければアプリの決まった文章を返す */
 export function pickComment(ai: AiCommentResult | null, key: CommentKey, fallback: string | null) {
   const text = ai?.comments?.[key];
-  if (text) return { text, byAi: true as const };
-  return { text: fallback, byAi: false as const };
+  // 未入力のときの決まった1文は、AIが書いたものではないので「AIが書いています」と出さない
+  if (text) return { text, byAi: ai?.by?.[key] !== 'fixed' };
+  return { text: fallback, byAi: false };
 }

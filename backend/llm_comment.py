@@ -11,7 +11,7 @@
 
 設定（/etc/kendo-backend.env）:
   KENDO_LLM_PROVIDERS = "gemini,groq,cerebras,openrouter"  上から順に試す
-        使えるもの: gemini / groq / cerebras / openrouter / mistral / openai
+        使えるもの: gemini / gemini-lite / groq / cerebras / openrouter / mistral / openai / local
         echo は鍵なしの動作確認用、off は使わない
   KENDO_LLM_KEY_GEMINI / _GROQ / _CEREBRAS ... = AIごとのAPIキー
   KENDO_LLM_KEY        = 上が無いときに使う共通のキー
@@ -56,17 +56,26 @@ OPENAI_COMPAT: dict[str, tuple[str, str]] = {
     # 場所を変えるときは KENDO_LLM_URL_LOCAL で指定する。
     "local":      (os.environ.get("KENDO_LLM_URL_LOCAL", "http://127.0.0.1:8090/v1/chat/completions"), "local"),
 }
-DEFAULT_MODEL = {"gemini": "gemini-2.5-flash", **{k: v[1] for k, v in OPENAI_COMPAT.items()}}
+# Gemini はモデルごとに上限（1分・1日の回数）が別枠。同じキーのまま別モデルを並べると、
+# Flash が上限のときに Flash-Lite へ自動で回せる（例: KENDO_LLM_PROVIDERS=gemini,gemini-lite）
+GEMINI_MODELS = {"gemini": "gemini-2.5-flash", "gemini-lite": "gemini-2.5-flash-lite"}
+DEFAULT_MODEL = {**GEMINI_MODELS, **{k: v[1] for k, v in OPENAI_COMPAT.items()}}
+
+
+def _env_name(provider: str) -> str:
+    return provider.upper().replace("-", "_")
 
 
 def key_for(provider: str) -> str:
-    """そのAIの鍵。AIごとの設定が無ければ、共通の KENDO_LLM_KEY を使う。"""
-    return (os.environ.get(f"KENDO_LLM_KEY_{provider.upper()}")
+    """そのAIの鍵。AIごとの設定が無ければ、共通の KENDO_LLM_KEY を使う。
+    Gemini の別モデル（gemini-lite など）は、Gemini の鍵をそのまま使う。"""
+    return (os.environ.get(f"KENDO_LLM_KEY_{_env_name(provider)}")
+            or (os.environ.get("KENDO_LLM_KEY_GEMINI") if provider in GEMINI_MODELS else None)
             or os.environ.get("KENDO_LLM_KEY", "")).strip()
 
 
 def model_for(provider: str) -> str:
-    return (os.environ.get(f"KENDO_LLM_MODEL_{provider.upper()}")
+    return (os.environ.get(f"KENDO_LLM_MODEL_{_env_name(provider)}")
             or os.environ.get("KENDO_LLM_MODEL", "")
             or DEFAULT_MODEL.get(provider, "")).strip()
 
@@ -81,7 +90,7 @@ def provider_ready(provider: str) -> bool:
 
 def timeout_for(provider: str) -> float:
     """待つ秒数。自前のAIはCPUで動かすぶん遅いので、既定を長くする。"""
-    v = os.environ.get(f"KENDO_LLM_TIMEOUT_{provider.upper()}")
+    v = os.environ.get(f"KENDO_LLM_TIMEOUT_{_env_name(provider)}")
     if v:
         return float(v)
     return 180.0 if provider == "local" else TIMEOUT
@@ -189,8 +198,51 @@ BANNED: list[tuple[str, str]] = [
 ]
 
 
-def check_text(text: str, allowed: set[str]) -> tuple[bool, list[str]]:
-    """事実に無い数字・渡していない種類の話が入っていないか。入っていたら使わない。"""
+# ---- 全国平均との比べ方の突き合わせ ------------------------------------------------
+# 数字が正しくても、「平均くらい」の項目を「上回る」と書けば判定を言い換えたことになる。
+# 事実に書いた判定（平均より上／平均くらい／平均より下）と、文章の言い方が食い違えば使わない。
+
+_UP = r"上回|より上|より高|より速|超え|勝って"
+_DOWN = r"下回|より下|より低|より遅|届かな|及ばな"
+_FORBID = {"平均くらい": f"{_UP}|{_DOWN}", "平均より上": _DOWN, "平均より下": _UP}
+
+
+def average_bands(facts) -> dict[str, str]:
+    """事実の中から「項目 → 全国平均と比べた判定」を集める（入れ子も見る）。合計点は「合計」で扱う。"""
+    out: dict[str, str] = {}
+
+    def walk(x):
+        if isinstance(x, dict):
+            label, band = x.get("項目"), x.get("平均と比べて")
+            if isinstance(label, str) and band in _FORBID:
+                out[label] = band
+            if "全国平均の合計点" in x and x.get("比べて") in _FORBID:
+                out["合計"] = x["比べて"]
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, (list, tuple)):
+            for v in x:
+                walk(v)
+
+    walk(facts)
+    return out
+
+
+def check_bands(text: str, bands: dict[str, str]) -> str | None:
+    """判定を言い換えた文があれば、その理由を返す（無ければ None）。文ごとに見る。"""
+    if not bands:
+        return None
+    for sentence in re.split(r"[。！？\n]", text or ""):
+        if "平均" not in sentence:
+            continue          # 全国平均の話をしていない文は見ない
+        for label, band in bands.items():
+            if label in sentence and re.search(_FORBID[band], sentence):
+                return f"判定の言い換え（{label}は「{band}」）"
+    return None
+
+
+def check_text(text: str, allowed: set[str], bands: dict[str, str] | None = None) -> tuple[bool, list[str]]:
+    """事実に無い数字・渡していない種類の話・判定の言い換えが入っていないか。入っていたら使わない。"""
     if not text or not text.strip():
         return False, ["空の文章"]
     if len(text) > MAX_CHARS:
@@ -199,7 +251,10 @@ def check_text(text: str, allowed: set[str]) -> tuple[bool, list[str]]:
         if re.search(pattern, text):
             return False, [reason]
     bad = sorted(n for n in numbers_in(text) if n not in allowed)
-    return (not bad), (["事実に無い数字: " + "・".join(bad)] if bad else [])
+    if bad:
+        return False, ["事実に無い数字: " + "・".join(bad)]
+    why = check_bands(text, bands or {})
+    return (why is None), ([why] if why else [])
 
 
 # ---- AIの呼び出し ------------------------------------------------------------
@@ -255,7 +310,7 @@ def call_provider(provider: str, prompt: str) -> str:
     if provider == "echo":
         return _call_echo(prompt)
     model, key = model_for(provider), key_for(provider)
-    if provider == "gemini":
+    if provider in GEMINI_MODELS:
         return _call_gemini(prompt, model, key)
     url = OPENAI_COMPAT[provider][0]
     return _call_openai_compat(prompt, model, key, url, timeout_for(provider))
@@ -278,12 +333,12 @@ def _parse(raw: str) -> dict:
             return {}
 
 
-def _check_all(parsed: dict, allowed: set[str]) -> tuple[dict, dict]:
+def _check_all(parsed: dict, allowed: set[str], bands: dict[str, str] | None = None) -> tuple[dict, dict]:
     """返ってきた文章を項目ごとに検査し、（使える文章, 捨てた理由）に分ける。"""
     good, rejected = {}, {}
     for key in SECTIONS:
         text = (parsed.get(key) or "").strip()
-        ok, bad = check_text(text, allowed)
+        ok, bad = check_text(text, allowed, bands)
         if ok:
             good[key] = text
         elif text:
@@ -291,11 +346,91 @@ def _check_all(parsed: dict, allowed: set[str]) -> tuple[dict, dict]:
     return good, rejected
 
 
+# ---- 上限（HTTP 429）の扱い ------------------------------------------------------
+# 無料枠には「1日の回数」とは別に「1分あたりの回数」の上限がある。
+# 1分の上限は数秒〜数十秒で空くので、そのたびに長く休ませると、AIコメントが長い間止まってしまう。
+# Google が返す「◯秒後にどうぞ」を読み、短ければ待ってもう一度、長ければその時間だけ休ませる。
+
+MAX_INLINE_WAIT = 20.0      # これ以下なら、その場で待ってもう一度聞く（秒）
+
+
+def _seconds_until_daily_reset() -> float:
+    """Gemini の「1日の回数」は、アメリカ太平洋時間の0時（日本時間の16時か17時）に戻る。"""
+    try:
+        from datetime import datetime, timedelta
+        from zoneinfo import ZoneInfo
+        now = datetime.now(ZoneInfo("America/Los_Angeles"))
+        reset = (now + timedelta(days=1)).replace(hour=0, minute=5, second=0, microsecond=0)
+        return max(60.0, (reset - now).total_seconds())
+    except Exception:
+        return 3600.0
+
+
+def _limit_info(e: urllib.error.HTTPError) -> tuple[float | None, bool]:
+    """上限の中身を読む。（何秒後に空くか, 1日の上限か）
+    Gemini は1日の上限を使い切っても「34秒後にどうぞ」と返すので、1日の上限かどうかを本文で見分ける。"""
+    body = getattr(e, "_kendo_body", None)
+    if body is None:
+        try:
+            body = e.read().decode("utf-8", "replace")
+        except Exception:
+            body = ""
+        e._kendo_body = body
+    if "PerDay" in body:
+        return _seconds_until_daily_reset(), True
+    try:
+        v = e.headers.get("Retry-After") if e.headers else None
+        if v:
+            return float(v), False
+    except Exception:
+        pass
+    m = re.search(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', body)
+    return (float(m.group(1)) if m else None), False
+
+
+def _retry_delay(e: urllib.error.HTTPError) -> float | None:
+    return _limit_info(e)[0]
+
+
+def _ask(provider: str, prompt: str, note: dict) -> str:
+    """1つのAIに聞く。1分の上限で「すぐ空く」と言われたら、待ってもう一度だけ聞く。"""
+    try:
+        return call_provider(provider, prompt)
+    except urllib.error.HTTPError as e:
+        if e.code != 429:
+            raise
+        delay, per_day = _limit_info(e)
+        if per_day or delay is None or delay > MAX_INLINE_WAIT:
+            e.kendo_delay = delay           # 呼び出し側で、この時間だけ休ませる
+            e.kendo_per_day = per_day
+            raise
+        note["待った秒"] = round(delay + 1, 1)
+        time.sleep(delay + 1)
+        return call_provider(provider, prompt)   # 2回目も 429 なら、呼び出し側で休ませる
+
+
+def _on_http_error(provider: str, e: urllib.error.HTTPError, note: dict) -> None:
+    note["error"] = f"HTTP {e.code}"
+    if e.code == 429 or e.code >= 500:
+        delay = getattr(e, "kendo_delay", None)
+        per_day = getattr(e, "kendo_per_day", False)
+        if delay is None:
+            delay, per_day = _limit_info(e)
+        if delay is None:
+            delay = 60.0 if e.code == 429 else 120.0
+        # 1日の上限なら、戻る時刻まで休ませる（それまで何度聞いても断られるだけなので）
+        delay = max(10.0, min(delay, 86400.0 if per_day else 3600.0))
+        _rest(provider, delay)
+        note["休ませた秒"] = round(delay)
+        if per_day:
+            note["1日の上限"] = True
+
+
 def generate(facts: dict) -> dict:
     """
     事実からコメントを作る。
     設定した順にAIへ聞き、うまくいかなければ次のAIに回す:
-      ・上限（HTTP 429）やサーバー障害 → そのAIをしばらく休ませて、次へ
+      ・上限（HTTP 429）やサーバー障害 → 言われた時間だけ休ませて、次へ（すぐ空くなら待って聞き直す）
       ・文章が1つも検査を通らなかった → 作り話をしたということなので、次のAIへ
     返すもの:
       {"ok": bool, "comments": {...}, "rejected": {...}, "provider": str, "model": str,
@@ -315,18 +450,15 @@ def generate(facts: dict) -> dict:
 
     prompt = load_prompt().replace("{facts}", json.dumps(facts, ensure_ascii=False, indent=1))
     allowed = allowed_numbers(facts)
+    bands = average_bands(facts)
     best: dict | None = None      # どのAIも完璧でなければ、いちばん多く通ったものを使う
 
     for provider in order:
         note = {"provider": provider, "model": model_for(provider) or None}
         try:
-            raw = call_provider(provider, prompt)
+            raw = _ask(provider, prompt, note)
         except urllib.error.HTTPError as e:
-            note["error"] = f"HTTP {e.code}"
-            if e.code == 429 or e.code >= 500:
-                # 上限・混雑。しばらく休ませて次のAIへ
-                _rest(provider, _retry_after(e))
-                note["resting"] = True
+            _on_http_error(provider, e, note)
             result["tried"].append(note)
             continue
         except Exception as e:
@@ -335,7 +467,7 @@ def generate(facts: dict) -> dict:
             result["tried"].append(note)
             continue
 
-        good, rejected = _check_all(_parse(raw), allowed)
+        good, rejected = _check_all(_parse(raw), allowed, bands)
         note["採用"] = len(good)
         note["不採用"] = rejected or None
         result["tried"].append(note)
@@ -356,15 +488,6 @@ def generate(facts: dict) -> dict:
         result["error"] = "AIコメントを作れませんでした"
     result["seconds"] = round(time.monotonic() - t0, 2)
     return result
-
-
-def _retry_after(e: urllib.error.HTTPError) -> float | None:
-    """サーバーが「何秒後に来て」と言っていればそれに従う。"""
-    try:
-        v = float(e.headers.get("Retry-After", ""))
-        return max(60.0, min(v, 6 * 3600))
-    except Exception:
-        return None
 
 
 # ---- 分野ごとに1つ書く（n8n の各箱から呼ばれる） ---------------------------------
@@ -388,7 +511,8 @@ def generate_section(section: str, instruction: str, facts: dict) -> dict:
       {"ok": bool, "section": str, "text": str|None, "by": "ai"|"fixed"|None,
        "provider": str|None, "rejected": str|None, "tried": [...], "seconds": float, "error": str|None}
     ・その分野が未入力なら、AIを呼ばずに決まった1文を返す（回数を使わない）
-    ・検査に通らなければ次のAIへ。全部だめなら ok=False（アプリ側の決まった文章が出る）
+    ・検査に通らなければ、理由を伝えて同じAIに1回だけ書き直させる。それでもだめなら次のAIへ
+    ・全部だめなら ok=False（アプリ側の決まった文章が出る）
     """
     t0 = time.monotonic()
     out: dict = {"ok": False, "section": section, "text": None, "by": None, "provider": None,
@@ -423,36 +547,38 @@ def generate_section(section: str, instruction: str, facts: dict) -> dict:
                    .replace("{instruction}", instruction or "（特になし）")
                    .replace("{facts}", json.dumps(facts, ensure_ascii=False, indent=1)))
     allowed = allowed_numbers(facts)
+    bands = average_bands(facts)
 
     for provider in order:
-        note = {"provider": provider, "model": model_for(provider) or None}
-        try:
-            raw = call_provider(provider, prompt)
-        except urllib.error.HTTPError as e:
-            note["error"] = f"HTTP {e.code}"
-            if e.code == 429 or e.code >= 500:
-                _rest(provider, _retry_after(e))
-                note["resting"] = True
-            out["tried"].append(note)
-            continue
-        except Exception as e:
-            note["error"] = type(e).__name__
-            _rest(provider, 300)
-            out["tried"].append(note)
-            continue
+        ask = prompt
+        for attempt in (1, 2):
+            note = {"provider": provider, "model": model_for(provider) or None, "回": attempt}
+            try:
+                raw = _ask(provider, ask, note)
+            except urllib.error.HTTPError as e:
+                _on_http_error(provider, e, note)
+                out["tried"].append(note)
+                break
+            except Exception as e:
+                note["error"] = type(e).__name__
+                _rest(provider, 300)
+                out["tried"].append(note)
+                break
 
-        parsed = _parse(raw)
-        text = (parsed.get("text") or parsed.get(section) or "").strip() if isinstance(parsed, dict) else ""
-        ok, bad = check_text(text, allowed)
-        note["採用"] = ok
-        if not ok:
-            note["不採用"] = bad[0] if bad else "使えない文章"
-            out["rejected"] = note["不採用"]
-        out["tried"].append(note)
-        if ok:
-            out.update(ok=True, text=text, by="ai", provider=provider, rejected=None)
-            return done()
-        # 検査に通らなかった＝事実に無いことを書いた。次のAIに聞き直す
+            parsed = _parse(raw)
+            text = (parsed.get("text") or parsed.get(section) or "").strip() if isinstance(parsed, dict) else ""
+            ok, bad = check_text(text, allowed, bands)
+            note["採用"] = ok
+            if not ok:
+                note["不採用"] = bad[0] if bad else "使えない文章"
+                out["rejected"] = note["不採用"]
+            out["tried"].append(note)
+            if ok:
+                out.update(ok=True, text=text, by="ai", provider=provider, rejected=None)
+                return done()
+            # 検査に通らなかった。理由を伝えて、同じAIに1回だけ書き直させる
+            ask = (prompt + "\n\n【書き直し】前に書いた文章は「" + note["不採用"] + "」のため使えませんでした。"
+                   "この点を直し、上の決まりを守って書き直してください。")
 
     out["error"] = "AIコメントを作れませんでした"
     return done()

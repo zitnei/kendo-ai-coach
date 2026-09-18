@@ -24,7 +24,7 @@ TMP=$(mktemp)
 grep -v -E '^(KENDO_LLM_[A-Z_]*=|# AIコーチのコメント)' "$ENV" > "$TMP" || true
 {
   echo "# AIコーチのコメント（$STAMP 設定）。キーを変えるときは VPSにAIキーを設定.bat を使う"
-  echo "KENDO_LLM_PROVIDERS=gemini"
+  echo "KENDO_LLM_PROVIDERS=gemini,gemini-lite"
   echo "KENDO_LLM_KEY_GEMINI=$KEY"
 } >> "$TMP"
 install -m 600 -o root -g root "$TMP" "$ENV"
