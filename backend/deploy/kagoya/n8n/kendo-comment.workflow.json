@@ -1,0 +1,248 @@
+{
+  "id": "KendoAiComment01",
+  "name": "剣道AIコーチ AIコメント（体→技→心→総合）",
+  "active": true,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kendo-comment",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "https://kendo-ai-coach.vercel.app,http://localhost:5173,http://127.0.0.1:5173"
+        }
+      },
+      "name": "受付（アプリから）",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "b3b0c8f2-7c1e-4a51-9d4a-6f2f7c1a0e01"
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "p0",
+              "name": "体の指示",
+              "value": "新体力テストの結果について書く。全国平均と比べて上の項目をほめ、下の項目を1つ選んで伸ばし方を書く。剣道の動き（踏み込み・打突・足さばき・竹刀の操作）との関わりを1つ入れる。",
+              "type": "string"
+            },
+            {
+              "id": "p1",
+              "name": "技の指示",
+              "value": "動画の骨格分析の結果について書く。点数の高い項目をほめ、低い項目を1つ選んで、稽古で意識することを書く。",
+              "type": "string"
+            },
+            {
+              "id": "p2",
+              "name": "心の指示",
+              "value": "心理的競技能力診断検査の結果について書く。いちばん高い因子をほめ、いちばん低い因子について、試合や稽古で使える工夫を1つ具体的に書く。",
+              "type": "string"
+            },
+            {
+              "id": "p3",
+              "name": "総合の指示",
+              "value": "心・技・体をまとめて書く。3つのうち、いちばん伸ばすとよいところを1つ選び、次の稽古で何をするかを1つだけ具体的に書く。",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "指示文（ここを直す）",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/ai/section",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ section: 'fitness', instruction: $('指示文（ここを直す）').first().json['体の指示'], facts: { 選手: $('受付（アプリから）').first().json.body.facts['選手'], 体: $('受付（アプリから）').first().json.body.facts['体'] }, client: ($('受付（アプリから）').first().json.headers['x-forwarded-for'] || '') }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "体のAIコメント",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/ai/section",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ section: 'technique', instruction: $('指示文（ここを直す）').first().json['技の指示'], facts: { 選手: $('受付（アプリから）').first().json.body.facts['選手'], 技: $('受付（アプリから）').first().json.body.facts['技'] }, client: ($('受付（アプリから）').first().json.headers['x-forwarded-for'] || '') }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "技のAIコメント",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/ai/section",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ section: 'mental', instruction: $('指示文（ここを直す）').first().json['心の指示'], facts: { 選手: $('受付（アプリから）').first().json.body.facts['選手'], 心: $('受付（アプリから）').first().json.body.facts['心'] }, client: ($('受付（アプリから）').first().json.headers['x-forwarded-for'] || '') }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "心のAIコメント",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/ai/section",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ section: 'overall', instruction: $('指示文（ここを直す）').first().json['総合の指示'], facts: Object.assign({}, $('受付（アプリから）').first().json.body.facts, { 各分野のコメント: { 体: ($('体のAIコメント').first().json.ok ? $('体のAIコメント').first().json.text : null), 技: ($('技のAIコメント').first().json.ok ? $('技のAIコメント').first().json.text : null), 心: ($('心のAIコメント').first().json.ok ? $('心のAIコメント').first().json.text : null) } }), client: ($('受付（アプリから）').first().json.headers['x-forwarded-for'] || '') }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "総合のAIコメント",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, via: 'n8n', comments: { fitness: ($('体のAIコメント').first().json.ok ? $('体のAIコメント').first().json.text : null), technique: ($('技のAIコメント').first().json.ok ? $('技のAIコメント').first().json.text : null), mental: ($('心のAIコメント').first().json.ok ? $('心のAIコメント').first().json.text : null), overall: ($('総合のAIコメント').first().json.ok ? $('総合のAIコメント').first().json.text : null) }, by: { fitness: ($('体のAIコメント').first().json.by || null), technique: ($('技のAIコメント').first().json.by || null), mental: ($('心のAIコメント').first().json.by || null), overall: ($('総合のAIコメント').first().json.by || null) }, rejected: { fitness: ($('体のAIコメント').first().json.rejected || $('体のAIコメント').first().json.error || null), technique: ($('技のAIコメント').first().json.rejected || $('技のAIコメント').first().json.error || null), mental: ($('心のAIコメント').first().json.rejected || $('心のAIコメント').first().json.error || null), overall: ($('総合のAIコメント').first().json.rejected || $('総合のAIコメント').first().json.error || null) } }) }}",
+        "options": {}
+      },
+      "name": "アプリに返す",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 剣道AIコーチ AIコメントの流れ\n\nアプリから検査結果（事実）が届く → 体 → 技 → 心 → 総合 の順にAIが書く → アプリに返す\n\n### 直してよいのは「指示文（ここを直す）」だけ\n・各分野で何を書いてほしいかを、日本語で書き換えられます\n・「事実だけを使う」「作り話の検査」「AIの切り替え」はサーバー側で必ず通るので、指示文をどう直しても、嘘の数字や順位は画面に出ません\n・技が未入力のときは、AIを呼ばずに決まった1文になります（回数を使わない）\n\n### 止まっても大丈夫\nこの流れが止まっても、アプリは別の仕組み（1回で4つ）→ 決まった文章 の順に自動で切り替わります。",
+        "height": 380,
+        "width": 520,
+        "color": 4
+      },
+      "name": "説明（読むだけ）",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -140
+      ]
+    }
+  ],
+  "connections": {
+    "受付（アプリから）": {
+      "main": [
+        [
+          {
+            "node": "指示文（ここを直す）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "指示文（ここを直す）": {
+      "main": [
+        [
+          {
+            "node": "体のAIコメント",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "体のAIコメント": {
+      "main": [
+        [
+          {
+            "node": "技のAIコメント",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "技のAIコメント": {
+      "main": [
+        [
+          {
+            "node": "心のAIコメント",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "心のAIコメント": {
+      "main": [
+        [
+          {
+            "node": "総合のAIコメント",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "総合のAIコメント": {
+      "main": [
+        [
+          {
+            "node": "アプリに返す",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {}
+}

@@ -1,0 +1,181 @@
+# -*- coding: utf-8 -*-
+"""n8n のワークフロー（AIコメント: 体 → 技 → 心 → 総合）を作る。
+
+  py make_workflow.py  →  kendo-comment.workflow.json ができる
+  VPS に入れるのは「n8nに流れを入れる.bat」が行う。
+
+作りの考え方:
+  ・n8n の各箱は、骨格サーバーの /ai/section を呼ぶだけ。キーは n8n に置かない
+  ・事実だけを使う決まり・作り話の検査・他のAIへの切り替えは、サーバー側で必ず通る
+  ・n8n の画面で直すのは「指示文（ここを直す）」の箱だけでよい
+"""
+import json
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WEBHOOK = "受付（アプリから）"
+PROMPTS = "指示文（ここを直す）"
+SECTION_API = "http://127.0.0.1:8000/ai/section"
+ALLOWED_ORIGINS = "https://kendo-ai-coach.vercel.app,http://localhost:5173,http://127.0.0.1:5173"
+
+# 最初の指示文（あとで n8n の画面から直せる）
+DEFAULT_PROMPTS = {
+    "体の指示": "新体力テストの結果について書く。全国平均と比べて上の項目をほめ、下の項目を1つ選んで伸ばし方を書く。"
+                "剣道の動き（踏み込み・打突・足さばき・竹刀の操作）との関わりを1つ入れる。",
+    "技の指示": "動画の骨格分析の結果について書く。点数の高い項目をほめ、低い項目を1つ選んで、稽古で意識することを書く。",
+    "心の指示": "心理的競技能力診断検査の結果について書く。いちばん高い因子をほめ、いちばん低い因子について、"
+                "試合や稽古で使える工夫を1つ具体的に書く。",
+    "総合の指示": "心・技・体をまとめて書く。3つのうち、いちばん伸ばすとよいところを1つ選び、"
+                  "次の稽古で何をするかを1つだけ具体的に書く。",
+}
+
+# 各分野: (箱の名前, section, 指示文の名前, 事実のキー)
+SECTIONS = [
+    ("体のAIコメント", "fitness", "体の指示", "体"),
+    ("技のAIコメント", "technique", "技の指示", "技"),
+    ("心のAIコメント", "mental", "心の指示", "心"),
+]
+
+
+def facts_of(key: str) -> str:
+    return f"$('{WEBHOOK}').first().json.body.facts['{key}']"
+
+
+def client_ip() -> str:
+    return f"($('{WEBHOOK}').first().json.headers['x-forwarded-for'] || '')"
+
+
+def http_node(name: str, body_expr: str, x: int, y: int) -> dict:
+    return {
+        "parameters": {
+            "method": "POST",
+            "url": SECTION_API,
+            "sendBody": True,
+            "specifyBody": "json",
+            "jsonBody": "={{ JSON.stringify(" + body_expr + ") }}",
+            "options": {"timeout": 120000},
+        },
+        "name": name,
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [x, y],
+        # 1つの箱が失敗しても流れは止めない（その分野はアプリの決まった文章になる）
+        "onError": "continueRegularOutput",
+    }
+
+
+def build() -> dict:
+    nodes = []
+
+    nodes.append({
+        "parameters": {
+            "httpMethod": "POST",
+            "path": "kendo-comment",
+            "responseMode": "responseNode",
+            "options": {"allowedOrigins": ALLOWED_ORIGINS},
+        },
+        "name": WEBHOOK,
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2,
+        "position": [0, 300],
+        "webhookId": "b3b0c8f2-7c1e-4a51-9d4a-6f2f7c1a0e01",
+    })
+
+    nodes.append({
+        "parameters": {
+            "mode": "manual",
+            "assignments": {"assignments": [
+                {"id": f"p{i}", "name": k, "value": v, "type": "string"}
+                for i, (k, v) in enumerate(DEFAULT_PROMPTS.items())
+            ]},
+            "options": {},
+        },
+        "name": PROMPTS,
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [240, 300],
+    })
+
+    x = 480
+    for name, section, prompt_key, fact_key in SECTIONS:
+        body = ("{ section: '" + section + "', "
+                "instruction: $('" + PROMPTS + "').first().json['" + prompt_key + "'], "
+                "facts: { 選手: " + facts_of("選手") + ", " + fact_key + ": " + facts_of(fact_key) + " }, "
+                "client: " + client_ip() + " }")
+        nodes.append(http_node(name, body, x, 300))
+        x += 240
+
+    # 総合は、全部の事実と、ここまでに書けた3つのコメントを読んで書く
+    done = ", ".join(
+        f"{fk}: ($('{n}').first().json.ok ? $('{n}').first().json.text : null)"
+        for n, _, _, fk in SECTIONS)
+    overall_body = ("{ section: 'overall', "
+                    "instruction: $('" + PROMPTS + "').first().json['総合の指示'], "
+                    "facts: Object.assign({}, $('" + WEBHOOK + "').first().json.body.facts, "
+                    "{ 各分野のコメント: { " + done + " } }), "
+                    "client: " + client_ip() + " }")
+    nodes.append(http_node("総合のAIコメント", overall_body, x, 300))
+    x += 240
+
+    pairs = [(n, s) for n, s, _, _ in SECTIONS] + [("総合のAIコメント", "overall")]
+    comments = ", ".join(
+        f"{s}: ($('{n}').first().json.ok ? $('{n}').first().json.text : null)" for n, s in pairs)
+    by = ", ".join(f"{s}: ($('{n}').first().json.by || null)" for n, s in pairs)
+    rejected = ", ".join(
+        f"{s}: ($('{n}').first().json.rejected || $('{n}').first().json.error || null)" for n, s in pairs)
+    nodes.append({
+        "parameters": {
+            "respondWith": "json",
+            "responseBody": "={{ JSON.stringify({ ok: true, via: 'n8n', "
+                            "comments: { " + comments + " }, by: { " + by + " }, rejected: { " + rejected + " } }) }}",
+            "options": {},
+        },
+        "name": "アプリに返す",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.1,
+        "position": [x, 300],
+    })
+
+    nodes.append({
+        "parameters": {
+            "content": "## 剣道AIコーチ AIコメントの流れ\n\n"
+                       "アプリから検査結果（事実）が届く → 体 → 技 → 心 → 総合 の順にAIが書く → アプリに返す\n\n"
+                       "### 直してよいのは「指示文（ここを直す）」だけ\n"
+                       "・各分野で何を書いてほしいかを、日本語で書き換えられます\n"
+                       "・「事実だけを使う」「作り話の検査」「AIの切り替え」はサーバー側で必ず通るので、"
+                       "指示文をどう直しても、嘘の数字や順位は画面に出ません\n"
+                       "・技が未入力のときは、AIを呼ばずに決まった1文になります（回数を使わない）\n\n"
+                       "### 止まっても大丈夫\n"
+                       "この流れが止まっても、アプリは別の仕組み（1回で4つ）→ 決まった文章 の順に自動で切り替わります。",
+            "height": 380,
+            "width": 520,
+            "color": 4,
+        },
+        "name": "説明（読むだけ）",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [0, -140],
+    })
+
+    order = [WEBHOOK, PROMPTS] + [n for n, _, _, _ in SECTIONS] + ["総合のAIコメント", "アプリに返す"]
+    connections = {
+        a: {"main": [[{"node": b, "type": "main", "index": 0}]]}
+        for a, b in zip(order, order[1:])
+    }
+
+    return {
+        "id": "KendoAiComment01",
+        "name": "剣道AIコーチ AIコメント（体→技→心→総合）",
+        "active": True,
+        "nodes": nodes,
+        "connections": connections,
+        "settings": {"executionOrder": "v1", "saveDataSuccessExecution": "none"},
+        "pinData": {},
+    }
+
+
+if __name__ == "__main__":
+    out = os.path.join(HERE, "kendo-comment.workflow.json")
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(build(), f, ensure_ascii=False, indent=2)
+    print("作りました:", out)
