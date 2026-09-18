@@ -17,7 +17,7 @@ $Stamp   = Get-Date -Format 'yyyyMMdd-HHmmss'
 $Remote  = '/root/kendo-ai-coach/backend'
 $Files   = @('main.py', 'tracking.py', 'shinai_detect.py', 'llm_comment.py')
 # 指示文（AIコーチのコメントの書き方）。文章の調子を変えるときはこのファイルを直す
-$PromptFiles = @('prompts/coach_comment.txt')
+$PromptFiles = @('prompts/coach_comment.txt', 'prompts/section_rules.txt')
 $SshOpt  = @('-i', $Key, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ConnectionAttempts=3')
 
 function Say($m, $c = 'Cyan') { Write-Host ''; Write-Host "== $m" -ForegroundColor $c }

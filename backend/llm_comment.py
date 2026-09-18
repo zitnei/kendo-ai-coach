@@ -245,7 +245,9 @@ def _call_openai_compat(prompt: str, model: str, key: str, url: str, timeout: fl
 
 def _call_echo(prompt: str, model: str = "", key: str = "") -> str:
     """鍵なしで仕組みだけ確かめるための偽物。事実に無い数字は出さない。"""
-    return json.dumps({k: f"（動作確認用の文章です。{k}）" for k in SECTIONS}, ensure_ascii=False)
+    out = {k: f"（動作確認用の文章です。{k}）" for k in SECTIONS}
+    out["text"] = "（動作確認用の文章です。text）"
+    return json.dumps(out, ensure_ascii=False)
 
 
 def call_provider(provider: str, prompt: str) -> str:
@@ -363,3 +365,94 @@ def _retry_after(e: urllib.error.HTTPError) -> float | None:
         return max(60.0, min(v, 6 * 3600))
     except Exception:
         return None
+
+
+# ---- 分野ごとに1つ書く（n8n の各箱から呼ばれる） ---------------------------------
+# n8n では「体 → 技 → 心 → 総合」を1つずつ書かせる。指示文は n8n の画面で直せるが、
+# 決まり（事実だけを使う等）と検査・AIの切り替えはここで必ず通すので、指示文をどう直しても外れない。
+
+SECTION_LABEL = {"fitness": "体（新体力テスト）", "technique": "技（動画の骨格分析）",
+                 "mental": "心（心理的競技能力診断検査）", "overall": "総合（心技体をまとめて）"}
+NO_INPUT_TEXT = "まだ入力がないので、入れるとここも見られるようになります。"
+MAX_INSTRUCTION = 2000
+_SECTION_PROMPT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "section_rules.txt")
+
+
+def _is_no_input(v) -> bool:
+    return v is None or (isinstance(v, str) and v.startswith("未入力"))
+
+
+def generate_section(section: str, instruction: str, facts: dict) -> dict:
+    """
+    1つの分野のコメントを書く。返すもの:
+      {"ok": bool, "section": str, "text": str|None, "by": "ai"|"fixed"|None,
+       "provider": str|None, "rejected": str|None, "tried": [...], "seconds": float, "error": str|None}
+    ・その分野が未入力なら、AIを呼ばずに決まった1文を返す（回数を使わない）
+    ・検査に通らなければ次のAIへ。全部だめなら ok=False（アプリ側の決まった文章が出る）
+    """
+    t0 = time.monotonic()
+    out: dict = {"ok": False, "section": section, "text": None, "by": None, "provider": None,
+                 "rejected": None, "tried": [], "seconds": 0.0, "error": None}
+
+    def done():
+        out["seconds"] = round(time.monotonic() - t0, 2)
+        return out
+
+    if section not in SECTION_LABEL:
+        out["error"] = f"分野の名前が違います（{section}）"
+        return done()
+    if not isinstance(facts, dict) or not facts:
+        out["error"] = "事実がありません"
+        return done()
+
+    own = {"fitness": "体", "technique": "技", "mental": "心"}.get(section)
+    if own and _is_no_input(facts.get(own)):
+        out.update(ok=True, text=f"{SECTION_LABEL[section].split('（')[0]}は、{NO_INPUT_TEXT}", by="fixed")
+        return done()
+
+    order = usable_providers()
+    if not order:
+        out["error"] = ("AIコメントは設定されていません" if not available()
+                        else "いま使えるAIがありません（上限のため少し時間をおいてください）")
+        return done()
+
+    instruction = (instruction or "").strip()[:MAX_INSTRUCTION]
+    with open(_SECTION_PROMPT_PATH, encoding="utf-8") as f:
+        rules = f.read()
+    prompt = (rules.replace("{section}", SECTION_LABEL[section])
+                   .replace("{instruction}", instruction or "（特になし）")
+                   .replace("{facts}", json.dumps(facts, ensure_ascii=False, indent=1)))
+    allowed = allowed_numbers(facts)
+
+    for provider in order:
+        note = {"provider": provider, "model": model_for(provider) or None}
+        try:
+            raw = call_provider(provider, prompt)
+        except urllib.error.HTTPError as e:
+            note["error"] = f"HTTP {e.code}"
+            if e.code == 429 or e.code >= 500:
+                _rest(provider, _retry_after(e))
+                note["resting"] = True
+            out["tried"].append(note)
+            continue
+        except Exception as e:
+            note["error"] = type(e).__name__
+            _rest(provider, 300)
+            out["tried"].append(note)
+            continue
+
+        parsed = _parse(raw)
+        text = (parsed.get("text") or parsed.get(section) or "").strip() if isinstance(parsed, dict) else ""
+        ok, bad = check_text(text, allowed)
+        note["採用"] = ok
+        if not ok:
+            note["不採用"] = bad[0] if bad else "使えない文章"
+            out["rejected"] = note["不採用"]
+        out["tried"].append(note)
+        if ok:
+            out.update(ok=True, text=text, by="ai", provider=provider, rejected=None)
+            return done()
+        # 検査に通らなかった＝事実に無いことを書いた。次のAIに聞き直す
+
+    out["error"] = "AIコメントを作れませんでした"
+    return done()

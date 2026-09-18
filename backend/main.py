@@ -432,12 +432,12 @@ _LLM_HITS: dict = {}          # IP -> [時刻, ...] 使いすぎを防ぐだけ�
 LLM_PER_HOUR = int(os.environ.get("KENDO_LLM_PER_HOUR", "60"))
 
 
-def _too_many(ip: str) -> bool:
+def _too_many(ip: str, limit: int = 0) -> bool:
     now = time.monotonic()
     hits = [t for t in _LLM_HITS.get(ip, []) if now - t < 3600]
     hits.append(now)
     _LLM_HITS[ip] = hits
-    return len(hits) > LLM_PER_HOUR
+    return len(hits) > (limit or LLM_PER_HOUR)
 
 
 def _client_ip(request: Request) -> str:
@@ -451,6 +451,28 @@ def _client_ip(request: Request) -> str:
         if last:
             return last
     return direct
+
+
+@app.post("/ai/section")
+def ai_section(request: Request, payload: dict = Body(...)):
+    """n8n の各箱（体・技・心・総合）から呼ばれる。1つの分野のコメントを書く。
+    指示文を自由に渡せるので、外（nginx 経由）からは呼べないようにする。
+    同じVPSの n8n からの呼び出しは、nginx を通らないので X-Forwarded-For が付かない。"""
+    direct = request.client.host if request.client else "?"
+    if direct not in ("127.0.0.1", "::1") or request.headers.get("x-forwarded-for"):
+        return JSONResponse({"ok": False, "error": "この入口はサーバーの中からだけ使えます"}, status_code=403)
+    # n8n が受け取った利用者のIP（X-Forwarded-For の末尾）で数える。無ければ n8n 全体で数える
+    client = str(payload.get("client") or "").split(",")[-1].strip() or "n8n"
+    if _too_many(f"section:{client}", LLM_PER_HOUR * 4):
+        return {"ok": False, "section": payload.get("section"), "text": None,
+                "error": "しばらく時間をおいてからお試しください（1時間あたりの上限）"}
+    try:
+        return llm_comment.generate_section(
+            str(payload.get("section") or ""), str(payload.get("instruction") or ""),
+            payload.get("facts") if isinstance(payload.get("facts"), dict) else {})
+    except Exception as e:      # ここで落ちても n8n の流れは止めない
+        return {"ok": False, "section": payload.get("section"), "text": None,
+                "error": f"内部エラー（{type(e).__name__}）"}
 
 
 @app.post("/comment")
