@@ -11,7 +11,8 @@
 
 設定（/etc/kendo-backend.env）:
   KENDO_LLM_PROVIDERS = "gemini,groq,cerebras,openrouter"  上から順に試す
-        使えるもの: gemini / gemini-lite / groq / cerebras / openrouter / mistral / openai / local
+        使えるもの: gemini / gemini-lite / groq / cloudflare / openrouter / mistral / openai / local
+        cloudflare は KENDO_LLM_CF_ACCOUNT（アカウントID）も必要
         echo は鍵なしの動作確認用、off は使わない
   KENDO_LLM_KEY_GEMINI / _GROQ / _CEREBRAS ... = AIごとのAPIキー
   KENDO_LLM_KEY        = 上が無いときに使う共通のキー
@@ -47,7 +48,11 @@ COOLDOWN = float(os.environ.get("KENDO_LLM_COOLDOWN", "1800"))
 
 # OpenAI と同じ形で呼べるAIたち: (呼び出し先, 既定のモデル)
 OPENAI_COMPAT: dict[str, tuple[str, str]] = {
-    "groq":       ("https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile"),
+    # Groq は 2026-08-16 に Llama 3.3 を無料枠から外した。gpt-oss-120b は無料（1日1,000回・20万トークン）
+    "groq":       ("https://api.groq.com/openai/v1/chat/completions", "openai/gpt-oss-120b"),
+    # Cloudflare Workers AI（1日1万ニューロン無料・学習に使わないと明記）。アカウントIDが必要
+    "cloudflare": ("https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1/chat/completions",
+                   "@cf/openai/gpt-oss-120b"),
     "cerebras":   ("https://api.cerebras.ai/v1/chat/completions", "llama-3.3-70b"),
     "openrouter": ("https://openrouter.ai/api/v1/chat/completions", "meta-llama/llama-3.3-70b-instruct:free"),
     "mistral":    ("https://api.mistral.ai/v1/chat/completions", "mistral-large-latest"),
@@ -85,6 +90,8 @@ def provider_ready(provider: str) -> bool:
         return True      # 自前のAIは鍵がいらない（動いていなければ、次のAIに回る）
     if provider not in DEFAULT_MODEL:
         return False
+    if provider == "cloudflare" and not os.environ.get("KENDO_LLM_CF_ACCOUNT", "").strip():
+        return False     # Cloudflare はアカウントIDも必要
     return bool(key_for(provider))
 
 
@@ -137,6 +144,20 @@ def status() -> dict:
 def load_prompt() -> str:
     with open(_PROMPT_PATH, encoding="utf-8") as f:
         return f.read()
+
+
+# ---- 個人情報を外に出さない ------------------------------------------------------
+# アプリは名前を送らないが、古い版のアプリや n8n の指示の書き換えで入ってきても、ここで必ず消す。
+PERSONAL_KEYS = {"選手", "名前", "氏名", "なまえ", "name", "player", "playerName", "email", "メール", "学校", "所属", "道場"}
+
+
+def strip_personal(x):
+    """事実から、名前などの個人を特定できる欄を取り除いた写しを返す（入れ子も見る）。"""
+    if isinstance(x, dict):
+        return {k: strip_personal(v) for k, v in x.items() if k not in PERSONAL_KEYS}
+    if isinstance(x, list):
+        return [strip_personal(v) for v in x]
+    return x
 
 
 # ---- 数字の突き合わせ --------------------------------------------------------
@@ -312,7 +333,8 @@ def call_provider(provider: str, prompt: str) -> str:
     model, key = model_for(provider), key_for(provider)
     if provider in GEMINI_MODELS:
         return _call_gemini(prompt, model, key)
-    url = OPENAI_COMPAT[provider][0]
+    url = OPENAI_COMPAT[provider][0].replace(
+        "{account}", urllib.parse.quote(os.environ.get("KENDO_LLM_CF_ACCOUNT", "").strip()))
     return _call_openai_compat(prompt, model, key, url, timeout_for(provider))
 
 
@@ -439,6 +461,7 @@ def generate(facts: dict) -> dict:
     残りはアプリの決まった文章を出せばよい。
     """
     t0 = time.monotonic()
+    facts = strip_personal(facts) if isinstance(facts, dict) else facts
     result: dict = {"ok": False, "comments": {}, "rejected": {}, "provider": None,
                     "model": None, "tried": [], "seconds": 0.0, "error": None}
     order = usable_providers()
@@ -528,6 +551,7 @@ def generate_section(section: str, instruction: str, facts: dict) -> dict:
     if not isinstance(facts, dict) or not facts:
         out["error"] = "事実がありません"
         return done()
+    facts = strip_personal(facts)
 
     own = {"fitness": "体", "technique": "技", "mental": "心"}.get(section)
     if own and _is_no_input(facts.get(own)):

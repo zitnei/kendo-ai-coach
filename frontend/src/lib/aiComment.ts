@@ -131,7 +131,7 @@ function fitnessFacts(f: FitnessResult | null | undefined) {
 export function buildFacts(input: FactsInput) {
   const sgt = input.shinGiTai;
   return {
-    選手: input.name || null,
+    // 選手の名前は送らない（外部のAIに個人を特定できる情報を渡さないため）
     心: mentalFacts(input),
     技: input.giScore == null ? '未入力（骨格分析の点数なし）' : {
       骨格分析の点: Math.round(input.giScore),
