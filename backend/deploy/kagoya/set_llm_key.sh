@@ -10,7 +10,8 @@ ENV=/etc/kendo-backend.env
 STAMP=$(date +%Y%m%d-%H%M%S)
 
 IFS= read -r KEY || true
-KEY=$(printf %s "$KEY" | tr -d '\r\n\t ')
+# Windows PowerShell は、渡す文字列の頭に見えない印（BOM: EF BB BF）を付けることがあるので取る
+KEY=$(printf %s "$KEY" | LC_ALL=C sed '1s/^\xEF\xBB\xBF//' | tr -d '\r\n\t ')
 if ! printf %s "$KEY" | grep -Eq '^[A-Za-z0-9._-]{20,200}$'; then
   echo 'X キーの形がおかしいので、何も変えずに終わります'
   exit 2

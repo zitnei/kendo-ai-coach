@@ -68,6 +68,9 @@ if ($LASTEXITCODE -ne 0) { throw 'VPS に送れませんでした（scp）' }
 Remove-Item $sh -Force
 
 # キーは引数ではなく標準入力で渡す（VPS のプロセス一覧や履歴に残さないため）
+# Windows PowerShell はそのままだと頭に BOM を付けて渡すので、付けない設定にする
+$OutputEncoding = New-Object System.Text.UTF8Encoding $false
+[Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
 $apiKey | & ssh.exe @SshOpt -p $Port "root@$Ip" 'bash /root/set_llm_key.sh; rc=$?; rm -f /root/set_llm_key.sh; exit $rc'
 $rc = $LASTEXITCODE
 $apiKey = $null; Remove-Variable apiKey -ErrorAction SilentlyContinue
