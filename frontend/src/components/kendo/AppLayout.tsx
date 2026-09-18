@@ -1,7 +1,7 @@
 import React from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
-import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb } from 'lucide-react';
+import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import logo from '@/assets/logo1.png';
 
@@ -13,6 +13,8 @@ const NAV_ITEMS = [
   { path: '/reference-videos', label: 'お手本動画/スライド資料', icon: Video },
   { path: '/chat', label: 'AIチャット', icon: MessageCircle },
   { path: '/kengo', label: '剣豪・古文書', icon: Scroll },
+  // 名前が長いので、区切りのよい所で2行にする
+  { path: '/by-age', label: 'イラストでわかる年代別剣道', lines: ['イラストでわかる', '年代別剣道'], icon: PersonStanding },
   { path: '/trivia', label: '豆知識', icon: Lightbulb },
 ];
 
@@ -53,13 +55,19 @@ export default function AppLayout() {
                 key={item.path}
                 to={item.path}
                 title={item.label}
-                className={`flex items-center justify-center md:justify-start gap-3 h-11 rounded-lg px-0 md:px-3 text-sm font-semibold border shadow-sm transition-all active:translate-y-px
+                className={`flex items-center justify-center md:justify-start gap-3 min-h-11 md:py-1.5 rounded-lg px-0 md:px-3 text-sm font-semibold border shadow-sm transition-all active:translate-y-px
                   ${active
                     ? 'bg-brand-600 border-brand-500 text-white shadow-black/20'
                     : 'bg-white/10 border-white/10 text-stone-100 hover:bg-white/20 hover:border-brand-400/60 hover:text-white hover:shadow'}`}
               >
                 <Icon className="h-5 w-5 shrink-0" />
-                <span className="hidden md:inline whitespace-nowrap">{item.label}</span>
+                {item.lines ? (
+                  <span className="hidden md:inline leading-snug">
+                    {item.lines.map((l, i) => <span key={i} className="block whitespace-nowrap">{l}</span>)}
+                  </span>
+                ) : (
+                  <span className="hidden md:inline whitespace-nowrap">{item.label}</span>
+                )}
               </Link>
             );
           })}
