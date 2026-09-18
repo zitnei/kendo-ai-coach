@@ -16,7 +16,7 @@ import SlideDeckViewer from '@/components/kendo/SlideDeckViewer';
 const KENGO_TAB = '剣豪・古文書';
 
 // 固定のお手本動画/スライド資料（バックエンド登録不要で常に表示）
-const STATIC_REF_VIDEOS = [
+const STATIC_REF_VIDEOS_BY_MASTER = [
   { master: '東良美 範士八段', grade: '範士八段', ids: ['9ECDr9m7BgI'] },
   { master: '中村孝則八段', grade: '八段', ids: ['hVMBmRoVfUY', 'X1khQT_lepo', 'UDO6rQWaGrY', '7D09AqXxTsE', 'QESrNzoNLFk'] },
   { master: '栗田和一郎八段', grade: '八段', ids: ['DOKPw2zsHpU', 'qAnsnASDWHs'] },
@@ -34,6 +34,50 @@ const STATIC_REF_VIDEOS = [
   category: 'training',
   status: 'uploaded',
 })));
+
+// 八段の動画集（2026-09-18 追加）。
+// 【重要】すべて YouTube oEmbed で実在・公開中を確認済み。タイトルは YouTube の実際のタイトル（投稿者も確認）。
+// 広告目的の動画（DVD・用品の宣伝）と、削除済みの動画は入れていない。
+const EIGHTDAN_COLLECTION = [
+  { master: '八段選抜大会（全剣連公式）', grade: '八段', videos: [
+    ['0t9KZ6k8Fyw', '第23回 決勝 栄花直輝 × 井口清（延長メ）'],
+    ['9AbrsunXbN8', '第23回 3回戦〜決勝 有効打突集'],
+    ['MOR8gEW1564', '第22回 三回戦 藤井良一 × 栄花直輝（ココ）'],
+    ['JqOa-eSU7XQ', '第21回 決勝 愛甲和彦 × 栄花直輝（メメ）'],
+    ['cNR7rlY74fI', '第20回 3回戦〜決勝 有効打突集'],
+    ['a7WZbLCTGjg', '第19回 決勝 栄花英幸 × 鍋山隆弘（メコ）'],
+    ['sufu0zJdSPg', '第19回 3回戦〜決勝 有効打突集'],
+    ['NZIKOFVLejM', '第1回 決勝'],
+  ] },
+  { master: '範士八段の部（東京剣道祭）', grade: '範士八段', videos: [
+    ['vk8ALsOldiQ', '第65回（2025）恩田浩司 × 井島章／石井猛 × 石田利也'],
+    ['SdygAMa8xVQ', '第64回（2024）豊村東盛 × 遠藤正明'],
+  ] },
+  { master: '八段審査 合格者の立合', grade: '八段', videos: [
+    ['blyrA-Uhsdo', '平成29年 八段審査会（東京）一日目 合格者立会い'],
+    ['cmaBRtCIBJ8', '平成29年 八段審査会（東京）二日目 合格者立会い'],
+    ['30KEpa3r4NY', '高橋直志 八段合格（新潟県剣道連盟）'],
+  ] },
+  { master: '岡田守正 教士八段', grade: '教士八段', videos: [
+    ['SATo5ChKHL8', '正面打ち（基礎）剣道イノベーション研究所'],
+  ] },
+  { master: '鈴木剛 教士八段', grade: '教士八段', videos: [
+    ['mYo_5RmV4mg', '若手八段の秘技公開！鈴木剛教士八段の技術 ダイジェスト'],
+  ] },
+].flatMap(g => g.videos.map(([id, title]) => ({
+  id: `static-${id}`,
+  _static: true,
+  title,
+  master_name: g.master,
+  grade: g.grade,
+  video_url: `https://www.youtube.com/watch?v=${id}`,
+  source_url: `https://www.youtube.com/watch?v=${id}`,
+  technique_type: 'men',
+  category: 'training',
+  status: 'uploaded',
+})));
+
+const STATIC_REF_VIDEOS = [...STATIC_REF_VIDEOS_BY_MASTER, ...EIGHTDAN_COLLECTION];
 
 // 固定のスライド資料（元がpptx。全スライドを画像として埋め込み、バックエンド登録不要で常に表示）
 const STATIC_SLIDE_DECKS = [
