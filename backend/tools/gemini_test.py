@@ -133,6 +133,8 @@ def main() -> int:
     for t in result["tried"]:
         if t.get("error"):
             print(f"   {t['provider']}: {t['error']}")
+        elif not t.get("採用"):
+            print(f"   {t['provider']}: 返事は来たが使える文章が0件 {t.get('不採用') or '（文章が途中で切れた可能性）'}")
     if result["error"]:
         print("X うまくいきませんでした:", result["error"])
         print("\n  よくある原因:")

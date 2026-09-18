@@ -207,9 +207,14 @@ def check_text(text: str, allowed: set[str]) -> tuple[bool, list[str]]:
 def _call_gemini(prompt: str, model: str, key: str) -> str:
     # キーはURLではなくヘッダーで送る（新しい形式のキーに対応。URLに残らないので安全）
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    config = {"temperature": 0.4, "maxOutputTokens": 2048, "responseMimeType": "application/json"}
+    if "2.5-flash" in model:
+        # 2.5 Flash は答える前に「考える」ぶんの文字数も上限に数える。
+        # そのせいで文章が途中で切れることがあるので、考える時間は使わない（速く・安くもなる）
+        config["thinkingConfig"] = {"thinkingBudget": 0}
     body = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.4, "maxOutputTokens": 1200, "responseMimeType": "application/json"},
+        "generationConfig": config,
     }).encode("utf-8")
     req = urllib.request.Request(url, data=body, headers={
         "Content-Type": "application/json",
