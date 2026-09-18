@@ -6,7 +6,8 @@
 //   ・試合時間 … 大会ごとに決まる。全剣連の試合は5分が基本。年代別は一般的な目安として載せる
 // 1尺＝約30.3cm で換算（約○cm は目安）。
 //
-// イラストは public/illustrations/by-age/<key>.png に置くと自動で表示される（無ければ「準備中」）。
+// イラストは public/illustrations/by-age/ に置き、下の images に名前を足すと表示される（無ければ「準備中」）。
+// 【重要】子どもが見る画面なので、入れる前に絵の中の文字（誤字・意味の逆転）を必ず確認する。
 
 export interface AgeRule {
   label: string;
@@ -15,15 +16,19 @@ export interface AgeRule {
 }
 
 export interface AgeGroup {
-  key: 'elementary' | 'junior-high' | 'high-school' | 'adult';   // イラストのファイル名（<key>.png）
+  key: 'elementary' | 'junior-high' | 'high-school' | 'adult';
   title: string;
   ages: string;
   rules: AgeRule[];
+  /** public/illustrations/by-age/ の中のファイル名。上から順に並ぶ */
+  images: string[];
 }
 
 export const AGE_GROUPS: AgeGroup[] = [
   {
     key: 'elementary',
+    // 2026-09-18 受領。文字を直した版（タイトルの「実践すべきと」の「と」だけ残っている）
+    images: ['elementary-1.webp'],
     title: '小学生',
     ages: '6〜12歳',
     rules: [
@@ -35,6 +40,7 @@ export const AGE_GROUPS: AgeGroup[] = [
   },
   {
     key: 'junior-high',
+    images: [],
     title: '中学生',
     ages: '12〜15歳',
     rules: [
@@ -46,6 +52,7 @@ export const AGE_GROUPS: AgeGroup[] = [
   },
   {
     key: 'high-school',
+    images: [],
     title: '高校生',
     ages: '15〜18歳',
     rules: [
@@ -56,6 +63,7 @@ export const AGE_GROUPS: AgeGroup[] = [
   },
   {
     key: 'adult',
+    images: [],
     title: '一般',
     ages: '大学生・社会人〜',
     rules: [

@@ -1,12 +1,13 @@
 // イラストでわかる年代別剣道。小学生・中学生・高校生・一般 を上で切り替える。
-// イラストは public/illustrations/by-age/<key>.png に置くと出る（無ければ「イラスト準備中」）。
+// イラストは public/illustrations/by-age/ に置き、lib/kendoByAge.ts の images に名前を足すと出る（無ければ「イラスト準備中」）。
 import React, { useState } from 'react';
 import { PersonStanding, Image as ImageIcon, ExternalLink } from 'lucide-react';
 import { AGE_GROUPS, BY_AGE_SOURCES, type AgeGroup } from '@/lib/kendoByAge';
 
-function Illustration({ group }: { group: AgeGroup }) {
-  const [missing, setMissing] = useState(false);
-  if (missing) {
+function Illustrations({ group }: { group: AgeGroup }) {
+  const [broken, setBroken] = useState<Record<string, boolean>>({});
+  const shown = group.images.filter((f) => !broken[f]);
+  if (!shown.length) {
     return (
       <div className="w-full aspect-[4/3] rounded-xl border-2 border-dashed border-[#ddd2bf] bg-[#faf6ee] flex flex-col items-center justify-center text-stone-400">
         <ImageIcon className="h-10 w-10 mb-2" />
@@ -15,13 +16,26 @@ function Illustration({ group }: { group: AgeGroup }) {
     );
   }
   return (
-    <img
-      key={group.key}
-      src={`/illustrations/by-age/${group.key}.png`}
-      alt={`${group.title}の剣道（イラスト）`}
-      className="w-full rounded-xl border border-stone-100 bg-white object-contain"
-      onError={() => setMissing(true)}
-    />
+    <div className="space-y-3">
+      {shown.map((f, i) => {
+        const src = `/illustrations/by-age/${f}`;
+        return (
+          // 文字の多い絵なので、押すと原寸で開いて読めるようにする
+          <a key={f} href={src} target="_blank" rel="noreferrer" className="block group">
+            <img
+              src={src}
+              alt={`${group.title}の剣道（イラスト${shown.length > 1 ? ` ${i + 1}` : ''}）`}
+              className="w-full rounded-xl border border-stone-100 bg-white object-contain group-hover:opacity-90 transition-opacity"
+              loading={i === 0 ? 'eager' : 'lazy'}
+              onError={() => setBroken((b) => ({ ...b, [f]: true }))}
+            />
+            <span className="mt-1 flex items-center justify-end gap-0.5 text-[11px] text-stone-400 group-hover:text-brand-600">
+              押すと大きく表示 <ExternalLink className="h-3 w-3" />
+            </span>
+          </a>
+        );
+      })}
+    </div>
   );
 }
 
@@ -61,7 +75,7 @@ export default function ByAge() {
       </div>
 
       <section className="grid gap-4 md:grid-cols-2 md:items-start">
-        <Illustration key={group.key} group={group} />
+        <Illustrations key={group.key} group={group} />
 
         <div className="bg-white rounded-2xl border border-stone-100 shadow-sm overflow-hidden">
           <div className="px-5 py-3 border-b border-stone-100 bg-[#faf6ee]">
