@@ -1,0 +1,277 @@
+{
+  "id": "KendoGasIntake01",
+  "name": "剣道AIコーチ GAS受付（心・体 → AIコメント → 本体に保存）",
+  "active": true,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kendo-intake",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "受付（GASから）",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "2f0c6a51-9d3e-4f7a-9b2c-1a5d8e3c7b02"
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "g0",
+              "name": "体の指示",
+              "value": "新体力テストの結果について書く。全国平均と比べて上の項目をほめ、下の項目を1つ選んで伸ばし方を書く。剣道の動き（踏み込み・打突・足さばき・竹刀の操作）との関わりを1つ入れる。",
+              "type": "string"
+            },
+            {
+              "id": "g1",
+              "name": "技の指示",
+              "value": "動画の骨格分析の結果について書く。点数の高い項目をほめ、低い項目を1つ選んで、稽古で意識することを書く。",
+              "type": "string"
+            },
+            {
+              "id": "g2",
+              "name": "心の指示",
+              "value": "心理的競技能力診断検査の結果について書く。いちばん高い因子をほめ、いちばん低い因子について、試合や稽古で使える工夫を1つ具体的に書く。",
+              "type": "string"
+            },
+            {
+              "id": "g3",
+              "name": "総合の指示",
+              "value": "心・技・体をまとめて書く。まず、いちばん良いところをほめる。次に、事実の「総合」の内訳で点がいちばん低い分野（未入力は除く）を伸ばすところとして選び、次の稽古で何をするかを1つだけ具体的に書く。平均より上の分野を「伸ばすところ」にしない。",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "指示文（ここを直す）",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/ai/section",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ section: 'fitness', instruction: $('指示文（ここを直す）').first().json['体の指示'], facts: { 体: $('受付（GASから）').first().json.body.facts['体'] }, client: 'gas' }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "体のAIコメント",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/ai/section",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ section: 'technique', instruction: $('指示文（ここを直す）').first().json['技の指示'], facts: { 技: $('受付（GASから）').first().json.body.facts['技'] }, client: 'gas' }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "技のAIコメント",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/ai/section",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ section: 'mental', instruction: $('指示文（ここを直す）').first().json['心の指示'], facts: { 心: $('受付（GASから）').first().json.body.facts['心'] }, client: 'gas' }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "心のAIコメント",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/ai/section",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ section: 'overall', instruction: $('指示文（ここを直す）').first().json['総合の指示'], facts: Object.assign({}, $('受付（GASから）').first().json.body.facts, { 各分野のコメント: { 体: ($('体のAIコメント').first().json.ok ? $('体のAIコメント').first().json.text : null), 技: ($('技のAIコメント').first().json.ok ? $('技のAIコメント').first().json.text : null), 心: ($('心のAIコメント').first().json.ok ? $('心のAIコメント').first().json.text : null) } }), client: 'gas' }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "総合のAIコメント",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/intake",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ kind: $('受付（GASから）').first().json.body.kind, code: ($('受付（GASから）').first().json.body.code || undefined), data: $('受付（GASから）').first().json.body.data, comments: { fitness: ($('体のAIコメント').first().json.ok ? $('体のAIコメント').first().json.text : null), technique: ($('技のAIコメント').first().json.ok ? $('技のAIコメント').first().json.text : null), mental: ($('心のAIコメント').first().json.ok ? $('心のAIコメント').first().json.text : null), overall: ($('総合のAIコメント').first().json.ok ? $('総合のAIコメント').first().json.text : null) } }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "name": "本体に保存",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: !!$('本体に保存').first().json.ok, code: ($('本体に保存').first().json.code || null), error: ($('本体に保存').first().json.error || null), comments: { fitness: ($('体のAIコメント').first().json.ok ? $('体のAIコメント').first().json.text : null), technique: ($('技のAIコメント').first().json.ok ? $('技のAIコメント').first().json.text : null), mental: ($('心のAIコメント').first().json.ok ? $('心のAIコメント').first().json.text : null), overall: ($('総合のAIコメント').first().json.ok ? $('総合のAIコメント').first().json.text : null) } }) }}",
+        "options": {}
+      },
+      "name": "GASに返す",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## GAS（心・体の入力サイト）からの受付\n\nGAS が1回呼ぶだけで、ここが順に行います。\n受付 → 体 → 技 → 心 → 総合 のAIコメント → 本体に保存 → 受検コードを返す\n\n### 直してよいのは「指示文（ここを直す）」だけ\n事実だけを使う決まり・作り話の検査・AIの切り替えは、サーバー側で必ず通ります。\n入力の無い分野は、AIを呼ばずに決まった1文になります（回数を使わない）。\n\n### 止まっても大丈夫\nAIが止まっても、検査の結果と受検コードはそのまま返します。",
+        "height": 340,
+        "width": 520,
+        "color": 5
+      },
+      "name": "説明（読むだけ）",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -120
+      ]
+    }
+  ],
+  "connections": {
+    "受付（GASから）": {
+      "main": [
+        [
+          {
+            "node": "指示文（ここを直す）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "指示文（ここを直す）": {
+      "main": [
+        [
+          {
+            "node": "体のAIコメント",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "体のAIコメント": {
+      "main": [
+        [
+          {
+            "node": "技のAIコメント",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "技のAIコメント": {
+      "main": [
+        [
+          {
+            "node": "心のAIコメント",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "心のAIコメント": {
+      "main": [
+        [
+          {
+            "node": "総合のAIコメント",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "総合のAIコメント": {
+      "main": [
+        [
+          {
+            "node": "本体に保存",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "本体に保存": {
+      "main": [
+        [
+          {
+            "node": "GASに返す",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {}
+}
