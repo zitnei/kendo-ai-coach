@@ -423,6 +423,100 @@ def health():
     }
 
 
+# --- GAS（心・体の入力サイト）からの受け取り -------------------------------------
+# GAS のサイトで回答すると、ここに結果が送られて「受検コード」を返す。
+# アプリの画面でそのコードを入れると、結果を取り込める。
+# ・名前などはこのサーバーの中だけに置く（外のAIには llm_comment.strip_personal で渡さない）
+# ・置き場所は1件1ファイル。30日を過ぎたものは自動で消す
+
+INTAKE_DIR = os.environ.get(
+    "KENDO_INTAKE_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "intake"))
+INTAKE_KEEP_DAYS = float(os.environ.get("KENDO_INTAKE_KEEP_DAYS", "30"))
+INTAKE_MAX_BYTES = 200 * 1024
+# 読み間違えにくい文字だけ（0とO、1とIは使わない）
+_CODE_CHARS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+
+def _intake_path(code: str) -> str:
+    return os.path.join(INTAKE_DIR, f"{code}.json")
+
+
+def _new_code() -> str:
+    import secrets
+    for _ in range(50):
+        code = "".join(secrets.choice(_CODE_CHARS) for _ in range(6))
+        if not os.path.exists(_intake_path(code)):
+            return code
+    return "".join(secrets.choice(_CODE_CHARS) for _ in range(8))
+
+
+def _prune_intake() -> None:
+    try:
+        limit = time.time() - INTAKE_KEEP_DAYS * 86400
+        for name in os.listdir(INTAKE_DIR):
+            p = os.path.join(INTAKE_DIR, name)
+            if name.endswith(".json") and os.path.getmtime(p) < limit:
+                os.remove(p)
+    except Exception:
+        pass
+
+
+@app.post("/intake")
+def intake_save(request: Request, payload: dict = Body(...)):
+    """GAS のサイトから結果を受け取り、受検コードを返す。"""
+    ip = _client_ip(request)
+    if _too_many(f"intake:{ip}", 60):
+        return JSONResponse({"ok": False, "error": "しばらく時間をおいてからお試しください"}, status_code=429)
+    kind = str(payload.get("kind") or "")
+    if kind not in ("mental", "fitness"):
+        return JSONResponse({"ok": False, "error": "kind は mental か fitness"}, status_code=400)
+    data = payload.get("data")
+    if not isinstance(data, dict) or not data:
+        return JSONResponse({"ok": False, "error": "data がありません"}, status_code=400)
+    body = json.dumps(data, ensure_ascii=False)
+    if len(body.encode("utf-8")) > INTAKE_MAX_BYTES:
+        return JSONResponse({"ok": False, "error": "データが大きすぎます"}, status_code=413)
+
+    os.makedirs(INTAKE_DIR, exist_ok=True)
+    _prune_intake()
+    code = str(payload.get("code") or "").strip().upper()
+    if not (code and len(code) in (6, 8) and all(c in _CODE_CHARS for c in code)):
+        code = _new_code()
+
+    # 同じコードに心と体の両方を入れられる（同じ人の2つの検査を1つにまとめるため）
+    rec = {"code": code, "created": time.time(), "mental": None, "fitness": None}
+    if os.path.exists(_intake_path(code)):
+        try:
+            with open(_intake_path(code), encoding="utf-8") as f:
+                rec.update(json.load(f))
+        except Exception:
+            pass
+    rec[kind] = {"data": data, "comments": payload.get("comments") or None, "at": time.time()}
+    rec["updated"] = time.time()
+    tmp = _intake_path(code) + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(rec, f, ensure_ascii=False)
+    os.replace(tmp, _intake_path(code))
+    return {"ok": True, "code": code, "kind": kind}
+
+
+@app.get("/intake/{code}")
+def intake_get(request: Request, code: str):
+    """アプリの画面から、受検コードで結果を取り込む。"""
+    ip = _client_ip(request)
+    if _too_many(f"intake-get:{ip}", 120):
+        return JSONResponse({"ok": False, "error": "しばらく時間をおいてからお試しください"}, status_code=429)
+    code = (code or "").strip().upper()
+    if not (len(code) in (6, 8) and all(c in _CODE_CHARS for c in code)):
+        return JSONResponse({"ok": False, "error": "コードの形が違います"}, status_code=400)
+    path = _intake_path(code)
+    if not os.path.exists(path):
+        return JSONResponse({"ok": False, "error": "この受検コードの結果は見つかりません"}, status_code=404)
+    with open(path, encoding="utf-8") as f:
+        rec = json.load(f)
+    return {"ok": True, **rec}
+
+
 # --- AIコーチのコメント -------------------------------------------------------
 # アプリが計算した「事実」（点数・全国平均・比較）を受け取り、AIに文章を書かせて返す。
 # APIキーはこのサーバーの中だけに置く（アプリの画面やGitHubには出さない）。
