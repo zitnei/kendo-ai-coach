@@ -319,7 +319,7 @@ footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color
 <section id="fig1">
   <div class="sec-head"><span class="sec-num">図 1</span><h2>心理的競技能力の尺度別プロフィール</h2></div>
   <p class="sec-sub">12尺度それぞれの得点（4〜20点）。外側にいくほど高得点です。</p>
-  <div class="chart-card"><div class="chart-scroll"><svg id="radar" viewBox="0 0 640 640" role="img" aria-label="12尺度のレーダーチャート"></svg></div></div>
+  <div class="chart-card"><div class="chart-scroll"><svg id="radar" viewBox="-50 0 740 640" role="img" aria-label="12尺度のレーダーチャート"></svg></div></div>
 </section>
 
 <section id="fig2">
@@ -589,10 +589,12 @@ function drawRadar(){
     var anchor = Math.abs(Math.cos(deg*Math.PI/180))<0.25 ? "middle" : (Math.cos(deg*Math.PI/180)>0 ? "start":"end");
     s += '<text x="'+lp[0].toFixed(1)+'" y="'+(lp[1]+4).toFixed(1)+'" font-size="12.5" fill="#1a1d23" text-anchor="'+anchor+'" font-family="Shippori Mincho,serif" font-weight="700">'+SCALES[i].name+'</text>';
   }
-  // factor arcs
+  // factor arcs（すき間なく一周つなげ、因子の境目は短い区切り線で示す）
   FACTOR_ARCS.forEach(function(fa){
     var AR = 258;
-    var a0 = -90+fa.from*30-12, a1 = -90+fa.to*30+12;
+    var a0 = -90+fa.from*30-15, a1 = -90+fa.to*30+15;
+    var t0 = pol(CX,CY,AR-7,a0), t1 = pol(CX,CY,AR+7,a0);
+    s += '<line x1="'+t0[0].toFixed(1)+'" y1="'+t0[1].toFixed(1)+'" x2="'+t1[0].toFixed(1)+'" y2="'+t1[1].toFixed(1)+'" stroke="#b0442c" stroke-width="1.6"/>';
     var p0 = pol(CX,CY,AR,a0), p1 = pol(CX,CY,AR,a1);
     var large = (a1-a0)>180?1:0;
     s += '<path d="M'+p0[0].toFixed(1)+' '+p0[1].toFixed(1)+' A'+AR+' '+AR+' 0 '+large+' 1 '+p1[0].toFixed(1)+' '+p1[1].toFixed(1)+'" fill="none" stroke="#b0442c" stroke-width="1.6"/>';
