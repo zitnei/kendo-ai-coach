@@ -49,7 +49,7 @@ function Radar({ sums }: { sums: number[] }) {
   const data = sums.map((v, i) => pol(CX, CY, (R * v) / MAX, -90 + i * 30));
   const arcs = [[0, 3, '競技意欲'], [4, 6, '精神の安定・集中'], [7, 8, '自信'], [9, 10, '作戦能力'], [11, 11, '協調性']] as const;
   return (
-    <svg viewBox="0 0 640 640" className="w-full max-w-[520px] mx-auto h-auto" role="img" aria-label="12尺度のレーダーチャート">
+    <svg viewBox="-50 0 740 640" className="w-full max-w-[520px] mx-auto h-auto" role="img" aria-label="12尺度のレーダーチャート">
       {[5, 10, 15, 20].map((v) => (
         <polygon key={v} points={ring(v)} fill="none" stroke={v === 20 ? PINK : RULE} strokeWidth={v === 20 ? 1.6 : 1} />
       ))}
@@ -72,13 +72,15 @@ function Radar({ sums }: { sums: number[] }) {
       })}
       {arcs.map(([from, to, name]) => {
         const AR = 262;
-        const a0 = -90 + from * 30 - 12, a1 = -90 + to * 30 + 12;
+        const a0 = -90 + from * 30 - 15, a1 = -90 + to * 30 + 15;
         const [x0, y0] = pol(CX, CY, AR, a0), [x1, y1] = pol(CX, CY, AR, a1);
+        const [tx0, ty0] = pol(CX, CY, AR - 7, a0), [tx1, ty1] = pol(CX, CY, AR + 7, a0);
         const mid = (a0 + a1) / 2;
         const [lx, ly] = pol(CX, CY, AR + 20, mid);
         const c = Math.cos((mid * Math.PI) / 180);
         return (
           <g key={name}>
+            <line x1={tx0} y1={ty0} x2={tx1} y2={ty1} stroke={SHU} strokeWidth="1.6" />
             <path d={`M${x0} ${y0} A${AR} ${AR} 0 0 1 ${x1} ${y1}`} fill="none" stroke={SHU} strokeWidth="1.6" />
             <text x={lx} y={ly + 5} fontSize="14" fontWeight="700" fill={SHU}
                   textAnchor={Math.abs(c) < 0.25 ? 'middle' : c > 0 ? 'start' : 'end'}>{name}</text>
