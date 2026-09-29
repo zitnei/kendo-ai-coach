@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>新体力テスト 記録シート</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+</head>
+<body>
+<!--__STYLE__-->
+<style>
+/* ---------- 記録の入力 ---------- */
+.who select, .who input[type="number"]{
+  font:inherit; font-size:15px; border:1px solid var(--rule); border-radius:2px;
+  padding:7px 10px; background:var(--paper); color:var(--ink);
+}
+.who select{min-width:110px}
+.who input[type="number"]{width:88px; text-align:right; font-variant-numeric:tabular-nums}
+.items{border-top:1px solid var(--rule)}
+.irow{
+  display:grid; grid-template-columns:150px 1fr; gap:4px 18px;
+  padding:12px 2px; border-bottom:1px solid var(--rule-2); align-items:start;
+}
+.irow.done{background:var(--panel)}
+.iname{font-family:var(--serif); font-weight:700; font-size:15px; letter-spacing:.04em}
+.iname .u{font-family:var(--sans); font-weight:400; font-size:12px; color:var(--ink-3); margin-left:.4em}
+.ifields{display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center}
+.ifield{display:flex; align-items:center; gap:5px; font-size:12.5px; color:var(--ink-3)}
+.ifield input{
+  font:inherit; font-size:15px; width:84px; text-align:right; font-variant-numeric:tabular-nums;
+  border:1px solid var(--rule); border-radius:2px; padding:6px 8px; background:var(--paper); color:var(--ink);
+}
+.irule{grid-column:2; font-size:12.5px; color:var(--ink-3); margin-top:2px}
+.ipt{margin-left:auto; font-size:13px; color:var(--ink-3); white-space:nowrap}
+.ipt b{font-size:17px; color:var(--ai); font-variant-numeric:tabular-nums}
+@media (max-width:620px){
+  .irow{grid-template-columns:1fr}
+  .irule{grid-column:1}
+  .ipt{margin-left:0}
+}
+/* ---------- 結果のまとめ ---------- */
+.summary{display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); margin-bottom:22px}
+.sum-card{border:1px solid var(--rule); border-radius:3px; padding:14px 16px; background:var(--panel)}
+.sum-card h3{font-family:var(--serif); font-size:13px; letter-spacing:.1em; margin:0 0 6px; color:var(--ink-3); font-weight:700}
+.sum-card .v{font-family:var(--serif); font-size:30px; font-weight:700; line-height:1.2; color:var(--ai); font-variant-numeric:tabular-nums}
+.sum-card .s{font-size:12.5px; color:var(--ink-3)}
+td.band-above{color:#2f6b3a; font-weight:700}
+td.band-below{color:var(--shu); font-weight:700}
+.warn{font-size:12.5px; color:var(--shu); background:var(--shu-soft);
+  border-left:3px solid var(--shu); padding:8px 12px; margin:0 0 18px}
+</style>
+
+<div class="wrap">
+
+<header class="masthead">
+  <p class="eyebrow">剣道AIコーチ ／ 体力測定の記録</p>
+  <h1>新体力テスト 記録シート</h1>
+  <p class="subtitle">文部科学省 新体力テスト実施要項にもとづいて採点し、全国平均と比べます。</p>
+  <div class="masthead-meta">
+    <span>6〜11歳／12〜19歳／20〜64歳</span>
+    <span>採点・総合評価は要項の表のとおり</span>
+    <span id="srcMeta">全国平均はスポーツ庁の調査（小学5年・中学2年）</span>
+  </div>
+</header>
+
+<nav class="toc">
+  <a href="#input">1. 記録を入れる</a>
+  <a href="#result">2. 採点と全国平均</a>
+  <a href="#charts">3. グラフ</a>
+  <a href="#send">4. 送る</a>
+</nav>
+
+<!-- ============ 1. 入力 ============ -->
+<section id="input">
+  <div class="sec-head"><span class="sec-num">1</span><h2>記録を入れる</h2></div>
+  <p class="sec-sub">性別と年齢を入れると、その年齢の要項の項目が出ます。記録の取り方（2回のよい方など）は各項目の下に書いてあります。</p>
+
+  <div class="who">
+    <label for="name">名前<span class="req">必須</span></label>
+    <input id="name" type="text" placeholder="例）剣道 太郎" autocomplete="name">
+    <label for="sex">性別</label>
+    <select id="sex">
+      <option value="male">男子</option>
+      <option value="female">女子</option>
+    </select>
+    <label for="age">年齢</label>
+    <input id="age" type="number" min="6" max="64" step="1" value="14">
+    <span id="bandMsg" class="ipt"></span>
+  </div>
+
+  <div class="who" id="cardioBox">
+    <label for="cardio">持久力の種目</label>
+    <select id="cardio"></select>
+    <span class="ipt" id="cardioNote">どちらか一方を測ります</span>
+  </div>
+
+  <div class="items" id="items"></div>
+
+  <div class="toolbar">
+    <button type="button" id="btnSample">例を入れて試す</button>
+    <button type="button" id="btnClear">すべて消す</button>
+    <span class="progress">入力ずみ <b id="count">0</b> / <span id="countMax">0</span> 項目</span>
+  </div>
+</section>
+
+<!-- ============ 2. 採点 ============ -->
+<section id="result">
+  <div class="sec-head"><span class="sec-num">2</span><h2>採点と全国平均</h2></div>
+  <p class="sec-sub">得点は要項の項目別得点表（1〜10点）。総合評価は全項目そろったときだけ出します。</p>
+
+  <div class="summary" id="summary"></div>
+  <div id="resultWarn"></div>
+  <div class="tbl-scroll">
+    <table id="scoreTable">
+      <thead><tr>
+        <th style="min-width:130px">項目</th><th>記録</th><th>得点</th>
+        <th>全国平均</th><th>平均とくらべて</th><th>上位およそ</th>
+      </tr></thead>
+      <tbody></tbody>
+      <tfoot></tfoot>
+    </table>
+  </div>
+  <p class="note" id="srcNote"></p>
+</section>
+
+<!-- ============ 3. グラフ ============ -->
+<section id="charts">
+  <div class="sec-head"><span class="sec-num">3</span><h2>グラフ</h2></div>
+  <p class="sec-sub">図1は項目ごとの得点（1〜10点）。図2は合計点と全国平均の比べ方です。</p>
+
+  <div class="chart-card">
+    <p class="fig-cap">図 1　項目別の得点</p>
+    <div class="chart-scroll"><svg id="bars" viewBox="0 0 720 420" role="img" aria-label="項目別の得点"></svg></div>
+  </div>
+  <div class="chart-card">
+    <p class="fig-cap">図 2　合計点と全国平均</p>
+    <div class="chart-scroll"><svg id="totalBar" viewBox="0 0 720 200" role="img" aria-label="合計点と全国平均"></svg></div>
+  </div>
+</section>
+
+<!-- ============ 4. 送る ============ -->
+<section id="send">
+  <div class="sec-head"><span class="sec-num">4</span><h2>送る</h2></div>
+  <p class="sec-sub">全部の項目を入れて名前を書くと送れます。</p>
+  <div class="cta">
+    <div class="send-body">
+      <strong>剣道AIコーチに送る</strong>
+      <p id="sendHelp">記録・得点・総合評価を送ります。</p>
+      <label class="note-label" for="memo">気になっていること（任意）
+        <textarea id="memo" rows="2" placeholder="例）持久走が苦手です"></textarea>
+      </label>
+      <p id="sendMsg" class="send-msg" role="status" aria-live="polite"></p>
+      <!--__RESULTBOX__-->
+    </div>
+    <button type="button" class="primary big" id="btnSend">剣道AIコーチに送る</button>
+  </div>
+</section>
+
+<footer id="footer">剣道AIコーチ ／ 新体力テスト（文部科学省 実施要項）。得点表・総合評価基準表は要項のとおり、全国平均はスポーツ庁 全国体力・運動能力、運動習慣等調査（小学5年・中学2年のみ）によります。<!--__FOOTNOTE__--></footer>
+
+</div>
+
+<script>
+(function(){
+"use strict";
+
+/* ===== 採点表・全国平均（アプリ本体 frontend/src/lib から自動で写したもの。手で直さない） ===== */
+var DATA = /*__DATA__*/{};
+var ITEM_DEFS = DATA.ITEM_DEFS, SCORE_TABLES = DATA.SCORE_TABLES, GRADE_TABLES = DATA.GRADE_TABLES;
+var FITNESS_AGE_TABLE = DATA.FITNESS_AGE_TABLE, BAND_LABEL = DATA.BAND_LABEL, SOURCE_URL = DATA.SOURCE_URL;
+var NATIONAL = DATA.NATIONAL, GRADE_LABEL = DATA.GRADE_LABEL, GRADE_AGES = DATA.GRADE_AGES;
+
+var $ = function(id){ return document.getElementById(id); };
+
+/* ===== 要項の決まり（本体 fitnessTest.ts と同じ） ===== */
+function bandForAge(age){
+  var a = Math.floor(age);
+  if(!isFinite(a)) return null;
+  if(a>=6 && a<=11) return "child";
+  if(a>=12 && a<=19) return "youth";
+  if(a>=20 && a<=64) return "adult";
+  return null;
+}
+function cardioChoices(band){
+  if(band==="child") return ["shuttle"];
+  if(band==="youth") return ["endurance","shuttle"];
+  return ["walk","shuttle"];
+}
+function itemsFor(band, cardio){
+  var pick = cardioChoices(band).indexOf(cardio)>=0 ? cardio : cardioChoices(band)[0];
+  if(band==="child") return ["grip","situp","sitreach","sidestep","shuttle","sprint50","jump","softball"];
+  if(band==="youth") return ["grip","situp","sitreach","sidestep",pick,"sprint50","jump","handball"];
+  return ["grip","situp","sitreach","sidestep",pick,"jump"];
+}
+function scoreItem(band, sex, key, record){
+  if(record==null || !isFinite(record) || record<0) return null;
+  var th = SCORE_TABLES[band][sex][key];
+  if(!th) return null;
+  var lower = ITEM_DEFS[key].lowerIsBetter;
+  for(var i=0;i<th.length;i++){
+    if(lower ? record <= th[i]+1e-9 : record >= th[i]-1e-9) return 10-i;
+  }
+  return 1;
+}
+function gradeFor(band, age, total){
+  var rows = GRADE_TABLES[band], row = null;
+  for(var i=0;i<rows.length;i++){ if(age>=rows[i].from && age<=rows[i].to){ row = rows[i]; break; } }
+  if(!row) return null;
+  var m = row.mins;
+  return total>=m[0] ? "A" : total>=m[1] ? "B" : total>=m[2] ? "C" : total>=m[3] ? "D" : "E";
+}
+function fitnessAgeFor(band, total){
+  if(band!=="adult") return null;
+  for(var i=0;i<FITNESS_AGE_TABLE.length;i++){
+    var r = FITNESS_AGE_TABLE[i], min = (r.min==null ? -Infinity : r.min);
+    if(total>=min) return r.label;
+  }
+  return null;
+}
+/* ---- 記録を1つの値にする ---- */
+function num(v){
+  if(v===""||v==null) return null;
+  var x = Number(String(v).trim());
+  return (isFinite(x) && x>=0) ? x : null;
+}
+function bestFloor(a,b){
+  var xs = [num(a),num(b)].filter(function(x){return x!=null;}).map(Math.floor);
+  return xs.length ? Math.max.apply(null,xs) : null;
+}
+function bestOfTwo(a,b,floor){
+  var xs = [num(a),num(b)].filter(function(x){return x!=null;});
+  if(floor) xs = xs.map(Math.floor);
+  return xs.length ? Math.max.apply(null,xs) : null;
+}
+function gripRecord(r1,r2,l1,l2){
+  var r = bestFloor(r1,r2), l = bestFloor(l1,l2);
+  if(r==null || l==null) return null;
+  return Math.round((r+l)/2);
+}
+function sprintRecord(sec){
+  var x = num(sec);
+  return x==null ? null : Math.ceil(x*10-1e-9)/10;
+}
+function timeRecord(min,sec){
+  var m = num(min), s = num(sec);
+  if(m==null && s==null) return null;
+  return Math.ceil((m||0)*60 + (s||0) - 1e-9);
+}
+function formatTime(sec){
+  var m = Math.floor(sec/60), s = Math.round(sec-m*60);
+  return m + "'" + (s<10?"0":"") + s + '"';
+}
+function formatRecord(key, record){
+  if(key==="endurance"||key==="walk") return formatTime(record);
+  if(key==="sprint50") return record.toFixed(1)+"秒";
+  return record + ITEM_DEFS[key].unit;
+}
+/* ---- 全国平均とくらべる（本体 fitnessAverage.ts と同じ） ---- */
+function surveyGradeForAge(age){
+  var a = Math.floor(age);
+  if(GRADE_AGES.sho5.indexOf(a)>=0) return "sho5";
+  if(GRADE_AGES.chu2.indexOf(a)>=0) return "chu2";
+  return null;
+}
+function normalCdf(z){
+  var t = 1/(1+0.2316419*Math.abs(z));
+  var d = 0.3989423*Math.exp(-z*z/2);
+  var p = d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));
+  return z>0 ? 1-p : p;
+}
+function compareToNational(grade, sex, key, record, lowerIsBetter){
+  var byKey = NATIONAL[grade] || {}, stat = byKey[key] ? byKey[key][sex] : null;
+  if(!stat || record==null || !isFinite(record) || stat.sd<=0) return null;
+  var raw = record - stat.mean;
+  var diff = lowerIsBetter ? -raw : raw;
+  var z = diff/stat.sd;
+  var top = Math.max(0.1, Math.min(99.9, (1-normalCdf(z))*100));
+  return { stat: stat, diff: diff, z: z, topPercent: top,
+           band: z>=0.5 ? "above" : (z<=-0.5 ? "below" : "around") };
+}
+var BAND_TEXT = { above:"平均より上", around:"平均くらい", below:"平均より下" };
+
+/* ===== 画面の状態 ===== */
+/* 項目ごとの入力欄の作り。name は id の後ろにつける */
+var FIELDS = {
+  grip:      [["r1","右1回目"],["r2","右2回目"],["l1","左1回目"],["l2","左2回目"]],
+  situp:     [["a","回数"]],
+  sitreach:  [["a","1回目"],["b","2回目"]],
+  sidestep:  [["a","1回目"],["b","2回目"]],
+  endurance: [["m","分"],["s","秒"]],
+  walk:      [["m","分"],["s","秒"]],
+  shuttle:   [["a","回数"]],
+  sprint50:  [["a","秒"]],
+  jump:      [["a","1回目"],["b","2回目"]],
+  handball:  [["a","1回目"],["b","2回目"]],
+  softball:  [["a","1回目"],["b","2回目"]]
+};
+var SAMPLE = {   /* 「例を入れて試す」の値（中学2年・男子のイメージ） */
+  grip:{r1:36,r2:35,l1:35,l2:34}, situp:{a:29}, sitreach:{a:40,b:41}, sidestep:{a:53,b:54},
+  endurance:{m:6,s:42}, walk:{m:8,s:30}, shuttle:{a:85}, sprint50:{a:7.6},
+  jump:{a:200,b:205}, handball:{a:19,b:18}, softball:{a:28,b:27}
+};
+
+function currentBand(){ return bandForAge(Number($("age").value)); }
+function currentCardio(){ return $("cardio").value; }
+
+function val(key, name){
+  var el = document.getElementById("f_"+key+"_"+name);
+  return el ? el.value : "";
+}
+/* 入力欄 → 要項の決まりで1つにした記録 */
+function recordOf(key){
+  if(key==="grip") return gripRecord(val(key,"r1"), val(key,"r2"), val(key,"l1"), val(key,"l2"));
+  if(key==="situp"||key==="shuttle") return num(val(key,"a"));
+  if(key==="sprint50") return sprintRecord(val(key,"a"));
+  if(key==="endurance"||key==="walk") return timeRecord(val(key,"m"), val(key,"s"));
+  if(key==="sitreach"||key==="jump") return bestOfTwo(val(key,"a"), val(key,"b"), true);
+  if(key==="sidestep") return bestOfTwo(val(key,"a"), val(key,"b"), false);
+  return bestOfTwo(val(key,"a"), val(key,"b"), true);   /* handball / softball */
+}
+
+function buildForm(){
+  var band = currentBand();
+  var box = $("items");
+  if(!band){ box.innerHTML = '<p class="warn">この年齢は新体力テストの要項の対象外です（6〜64歳が対象）。</p>'; return; }
+  var cs = cardioChoices(band), sel = $("cardio");
+  if(sel.dataset.band !== band){
+    sel.innerHTML = cs.map(function(k){ return '<option value="'+k+'">'+ITEM_DEFS[k].label+'</option>'; }).join("");
+    sel.dataset.band = band;
+  }
+  $("cardioBox").style.display = cs.length>1 ? "" : "none";
+  var keys = itemsFor(band, currentCardio());
+  var h = "";
+  keys.forEach(function(k){
+    var d = ITEM_DEFS[k];
+    h += '<div class="irow" id="row_'+k+'">'
+       +   '<div class="iname">'+d.label+'<span class="u">'+(k==="sidestep"?"点":d.unit)+'</span></div>'
+       +   '<div class="ifields">'
+       +     FIELDS[k].map(function(f){
+               var step = (k==="sprint50") ? "0.1" : "1";
+               return '<span class="ifield">'+f[1]+
+                 '<input id="f_'+k+'_'+f[0]+'" type="number" min="0" step="'+step+'" inputmode="decimal"></span>';
+             }).join("")
+       +     '<span class="ipt" id="pt_'+k+'">—</span>'
+       +   '</div>'
+       +   '<div class="irule">'+d.rule+'</div>'
+       + '</div>';
+  });
+  box.innerHTML = h;
+  $("countMax").textContent = keys.length;
+  keys.forEach(function(k){
+    FIELDS[k].forEach(function(f){
+      document.getElementById("f_"+k+"_"+f[0]).addEventListener("input", renderAll);
+    });
+  });
+}
+
+/* ===== 採点 ===== */
+function compute(){
+  var band = currentBand();
+  if(!band) return null;
+  var sex = $("sex").value, age = Math.floor(Number($("age").value));
+  var keys = itemsFor(band, currentCardio());
+  var sg = surveyGradeForAge(age);
+  var items = keys.map(function(k){
+    var rec = recordOf(k);
+    var sc = scoreItem(band, sex, k, rec);
+    var cmp = (sg && rec!=null) ? compareToNational(sg, sex, k, rec, ITEM_DEFS[k].lowerIsBetter) : null;
+    return { key:k, label:ITEM_DEFS[k].label, record:rec, score:sc, cmp:cmp };
+  });
+  var total = 0, missing = [];
+  items.forEach(function(i){ if(i.score!=null) total += i.score; else missing.push(i.label); });
+  var complete = missing.length===0;
+  var totalCmp = (sg && complete) ? compareToNational(sg, sex, "total", total, false) : null;
+  return {
+    band:band, bandLabel:BAND_LABEL[band], sex:sex, age:age, cardio:currentCardio(),
+    items:items, total:total, maxTotal:keys.length*10, complete:complete, missing:missing,
+    grade: complete ? gradeFor(band, age, total) : null,
+    fitnessAge: complete ? fitnessAgeFor(band, total) : null,
+    score100: complete ? Math.round(total/(keys.length*10)*100) : null,
+    surveyGrade:sg, totalCmp:totalCmp, sourceUrl:SOURCE_URL[band]
+  };
+}
+
+/* ===== 画面を描く ===== */
+function renderAll(){
+  var r = compute();
+  var band = currentBand();
+  $("bandMsg").textContent = band ? ("要項：" + BAND_LABEL[band]) : "6〜64歳が対象です";
+  if(!r){ $("summary").innerHTML = ""; return; }
+
+  var done = 0;
+  r.items.forEach(function(i){
+    var pt = document.getElementById("pt_"+i.key);
+    var row = document.getElementById("row_"+i.key);
+    if(pt) pt.innerHTML = (i.score==null) ? "—" : ("記録 "+formatRecord(i.key,i.record)+"　<b>"+i.score+"</b> 点");
+    if(row) row.className = "irow" + (i.score==null ? "" : " done");
+    if(i.score!=null) done++;
+  });
+  $("count").textContent = done;
+
+  /* まとめ */
+  var cards = ""
+    + card("合計点", r.total + " <span class=\"s\">/ " + r.maxTotal + "</span>", r.complete ? "全項目そろいました" : "未入力：" + r.missing.join("・"))
+    + card("総合評価", r.grade || "—", r.complete ? "A〜Eの5段階（Aがいちばん高い）" : "全項目そろうと出ます");
+  if(r.band==="adult") cards += card("体力年齢", r.fitnessAge || "—", "要項の体力年齢判定基準表");
+  if(r.totalCmp){
+    cards += card("全国平均とくらべて", BAND_TEXT[r.totalCmp.band],
+      GRADE_LABEL[r.surveyGrade] + "の平均 " + r.totalCmp.stat.mean.toFixed(1) + " 点／上位およそ " + Math.round(r.totalCmp.topPercent) + "％");
+  }
+  $("summary").innerHTML = cards;
+
+  $("resultWarn").innerHTML = r.surveyGrade ? ""
+    : '<p class="warn">全国平均の調査は小学5年生（10〜11歳）と中学2年生（13〜14歳）だけが対象です。この年齢の全国平均は調査に無いため、比べていません。</p>';
+
+  /* 採点表 */
+  var tb = "";
+  r.items.forEach(function(i){
+    var c = i.cmp;
+    tb += "<tr>"
+       +  '<td class="scale" style="text-align:left">'+i.label+"</td>"
+       +  "<td>"+(i.record==null ? "—" : formatRecord(i.key,i.record))+"</td>"
+       +  "<td>"+(i.score==null ? "—" : i.score)+"</td>"
+       +  "<td>"+(c ? formatRecord(i.key, round1(c.stat.mean)) : "—")+"</td>"
+       +  '<td class="'+(c ? "band-"+c.band : "")+'">'+(c ? BAND_TEXT[c.band] : "—")+"</td>"
+       +  "<td>"+(c ? Math.round(c.topPercent)+"％" : "—")+"</td>"
+       +  "</tr>";
+  });
+  $("scoreTable").tBodies[0].innerHTML = tb;
+  $("scoreTable").tFoot.innerHTML = "<tr><td>合計</td><td>—</td><td>"+r.total+" / "+r.maxTotal+"</td>"
+    + "<td>"+(r.totalCmp ? r.totalCmp.stat.mean.toFixed(1) : "—")+"</td>"
+    + "<td>"+(r.totalCmp ? BAND_TEXT[r.totalCmp.band] : "—")+"</td>"
+    + "<td>"+(r.totalCmp ? Math.round(r.totalCmp.topPercent)+"％" : "—")+"</td></tr>";
+
+  $("srcNote").innerHTML = "得点表・総合評価基準表の出典：文部科学省 新体力テスト実施要項（"
+    + r.bandLabel + '）<a href="'+r.sourceUrl+'" target="_blank" rel="noopener">PDF</a>。'
+    + "全国平均の出典：" + DATA.SURVEY_YEAR + " " + DATA.SURVEY_NAME
+    + '（<a href="'+DATA.SURVEY_URL+'" target="_blank" rel="noopener">スポーツ庁</a>）。';
+
+  drawBars(r);
+  drawTotal(r);
+}
+function round1(x){ return Math.round(x*10)/10; }
+function card(title, value, sub){
+  return '<div class="sum-card"><h3>'+title+'</h3><div class="v">'+value+'</div><div class="s">'+(sub||"")+"</div></div>";
+}
+function esc(s){ return String(s).replace(/[&<>]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c]; }); }
+
+/* 図1: 項目別の得点 */
+function drawBars(r){
+  var L = 150, R = 690, top = 26, rowH = 40, W = R - L;
+  var s = "";
+  for(var v=0; v<=10; v+=2){
+    var x = L + W*v/10;
+    s += '<line x1="'+x+'" y1="'+(top-8)+'" x2="'+x+'" y2="'+(top+rowH*r.items.length-14)+'" stroke="#e8eaef" stroke-width="1"/>'
+       + '<text x="'+x+'" y="'+(top-12)+'" font-size="11" fill="#7c8496" text-anchor="middle">'+v+"</text>";
+  }
+  r.items.forEach(function(i, n){
+    var y = top + rowH*n + 6, h = 18;
+    var w = (i.score==null) ? 0 : W*i.score/10;
+    s += '<text x="'+(L-10)+'" y="'+(y+h-4)+'" font-size="13" fill="#1a1d23" text-anchor="end" font-family="Shippori Mincho,serif" font-weight="700">'+esc(i.label)+"</text>"
+       + '<rect x="'+L+'" y="'+y+'" width="'+W+'" height="'+h+'" fill="#f6f7f9"/>'
+       + (w ? '<rect x="'+L+'" y="'+y+'" width="'+w.toFixed(1)+'" height="'+h+'" fill="#22406e"/>' : "")
+       + '<text x="'+(L+(w||0)+8)+'" y="'+(y+h-4)+'" font-size="12" fill="#4a5160">'+(i.score==null?"未入力":i.score+"点")+"</text>";
+  });
+  var svg = $("bars");
+  svg.setAttribute("viewBox", "0 0 720 " + (top + rowH*r.items.length + 10));
+  svg.innerHTML = s;
+}
+/* 図2: 合計点と全国平均 */
+function drawTotal(r){
+  var svg = $("totalBar"), L = 150, R = 690, W = R - L;
+  if(!r.totalCmp){
+    svg.setAttribute("viewBox","0 0 720 70");
+    svg.innerHTML = '<text x="20" y="40" font-size="13" fill="#7c8496">この年齢は全国平均の調査（小学5年・中学2年）の対象ではないため、比べていません。</text>';
+    return;
+  }
+  var max = r.maxTotal;
+  function bar(label, value, y, color){
+    var w = W*Math.min(value,max)/max;
+    return '<text x="'+(L-10)+'" y="'+(y+18)+'" font-size="13" fill="#1a1d23" text-anchor="end" font-family="Shippori Mincho,serif" font-weight="700">'+label+"</text>"
+      + '<rect x="'+L+'" y="'+y+'" width="'+W+'" height="24" fill="#f6f7f9"/>'
+      + '<rect x="'+L+'" y="'+y+'" width="'+w.toFixed(1)+'" height="24" fill="'+color+'"/>'
+      + '<text x="'+(L+w+8)+'" y="'+(y+17)+'" font-size="12.5" fill="#4a5160">'+value.toFixed(1).replace(/\.0$/,"")+" 点</text>";
+  }
+  var s = bar("あなた", r.total, 20, "#22406e")
+        + bar(GRADE_LABEL[r.surveyGrade]+"の平均", r.totalCmp.stat.mean, 70, "#b0442c")
+        + '<text x="'+L+'" y="140" font-size="12.5" fill="#7c8496">上位およそ '+Math.round(r.totalCmp.topPercent)+"％（平均と標準偏差からの目安）</text>"
+        + '<text x="'+L+'" y="160" font-size="12.5" fill="#7c8496">満点 '+max+" 点</text>";
+  svg.setAttribute("viewBox","0 0 720 180");
+  svg.innerHTML = s;
+}
+
+/* ===== AIに渡す「事実」（アプリ本体と同じ形。名前は入れない） ===== */
+function buildFacts(r){
+  var items = r.items.map(function(i){
+    var o = { 項目: i.label, 記録: i.record==null ? "未入力" : formatRecord(i.key,i.record), 得点: i.score };
+    if(i.cmp){
+      /* 「平均くらい」のときは平均の数字を渡さない（AIが自分で判定し直して画面と食い違うため） */
+      if(i.cmp.band==="around"){ o["平均と比べて"] = BAND_TEXT[i.cmp.band]; }
+      else { o["全国平均"] = formatRecord(i.key, round1(i.cmp.stat.mean)); o["平均と比べて"] = BAND_TEXT[i.cmp.band]; }
+    }
+    return o;
+  });
+  var body = {
+    検査: "文部科学省 新体力テスト（" + r.bandLabel + "）",
+    年齢: r.age,
+    性別: r.sex==="male" ? "男子" : "女子",
+    合計点: r.total,
+    満点: r.maxTotal,
+    総合評価: r.grade || "未確定（未入力の項目があるため）",
+    総合評価の意味: "A〜Eの5段階で、Aがいちばん高い",
+    体力年齢: r.fitnessAge,
+    項目: items,
+    未入力の項目: r.missing.length ? r.missing : null
+  };
+  body["全国平均との比較"] = r.totalCmp ? {
+    学年: GRADE_LABEL[r.surveyGrade],
+    全国平均の合計点: round1(r.totalCmp.stat.mean),
+    比べて: BAND_TEXT[r.totalCmp.band],
+    およその上位パーセント: Math.round(r.totalCmp.topPercent),
+    出典: "スポーツ庁 " + DATA.SURVEY_NAME
+  } : "この年齢は調査の対象（小学5年・中学2年）ではないので比較しない";
+  return { 心: "未入力（心理的競技能力診断検査の結果なし）", 技: "未入力（骨格分析の点数なし）", 体: body };
+}
+
+/* ===== 送る ===== */
+function say(msg, ok){
+  var el = $("sendMsg");
+  el.textContent = msg;
+  el.className = "send-msg " + (ok ? "ok" : "ng");
+}
+function onSend(){
+  var name = $("name").value.trim();
+  var r = compute();
+  if(!name){ say("名前を入れてください。", false); $("name").focus(); return; }
+  if(!r){ say("年齢が要項の対象（6〜64歳）ではありません。", false); return; }
+  if(!r.complete){ say("まだ入っていない項目があります：" + r.missing.join("・"), false); return; }
+
+  var rec = {
+    method: "shintairyoku",
+    name: name,
+    sex: r.sex, age: r.age, band: r.band, cardio: r.cardio,
+    total: r.total, maxTotal: r.maxTotal, grade: r.grade, fitnessAge: r.fitnessAge, score100: r.score100,
+    items: r.items.map(function(i){
+      return { key:i.key, label:i.label, record:i.record,
+               recordText: i.record==null ? "" : formatRecord(i.key,i.record), score:i.score };
+    }),
+    note: $("memo").value.trim(),
+    at: new Date().toISOString()
+  };
+  /*__SEND_START__*/
+  try{
+    localStorage.setItem("kendo_fitness", JSON.stringify(rec));
+  }catch(e){
+    say("この端末に保存できませんでした。ブラウザの設定で保存が禁止されている可能性があります。", false);
+    return;
+  }
+  say("送りました（" + name + "・合計 " + r.total + " 点／" + (r.grade||"—") + "）。剣道AIコーチの画面に戻ってください。", true);
+  if(window.opener){ setTimeout(function(){ window.close(); }, 1500); }
+  /*__SEND_END__*/
+}
+
+/* ===== 起動 ===== */
+function reset(){
+  var band = currentBand();
+  if(!band) return;
+  itemsFor(band, currentCardio()).forEach(function(k){
+    FIELDS[k].forEach(function(f){
+      var el = document.getElementById("f_"+k+"_"+f[0]);
+      if(el) el.value = "";
+    });
+  });
+  renderAll();
+}
+function fillSample(){
+  var band = currentBand();
+  if(!band) return;
+  itemsFor(band, currentCardio()).forEach(function(k){
+    FIELDS[k].forEach(function(f){
+      var el = document.getElementById("f_"+k+"_"+f[0]);
+      if(el && SAMPLE[k] && SAMPLE[k][f[0]]!=null) el.value = SAMPLE[k][f[0]];
+    });
+  });
+  renderAll();
+}
+function rebuild(){ buildForm(); renderAll(); }
+
+$("age").addEventListener("input", rebuild);
+$("sex").addEventListener("change", renderAll);
+$("cardio").addEventListener("change", rebuild);
+$("btnSample").addEventListener("click", fillSample);
+$("btnClear").addEventListener("click", reset);
+$("btnSend").addEventListener("click", onSend);
+
+rebuild();
+/*__EXTRA__*/
+})();
+</script>
+</body>
+</html>
