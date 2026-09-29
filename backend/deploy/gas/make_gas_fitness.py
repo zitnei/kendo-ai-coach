@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 TEMPLATE = os.path.join(HERE, "fitness", "template.html")
 DUMP_TS = os.path.join(HERE, "fitness", "dump_tables.ts")
-MENTAL = os.path.join(ROOT, "frontend", "public", "mental-check.html")
+STYLE = os.path.join(HERE, "shared", "style.css")
 OUT_WEB = os.path.join(ROOT, "frontend", "public", "fitness-check.html")
 OUT_GAS = os.path.join(HERE, "karada", "index.html")
 ESBUILD = os.path.join(ROOT, "frontend", "node_modules", ".bin", "esbuild.cmd" if os.name == "nt" else "esbuild")
@@ -104,12 +104,8 @@ def tables_json() -> str:
 
 
 def style_block() -> str:
-    """心のシートの <style>…</style>（最初のもの）をそのまま借りる"""
-    html = io.open(MENTAL, encoding="utf-8").read()
-    m = re.search(r"<style>.*?</style>", html, re.S)
-    if not m:
-        raise SystemExit("mental-check.html の <style> が見つかりません。")
-    return m.group(0)
+    """記録シート共通のスタイル（shared/style.css）を埋め込む"""
+    return "<style>\n" + io.open(STYLE, encoding="utf-8").read() + "</style>"
 
 
 def build(template: str, *, gas: bool) -> str:

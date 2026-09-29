@@ -6,14 +6,16 @@
 
 | フォルダ | 何のサイト | GASに貼るファイル |
 |---|---|---|
-| `kokoro/` | 心（心理的競技能力診断検査・52問） | `Code.gs` と `index.html` |
+| `kokoro20/` | 心の自己チェック（20問・5領域／剣道AIコーチの独自版） | `Code.gs` と `index.html` |
 | `karada/` | 体（文部科学省 新体力テスト） | `Code.gs` と `index.html` |
+| `kokoro/` | **引退予定**：市販の検査（52問）をもとにしたもの。著作権の心配があるため、`kokoro20/` に置きかえる | — |
 
 ## 作りなおし方（数字や質問を直したとき）
 
 ```
-py make_gas.py           # 心   … frontend/public/mental-check.html から作る
+py make_gas_mind20.py    # 心   … mind20/template.html（質問も独自）から作る
 py make_gas_fitness.py   # 体   … frontend/src/lib の採点表・全国平均から作る
+py make_gas.py           # 心（旧52問）… 引退予定
 ```
 
 - **点数の表はアプリ本体にしかありません。** `make_gas_fitness.py` は
@@ -21,7 +23,7 @@ py make_gas_fitness.py   # 体   … frontend/src/lib の採点表・全国平�
   表を直すときは本体を直し、このスクリプトを実行しなおしてください（手で index.html を直さない）。
 - 体は、アプリから開く用の `frontend/public/fitness-check.html` も同時に作られます。
   ちがいは「送る」ところだけで、採点・グラフはまったく同じです。
-- 見た目（CSS）は `frontend/public/mental-check.html` のものを借りています。
+- 見た目（CSS）は `shared/style.css` に置いてあり、心・体どちらのシートも同じものを使います。
 
 ## GAS への入れ方
 
@@ -39,3 +41,6 @@ py make_gas_fitness.py   # 体   … frontend/src/lib の採点表・全国平�
 - 体：中学2年・男子の記録を入れ、採点・総合評価・全国平均との比較が
   アプリ本体の計算と1点もずれないことを確かめました（2026-09-29）。
 - 体：サーバーに送って、AIコメントと受検コードが返ることを確かめました（19秒）。
+
+- 心（20問）：記入例で採点・図1・図2が出ること、サーバーに送るとAIコメントと受検コードが
+  返ることを確かめました（2026-09-29、6.8秒）。

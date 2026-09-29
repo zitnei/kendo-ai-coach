@@ -1,0 +1,234 @@
+/* 剣道AIコーチの記録シート共通のスタイル。
+   もとは心のシート（mental-check.html）で作ったもの。
+   心・体のシートは make_gas_*.py がこのファイルを読み込んで埋め込む。 */
+:root{
+  --paper:#ffffff;
+  --panel:#f6f7f9;
+  --panel-2:#eef0f4;
+  --ink:#1a1d23;
+  --ink-2:#4a5160;
+  --ink-3:#7c8496;
+  --rule:#d7dbe3;
+  --rule-2:#e8eaef;
+  --ai:#22406e;
+  --ai-soft:#e6ebf4;
+  --shu:#b0442c;
+  --shu-soft:#f7ebe7;
+  --focus:#22406e;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --sans: "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+  --serif: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--paper); color:var(--ink);
+  font-family:var(--sans); font-size:15px; line-height:1.85;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:960px; margin:0 auto; padding-inline:20px; padding-block:0 72px}
+
+/* ---------- header ---------- */
+header.masthead{
+  border-bottom:2px solid var(--ink);
+  padding-block:44px 22px; margin-bottom:40px;
+}
+.eyebrow{
+  font-size:12px; letter-spacing:.22em; color:var(--shu);
+  font-weight:700; margin:0 0 14px;
+}
+h1{
+  font-family:var(--serif); font-weight:700;
+  font-size:clamp(26px,5.2vw,40px); line-height:1.3; letter-spacing:.04em;
+  margin:0 0 10px; text-wrap:balance;
+}
+.subtitle{font-size:14px; color:var(--ink-2); margin:0}
+.masthead-meta{
+  display:flex; flex-wrap:wrap; gap:8px 22px; margin-top:18px;
+  font-size:12.5px; color:var(--ink-3); letter-spacing:.04em;
+}
+
+/* ---------- sections ---------- */
+section{margin-block:0 60px; scroll-margin-top:16px}
+.sec-head{display:flex; align-items:baseline; gap:14px; border-bottom:1px solid var(--ink); padding-bottom:8px; margin-bottom:6px; flex-wrap:wrap}
+.sec-num{
+  font-family:var(--serif); font-size:13px; letter-spacing:.18em;
+  color:var(--shu); font-weight:700; white-space:nowrap;
+}
+h2{font-family:var(--serif); font-size:clamp(19px,3.4vw,24px); font-weight:700; letter-spacing:.06em; margin:0; text-wrap:balance}
+.sec-sub{font-size:13px; color:var(--ink-3); margin:10px 0 24px}
+
+/* ---------- nav ---------- */
+nav.toc{
+  display:flex; flex-wrap:wrap; gap:6px; margin-bottom:44px;
+}
+nav.toc a{
+  font-size:12.5px; letter-spacing:.05em; text-decoration:none;
+  color:var(--ai); border:1px solid var(--rule); border-radius:2px;
+  padding:5px 11px; background:var(--paper);
+}
+nav.toc a:hover{background:var(--ai-soft); border-color:var(--ai)}
+
+/* ---------- program list ---------- */
+.program{display:grid; gap:0; border-top:1px solid var(--rule-2)}
+.program > div{
+  display:grid; grid-template-columns:200px 1fr; gap:4px 22px;
+  padding:13px 2px; border-bottom:1px solid var(--rule-2);
+}
+.program dt, .prog-name{
+  font-family:var(--serif); font-weight:700; font-size:15px; letter-spacing:.04em;
+}
+.prog-name .no{color:var(--shu); margin-right:.5em; font-variant-numeric:tabular-nums}
+.prog-desc{font-size:14px; color:var(--ink-2)}
+@media (max-width:620px){ .program > div{grid-template-columns:1fr} }
+
+/* ---------- legend ---------- */
+.legend{
+  background:var(--panel); border:1px solid var(--rule); border-radius:3px;
+  padding:16px 18px; margin-bottom:26px;
+}
+.legend h3{font-family:var(--serif); font-size:14px; margin:0 0 12px; letter-spacing:.08em}
+.legend ol{margin:0; padding:0; list-style:none; display:grid; gap:6px;
+  grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); font-size:13px}
+.legend li{display:flex; gap:9px; align-items:baseline}
+.lv{
+  flex:none; width:22px; height:22px; border:1.5px solid var(--ai); border-radius:50%;
+  display:grid; place-items:center; font-size:12px; font-weight:700; color:var(--ai);
+  font-variant-numeric:tabular-nums;
+}
+
+/* ---------- toolbar ---------- */
+.toolbar{
+  display:flex; flex-wrap:wrap; align-items:center; gap:10px;
+  margin-bottom:20px; padding:12px 0; border-block:1px solid var(--rule-2);
+}
+button{
+  font-family:inherit; font-size:13px; letter-spacing:.05em; cursor:pointer;
+  border:1px solid var(--ai); background:var(--paper); color:var(--ai);
+  padding:7px 15px; border-radius:2px;
+}
+button:hover{background:var(--ai-soft)}
+button.primary{background:var(--ai); color:#fff}
+button.primary:hover{background:#1a3159}
+:focus-visible{outline:2px solid var(--focus); outline-offset:2px}
+.progress{margin-left:auto; font-size:13px; color:var(--ink-2); font-variant-numeric:tabular-nums}
+.progress b{color:var(--ink); font-weight:700}
+.samplenote{
+  font-size:12.5px; color:var(--shu); background:var(--shu-soft);
+  border-left:3px solid var(--shu); padding:8px 12px; margin-bottom:18px;
+}
+
+/* ---------- question sheet ---------- */
+.qsheet{border-top:1px solid var(--rule)}
+.qrow{
+  display:grid; grid-template-columns:34px 1fr 260px; align-items:center;
+  gap:6px 14px; padding:9px 2px; border-bottom:1px solid var(--rule-2);
+}
+.qrow:hover{background:var(--panel)}
+.qrow.answered .qno{color:var(--ai)}
+.qno{
+  font-variant-numeric:tabular-nums; font-weight:700; font-size:13px;
+  color:var(--ink-3); text-align:right;
+}
+.qtext{font-size:14px; line-height:1.7}
+.opts{display:flex; gap:4px; justify-content:flex-end}
+.opts label{
+  position:relative; width:44px; height:34px; display:grid; place-items:center;
+  border:1px solid var(--rule); border-radius:2px; cursor:pointer;
+  font-size:13px; font-variant-numeric:tabular-nums; color:var(--ink-3); background:var(--paper);
+}
+.opts label:hover{border-color:var(--ai); color:var(--ai)}
+.opts input{position:absolute; opacity:0; width:100%; height:100%; margin:0; cursor:pointer}
+.opts label span{
+  position:absolute; inset:0; display:grid; place-items:center; border-radius:1px;
+  pointer-events:none;
+}
+.opts input:checked + span{
+  background:var(--ai); color:#fff; font-weight:700;
+}
+.opts input:focus-visible + span, .opts input:focus-visible{outline:2px solid var(--focus); outline-offset:1px}
+@media (max-width:720px){
+  .qrow{grid-template-columns:30px 1fr}
+  .opts{grid-column:1 / -1; justify-content:flex-start; padding-left:30px}
+  .opts label{flex:1; max-width:60px}
+}
+
+/* ---------- charts ---------- */
+.chart-card{
+  border:1px solid var(--rule); border-radius:3px; background:var(--paper);
+  padding:20px 16px; margin-bottom:20px;
+}
+.chart-scroll{overflow-x:auto}
+svg{display:block; max-width:100%; height:auto; margin-inline:auto}
+.fig-cap{
+  font-family:var(--serif); font-size:14px; font-weight:700; letter-spacing:.08em;
+  margin:0 0 14px; padding-left:10px; border-left:3px solid var(--shu);
+}
+
+/* ---------- score table ---------- */
+.tbl-scroll{overflow-x:auto; border:1px solid var(--rule); border-radius:3px}
+table{border-collapse:collapse; width:100%; min-width:620px; font-size:13px}
+th,td{border:1px solid var(--rule-2); padding:6px 8px; text-align:center; font-variant-numeric:tabular-nums}
+thead th{background:var(--panel-2); font-weight:700; font-size:12px; letter-spacing:.06em}
+th.factor{
+  writing-mode:vertical-rl; text-orientation:upright; letter-spacing:.18em;
+  background:var(--panel); font-family:var(--serif); font-size:13px; white-space:nowrap; padding:8px 4px;
+}
+td.scale{text-align:left; white-space:nowrap; font-weight:500}
+td.scale .n{color:var(--ink-3); margin-right:.4em}
+.cell-items{letter-spacing:.18em; color:var(--ink-3); font-family:var(--mono); font-size:12px}
+.cell-items b{color:var(--ai); font-weight:700; border-bottom:2px solid var(--ai)}
+td.sub{background:var(--panel); font-weight:700}
+td.tot{background:var(--ai-soft); font-weight:700; color:var(--ai)}
+tr.lie td{background:var(--shu-soft)}
+tr.lie td.sub{background:#f0ddd8; color:var(--shu)}
+tfoot td{background:var(--ink); color:#fff; font-weight:700; letter-spacing:.08em}
+.note{font-size:12.5px; color:var(--ink-3); margin-top:12px}
+
+/* ---------- descriptions ---------- */
+.defs{
+  columns:2; column-gap:34px; font-size:13.5px; margin:0; padding:0; list-style:none;
+}
+.defs li{break-inside:avoid; margin-bottom:9px; padding-left:2.2em; text-indent:-2.2em}
+.defs b{font-family:var(--serif); font-weight:700; color:var(--ai)}
+@media (max-width:640px){ .defs{columns:1} }
+.star{font-family:var(--serif); font-weight:700; margin:0 0 16px; font-size:14px; letter-spacing:.04em}
+
+/* ---------- form cta ---------- */
+.cta{
+  border:1px solid var(--ai); border-radius:3px; background:var(--ai-soft);
+  padding:22px 24px; display:flex; flex-wrap:wrap; gap:16px; align-items:center; justify-content:space-between;
+}
+.cta p{margin:0; font-size:13.5px; color:var(--ink-2); max-width:56ch}
+.cta strong{display:block; font-family:var(--serif); font-size:16px; color:var(--ink); margin-bottom:4px; letter-spacing:.04em}
+.cta a{
+  flex:none; text-decoration:none; background:var(--ai); color:#fff;
+  padding:10px 20px; border-radius:2px; font-size:13.5px; letter-spacing:.05em;
+}
+.cta a:hover{background:#1a3159}
+
+/* ---------- 名前・送信 ---------- */
+.who{display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:0 0 22px;
+  padding:14px 16px; border:1px solid var(--rule); border-radius:3px; background:var(--panel)}
+.who label{font-family:var(--serif); font-weight:700; font-size:14px; letter-spacing:.06em}
+.req{font-family:var(--sans); font-size:11px; color:var(--shu); border:1px solid var(--shu);
+  border-radius:2px; padding:0 4px; margin-left:4px; letter-spacing:0; vertical-align:1px}
+.who input, .send-body textarea{
+  font:inherit; font-size:15px; border:1px solid var(--rule); border-radius:2px;
+  padding:7px 10px; background:var(--paper); color:var(--ink)}
+.who input{flex:1; min-width:200px; max-width:320px}
+.send-body{flex:1; min-width:260px}
+.send-body textarea{width:100%; resize:vertical; margin-top:4px}
+.note-label{display:block; font-size:13px; color:var(--ink-2); margin-top:12px}
+button.big{font-size:15px; padding:12px 26px}
+.send-msg{margin:10px 0 0; font-size:13.5px; font-weight:700; min-height:1.5em}
+.send-msg.ok{color:#2f6b3a}
+.send-msg.ng{color:var(--shu)}
+
+footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color:var(--ink-3)}
+
+@media print{
+  nav.toc,.toolbar,.cta{display:none}
+  body{font-size:11px}
+  section{break-inside:avoid}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important; animation:none!important}}

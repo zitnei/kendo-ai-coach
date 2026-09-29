@@ -1,0 +1,113 @@
+# -*- coding: utf-8 -*-
+"""心の自己チェック（20問・5領域）のページを作る。
+
+  py make_gas_mind20.py
+    → frontend/public/kokoro-check.html  … アプリから開く用（この端末に保存）
+    → kokoro20/index.html                … GAS用（送るとAIコメントと受検コードが返る）
+
+質問・領域・めやすは剣道AIコーチが独自に作ったもの（mind20/template.html の中）。
+市販の心理検査の質問文は使っていない。
+"""
+import io
+import os
+import re
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
+TEMPLATE = os.path.join(HERE, "mind20", "template.html")
+STYLE = os.path.join(HERE, "shared", "style.css")
+OUT_WEB = os.path.join(ROOT, "frontend", "public", "kokoro-check.html")
+OUT_GAS = os.path.join(HERE, "kokoro20", "index.html")
+
+GAS_SEND = '''  // ここから GAS 版。結果を送り、受検コードとAIコメントを受け取って表示する
+  var btn = document.getElementById("btnSend");
+  btn.disabled = true;
+  say("送っています…（AIのコメントを作るので10〜20秒かかります）", true);
+
+  google.script.run
+    .withSuccessHandler(function(res){
+      btn.disabled = false;
+      if(!res || !res.ok){
+        say((res && res.error) ? res.error : "送れませんでした。もう一度お試しください。", false);
+        return;
+      }
+      say("送りました（" + name + "・合計 " + r.total + " 点）。", true);
+      showResult(res);
+    })
+    .withFailureHandler(function(err){
+      btn.disabled = false;
+      say("送れませんでした（" + err + "）。通信の状態をご確認ください。", false);
+    })
+    .submit(rec, buildFacts(r));
+'''
+
+GAS_RESULTBOX = '''<div id="gasResult" style="display:none;margin-top:12px">
+        <p style="margin:0 0 6px">受検コード：<b id="gasCode" style="font-size:1.4em;letter-spacing:.08em"></b></p>
+        <p style="margin:0 0 10px;font-size:.9em;color:#555">
+          このコードを剣道AIコーチのアップロード画面に入れると、この結果がそのまま入ります。
+        </p>
+        <div id="gasComments"></div>
+      </div>'''
+
+GAS_FOOTNOTE = ("送信すると、答えと結果は記録用のスプレッドシートと剣道AIコーチのサーバーに保存されます"
+                "（AIには名前を渡しません）。")
+WEB_FOOTNOTE = "答えはこの端末のブラウザにだけ保存され、サーバーには送られません。"
+
+GAS_EXTRA = '''
+/* ---------- GAS 版: 受検コードとAIコメントを出す ---------- */
+window.showResult = function(res){
+  var box = document.getElementById("gasResult");
+  document.getElementById("gasCode").textContent = res.code || "";
+  var labels = {mental:"心（メンタル）", fitness:"体（体力）", technique:"技（骨格）", overall:"総合"};
+  var order = ["mental", "technique", "fitness", "overall"];
+  var html = "";
+  for(var i=0;i<order.length;i++){
+    var k = order[i], t = res.comments && res.comments[k];
+    if(!t) continue;
+    html += '<div style="background:#eef2f8;border:1px solid #d3dbe8;border-radius:10px;padding:10px 12px;margin-bottom:8px">'
+          + '<p style="margin:0 0 4px;font-weight:700;color:#22406e">AIコーチ（' + labels[k] + '）</p>'
+          + '<p style="margin:0;line-height:1.7">' + esc(t) + '</p></div>';
+  }
+  if(html){
+    html += '<p style="margin:4px 0 0;font-size:.8em;color:#777">'
+          + '※ この文章はAIが書いています。点数は上の採点表のとおりで、それ以外の数字や事実が入っていた場合は表示しない仕組みです。</p>';
+  }else{
+    html = '<p style="color:#777">AIのコメントは今回作れませんでした（時間をおくと出ることがあります）。採点・図1・図2はそのままご覧いただけます。</p>';
+  }
+  document.getElementById("gasComments").innerHTML = html;
+  box.style.display = "block";
+  box.scrollIntoView({behavior:"smooth", block:"start"});
+};
+'''
+
+
+def build(template: str, *, gas: bool) -> str:
+    css = io.open(STYLE, encoding="utf-8").read()
+    html = template.replace("<!--__STYLE__-->", "<style>\n" + css + "</style>")
+    if gas:
+        html = re.sub(r"  /\*__SEND_START__\*/.*?  /\*__SEND_END__\*/\n", GAS_SEND, html, flags=re.S)
+        html = html.replace("<!--__RESULTBOX__-->", GAS_RESULTBOX)
+        html = html.replace("<!--__FOOTNOTE__-->", GAS_FOOTNOTE)
+        html = html.replace("/*__EXTRA__*/", GAS_EXTRA)
+    else:
+        html = html.replace("  /*__SEND_START__*/\n", "").replace("  /*__SEND_END__*/\n", "")
+        html = html.replace("<!--__RESULTBOX__-->", "")
+        html = html.replace("<!--__FOOTNOTE__-->", WEB_FOOTNOTE)
+        html = html.replace("/*__EXTRA__*/", "")
+    for left in ("__STYLE__", "__SEND_START__", "__RESULTBOX__", "__FOOTNOTE__", "__EXTRA__"):
+        if left in html:
+            raise SystemExit("差し替えが残っています: " + left)
+    return html
+
+
+def main() -> None:
+    template = io.open(TEMPLATE, encoding="utf-8").read()
+    for path, gas in ((OUT_WEB, False), (OUT_GAS, True)):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        html = build(template, gas=gas)
+        io.open(path, "w", encoding="utf-8", newline="\n").write(html)
+        print("作りました:", path, "({}行, {}KB)".format(len(html.splitlines()), round(len(html.encode()) / 1024)))
+
+
+if __name__ == "__main__":
+    main()

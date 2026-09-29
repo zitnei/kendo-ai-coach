@@ -1,0 +1,733 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>剣道AIコーチ｜心の自己チェック</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+</head>
+<body>
+<style>
+/* 剣道AIコーチの記録シート共通のスタイル。
+   もとは心のシート（mental-check.html）で作ったもの。
+   心・体のシートは make_gas_*.py がこのファイルを読み込んで埋め込む。 */
+:root{
+  --paper:#ffffff;
+  --panel:#f6f7f9;
+  --panel-2:#eef0f4;
+  --ink:#1a1d23;
+  --ink-2:#4a5160;
+  --ink-3:#7c8496;
+  --rule:#d7dbe3;
+  --rule-2:#e8eaef;
+  --ai:#22406e;
+  --ai-soft:#e6ebf4;
+  --shu:#b0442c;
+  --shu-soft:#f7ebe7;
+  --focus:#22406e;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --sans: "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+  --serif: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--paper); color:var(--ink);
+  font-family:var(--sans); font-size:15px; line-height:1.85;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:960px; margin:0 auto; padding-inline:20px; padding-block:0 72px}
+
+/* ---------- header ---------- */
+header.masthead{
+  border-bottom:2px solid var(--ink);
+  padding-block:44px 22px; margin-bottom:40px;
+}
+.eyebrow{
+  font-size:12px; letter-spacing:.22em; color:var(--shu);
+  font-weight:700; margin:0 0 14px;
+}
+h1{
+  font-family:var(--serif); font-weight:700;
+  font-size:clamp(26px,5.2vw,40px); line-height:1.3; letter-spacing:.04em;
+  margin:0 0 10px; text-wrap:balance;
+}
+.subtitle{font-size:14px; color:var(--ink-2); margin:0}
+.masthead-meta{
+  display:flex; flex-wrap:wrap; gap:8px 22px; margin-top:18px;
+  font-size:12.5px; color:var(--ink-3); letter-spacing:.04em;
+}
+
+/* ---------- sections ---------- */
+section{margin-block:0 60px; scroll-margin-top:16px}
+.sec-head{display:flex; align-items:baseline; gap:14px; border-bottom:1px solid var(--ink); padding-bottom:8px; margin-bottom:6px; flex-wrap:wrap}
+.sec-num{
+  font-family:var(--serif); font-size:13px; letter-spacing:.18em;
+  color:var(--shu); font-weight:700; white-space:nowrap;
+}
+h2{font-family:var(--serif); font-size:clamp(19px,3.4vw,24px); font-weight:700; letter-spacing:.06em; margin:0; text-wrap:balance}
+.sec-sub{font-size:13px; color:var(--ink-3); margin:10px 0 24px}
+
+/* ---------- nav ---------- */
+nav.toc{
+  display:flex; flex-wrap:wrap; gap:6px; margin-bottom:44px;
+}
+nav.toc a{
+  font-size:12.5px; letter-spacing:.05em; text-decoration:none;
+  color:var(--ai); border:1px solid var(--rule); border-radius:2px;
+  padding:5px 11px; background:var(--paper);
+}
+nav.toc a:hover{background:var(--ai-soft); border-color:var(--ai)}
+
+/* ---------- program list ---------- */
+.program{display:grid; gap:0; border-top:1px solid var(--rule-2)}
+.program > div{
+  display:grid; grid-template-columns:200px 1fr; gap:4px 22px;
+  padding:13px 2px; border-bottom:1px solid var(--rule-2);
+}
+.program dt, .prog-name{
+  font-family:var(--serif); font-weight:700; font-size:15px; letter-spacing:.04em;
+}
+.prog-name .no{color:var(--shu); margin-right:.5em; font-variant-numeric:tabular-nums}
+.prog-desc{font-size:14px; color:var(--ink-2)}
+@media (max-width:620px){ .program > div{grid-template-columns:1fr} }
+
+/* ---------- legend ---------- */
+.legend{
+  background:var(--panel); border:1px solid var(--rule); border-radius:3px;
+  padding:16px 18px; margin-bottom:26px;
+}
+.legend h3{font-family:var(--serif); font-size:14px; margin:0 0 12px; letter-spacing:.08em}
+.legend ol{margin:0; padding:0; list-style:none; display:grid; gap:6px;
+  grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); font-size:13px}
+.legend li{display:flex; gap:9px; align-items:baseline}
+.lv{
+  flex:none; width:22px; height:22px; border:1.5px solid var(--ai); border-radius:50%;
+  display:grid; place-items:center; font-size:12px; font-weight:700; color:var(--ai);
+  font-variant-numeric:tabular-nums;
+}
+
+/* ---------- toolbar ---------- */
+.toolbar{
+  display:flex; flex-wrap:wrap; align-items:center; gap:10px;
+  margin-bottom:20px; padding:12px 0; border-block:1px solid var(--rule-2);
+}
+button{
+  font-family:inherit; font-size:13px; letter-spacing:.05em; cursor:pointer;
+  border:1px solid var(--ai); background:var(--paper); color:var(--ai);
+  padding:7px 15px; border-radius:2px;
+}
+button:hover{background:var(--ai-soft)}
+button.primary{background:var(--ai); color:#fff}
+button.primary:hover{background:#1a3159}
+:focus-visible{outline:2px solid var(--focus); outline-offset:2px}
+.progress{margin-left:auto; font-size:13px; color:var(--ink-2); font-variant-numeric:tabular-nums}
+.progress b{color:var(--ink); font-weight:700}
+.samplenote{
+  font-size:12.5px; color:var(--shu); background:var(--shu-soft);
+  border-left:3px solid var(--shu); padding:8px 12px; margin-bottom:18px;
+}
+
+/* ---------- question sheet ---------- */
+.qsheet{border-top:1px solid var(--rule)}
+.qrow{
+  display:grid; grid-template-columns:34px 1fr 260px; align-items:center;
+  gap:6px 14px; padding:9px 2px; border-bottom:1px solid var(--rule-2);
+}
+.qrow:hover{background:var(--panel)}
+.qrow.answered .qno{color:var(--ai)}
+.qno{
+  font-variant-numeric:tabular-nums; font-weight:700; font-size:13px;
+  color:var(--ink-3); text-align:right;
+}
+.qtext{font-size:14px; line-height:1.7}
+.opts{display:flex; gap:4px; justify-content:flex-end}
+.opts label{
+  position:relative; width:44px; height:34px; display:grid; place-items:center;
+  border:1px solid var(--rule); border-radius:2px; cursor:pointer;
+  font-size:13px; font-variant-numeric:tabular-nums; color:var(--ink-3); background:var(--paper);
+}
+.opts label:hover{border-color:var(--ai); color:var(--ai)}
+.opts input{position:absolute; opacity:0; width:100%; height:100%; margin:0; cursor:pointer}
+.opts label span{
+  position:absolute; inset:0; display:grid; place-items:center; border-radius:1px;
+  pointer-events:none;
+}
+.opts input:checked + span{
+  background:var(--ai); color:#fff; font-weight:700;
+}
+.opts input:focus-visible + span, .opts input:focus-visible{outline:2px solid var(--focus); outline-offset:1px}
+@media (max-width:720px){
+  .qrow{grid-template-columns:30px 1fr}
+  .opts{grid-column:1 / -1; justify-content:flex-start; padding-left:30px}
+  .opts label{flex:1; max-width:60px}
+}
+
+/* ---------- charts ---------- */
+.chart-card{
+  border:1px solid var(--rule); border-radius:3px; background:var(--paper);
+  padding:20px 16px; margin-bottom:20px;
+}
+.chart-scroll{overflow-x:auto}
+svg{display:block; max-width:100%; height:auto; margin-inline:auto}
+.fig-cap{
+  font-family:var(--serif); font-size:14px; font-weight:700; letter-spacing:.08em;
+  margin:0 0 14px; padding-left:10px; border-left:3px solid var(--shu);
+}
+
+/* ---------- score table ---------- */
+.tbl-scroll{overflow-x:auto; border:1px solid var(--rule); border-radius:3px}
+table{border-collapse:collapse; width:100%; min-width:620px; font-size:13px}
+th,td{border:1px solid var(--rule-2); padding:6px 8px; text-align:center; font-variant-numeric:tabular-nums}
+thead th{background:var(--panel-2); font-weight:700; font-size:12px; letter-spacing:.06em}
+th.factor{
+  writing-mode:vertical-rl; text-orientation:upright; letter-spacing:.18em;
+  background:var(--panel); font-family:var(--serif); font-size:13px; white-space:nowrap; padding:8px 4px;
+}
+td.scale{text-align:left; white-space:nowrap; font-weight:500}
+td.scale .n{color:var(--ink-3); margin-right:.4em}
+.cell-items{letter-spacing:.18em; color:var(--ink-3); font-family:var(--mono); font-size:12px}
+.cell-items b{color:var(--ai); font-weight:700; border-bottom:2px solid var(--ai)}
+td.sub{background:var(--panel); font-weight:700}
+td.tot{background:var(--ai-soft); font-weight:700; color:var(--ai)}
+tr.lie td{background:var(--shu-soft)}
+tr.lie td.sub{background:#f0ddd8; color:var(--shu)}
+tfoot td{background:var(--ink); color:#fff; font-weight:700; letter-spacing:.08em}
+.note{font-size:12.5px; color:var(--ink-3); margin-top:12px}
+
+/* ---------- descriptions ---------- */
+.defs{
+  columns:2; column-gap:34px; font-size:13.5px; margin:0; padding:0; list-style:none;
+}
+.defs li{break-inside:avoid; margin-bottom:9px; padding-left:2.2em; text-indent:-2.2em}
+.defs b{font-family:var(--serif); font-weight:700; color:var(--ai)}
+@media (max-width:640px){ .defs{columns:1} }
+.star{font-family:var(--serif); font-weight:700; margin:0 0 16px; font-size:14px; letter-spacing:.04em}
+
+/* ---------- form cta ---------- */
+.cta{
+  border:1px solid var(--ai); border-radius:3px; background:var(--ai-soft);
+  padding:22px 24px; display:flex; flex-wrap:wrap; gap:16px; align-items:center; justify-content:space-between;
+}
+.cta p{margin:0; font-size:13.5px; color:var(--ink-2); max-width:56ch}
+.cta strong{display:block; font-family:var(--serif); font-size:16px; color:var(--ink); margin-bottom:4px; letter-spacing:.04em}
+.cta a{
+  flex:none; text-decoration:none; background:var(--ai); color:#fff;
+  padding:10px 20px; border-radius:2px; font-size:13.5px; letter-spacing:.05em;
+}
+.cta a:hover{background:#1a3159}
+
+/* ---------- 名前・送信 ---------- */
+.who{display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:0 0 22px;
+  padding:14px 16px; border:1px solid var(--rule); border-radius:3px; background:var(--panel)}
+.who label{font-family:var(--serif); font-weight:700; font-size:14px; letter-spacing:.06em}
+.req{font-family:var(--sans); font-size:11px; color:var(--shu); border:1px solid var(--shu);
+  border-radius:2px; padding:0 4px; margin-left:4px; letter-spacing:0; vertical-align:1px}
+.who input, .send-body textarea{
+  font:inherit; font-size:15px; border:1px solid var(--rule); border-radius:2px;
+  padding:7px 10px; background:var(--paper); color:var(--ink)}
+.who input{flex:1; min-width:200px; max-width:320px}
+.send-body{flex:1; min-width:260px}
+.send-body textarea{width:100%; resize:vertical; margin-top:4px}
+.note-label{display:block; font-size:13px; color:var(--ink-2); margin-top:12px}
+button.big{font-size:15px; padding:12px 26px}
+.send-msg{margin:10px 0 0; font-size:13.5px; font-weight:700; min-height:1.5em}
+.send-msg.ok{color:#2f6b3a}
+.send-msg.ng{color:var(--shu)}
+
+footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color:var(--ink-3)}
+
+@media print{
+  nav.toc,.toolbar,.cta{display:none}
+  body{font-size:11px}
+  section{break-inside:avoid}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important; animation:none!important}}
+</style>
+<style>
+.summary{display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); margin-bottom:22px}
+.sum-card{border:1px solid var(--rule); border-radius:3px; padding:14px 16px; background:var(--panel)}
+.sum-card h3{font-family:var(--serif); font-size:13px; letter-spacing:.1em; margin:0 0 6px; color:var(--ink-3); font-weight:700}
+.sum-card .v{font-family:var(--serif); font-size:28px; font-weight:700; line-height:1.2; color:var(--ai); font-variant-numeric:tabular-nums}
+.sum-card .s{font-size:12.5px; color:var(--ink-3)}
+.rev{font-size:11px; color:var(--shu); border:1px solid var(--shu); border-radius:2px; padding:0 4px; margin-left:6px; vertical-align:1px}
+.warn{font-size:12.5px; color:var(--shu); background:var(--shu-soft);
+  border-left:3px solid var(--shu); padding:8px 12px; margin:0 0 18px}
+.area-head{font-family:var(--serif); font-weight:700; font-size:15px; letter-spacing:.06em;
+  background:var(--panel-2); padding:8px 10px; border-bottom:1px solid var(--rule); margin-top:0}
+.area-head .n{color:var(--shu); margin-right:.5em}
+.area-head .d{font-family:var(--sans); font-weight:400; font-size:12.5px; color:var(--ink-3); margin-left:.6em}
+</style>
+
+<div class="wrap">
+
+<header class="masthead">
+  <p class="eyebrow">剣道AIコーチ ／ 心のふりかえり</p>
+  <h1>心の自己チェック</h1>
+  <p class="subtitle">稽古と試合の場面を思いうかべて答える、20問のふりかえりシートです。</p>
+  <div class="masthead-meta">
+    <span>20問・5つの領域</span>
+    <span>約3分</span>
+    <span>小学生〜一般</span>
+  </div>
+</header>
+
+<nav class="toc">
+  <a href="#about">1. このシートについて</a>
+  <a href="#quiz">2. 20の質問</a>
+  <a href="#result">3. 採点</a>
+  <a href="#charts">4. グラフ</a>
+  <a href="#send">5. 送る</a>
+</nav>
+
+<!-- ============ 1. このシートについて ============ -->
+<section id="about">
+  <div class="sec-head"><span class="sec-num">1</span><h2>このシートについて</h2></div>
+  <p class="sec-sub">剣道AIコーチが作った独自のふりかえりシートです。心理検査ではありません。</p>
+  <div class="legend">
+    <h3>大事なこと</h3>
+    <ol>
+      <li><span class="lv">1</span>正しい・まちがいはありません。いつもの自分に近いものを選びます。</li>
+      <li><span class="lv">2</span>点数は「今の自分の見え方」です。他の人と比べるためのものではありません。</li>
+      <li><span class="lv">3</span>全国平均や合格・不合格の基準はありません。前の自分と比べるために使います。</li>
+      <li><span class="lv">4</span>同じシートを毎月やると、変化が見えます。</li>
+    </ol>
+  </div>
+  <div class="program" id="areaList"></div>
+</section>
+
+<!-- ============ 2. 質問 ============ -->
+<section id="quiz">
+  <div class="sec-head"><span class="sec-num">2</span><h2>20の質問</h2></div>
+  <p class="sec-sub">稽古や試合のふだんの自分を思いうかべて、いちばん近いものを選んでください。</p>
+
+  <div class="who">
+    <label for="name">名前<span class="req">必須</span></label>
+    <input id="name" type="text" placeholder="例）剣道 太郎" autocomplete="name">
+  </div>
+
+  <div class="legend">
+    <h3>選び方</h3>
+    <ol>
+      <li><span class="lv">1</span>ほとんどない</li>
+      <li><span class="lv">2</span>たまにある</li>
+      <li><span class="lv">3</span>半分くらい</li>
+      <li><span class="lv">4</span>よくある</li>
+      <li><span class="lv">5</span>いつもそうだ</li>
+    </ol>
+  </div>
+
+  <div class="toolbar">
+    <button type="button" id="btnClear">答えを消す</button>
+    <button type="button" id="btnSample">記入例を入れる</button>
+    <span class="progress">答えた数 <b id="count">0</b> / 20</span>
+  </div>
+
+  <div class="qsheet" id="qsheet"></div>
+</section>
+
+<!-- ============ 3. 採点 ============ -->
+<section id="result">
+  <div class="sec-head"><span class="sec-num">3</span><h2>採点</h2></div>
+  <p class="sec-sub">1つの領域は4問＝4〜20点。5つ合わせて20〜100点です。「逆」の印がついた質問は、5→1、4→2 と逆に数えます。</p>
+
+  <div class="summary" id="summary"></div>
+  <div class="tbl-scroll">
+    <table id="scoreTable">
+      <thead><tr>
+        <th style="min-width:150px">領域</th><th>質問と答え</th><th>点</th><th>20点のうち</th><th>このシートのめやす</th>
+      </tr></thead>
+      <tbody></tbody>
+      <tfoot></tfoot>
+    </table>
+  </div>
+  <p class="note">めやすの区切り（16点以上・12〜15点・11点以下）は、このシートで決めたものです。全国の基準や、どこかの検査の基準ではありません。</p>
+</section>
+
+<!-- ============ 4. グラフ ============ -->
+<section id="charts">
+  <div class="sec-head"><span class="sec-num">4</span><h2>グラフ</h2></div>
+  <p class="sec-sub">図1は5つの領域のバランス、図2は領域ごとの点です。</p>
+
+  <div class="chart-card">
+    <p class="fig-cap">図 1　5つの領域のバランス</p>
+    <div class="chart-scroll"><svg id="radar" viewBox="-40 0 720 620" role="img" aria-label="5つの領域のバランス"></svg></div>
+  </div>
+  <div class="chart-card">
+    <p class="fig-cap">図 2　領域ごとの点</p>
+    <div class="chart-scroll"><svg id="bars" viewBox="0 0 720 320" role="img" aria-label="領域ごとの点"></svg></div>
+  </div>
+</section>
+
+<!-- ============ 5. 送る ============ -->
+<section id="send">
+  <div class="sec-head"><span class="sec-num">5</span><h2>送る</h2></div>
+  <p class="sec-sub">20問すべてに答えて名前を入れると送れます。</p>
+  <div class="cta">
+    <div class="send-body">
+      <strong>剣道AIコーチに送る</strong>
+      <p>領域ごとの点と合計を送ります。<span id="sendHelp"></span></p>
+      <label class="note-label" for="memo">いま気になっていること（任意）
+        <textarea id="memo" rows="2" placeholder="例）試合の前に体がかたくなります"></textarea>
+      </label>
+      <p id="sendMsg" class="send-msg" role="status" aria-live="polite"></p>
+      <div id="gasResult" style="display:none;margin-top:12px">
+        <p style="margin:0 0 6px">受検コード：<b id="gasCode" style="font-size:1.4em;letter-spacing:.08em"></b></p>
+        <p style="margin:0 0 10px;font-size:.9em;color:#555">
+          このコードを剣道AIコーチのアップロード画面に入れると、この結果がそのまま入ります。
+        </p>
+        <div id="gasComments"></div>
+      </div>
+    </div>
+    <button type="button" class="primary big" id="btnSend">剣道AIコーチに送る</button>
+  </div>
+</section>
+
+<footer>剣道AIコーチ ／ 心の自己チェック（20問・5領域）。このシートの質問・領域・めやすは剣道AIコーチが独自に作ったもので、市販の心理検査ではありません。送信すると、答えと結果は記録用のスプレッドシートと剣道AIコーチのサーバーに保存されます（AIには名前を渡しません）。</footer>
+
+</div>
+
+<script>
+(function(){
+"use strict";
+
+/* ===== 質問（すべて剣道AIコーチが独自に作ったもの） =====
+   rev:true … 逆に数える質問（5→1、4→2 …） */
+var AREAS = [
+  { key:"nebari", name:"ねばり強さ", desc:"苦しいところで、もうひと本ねばれるか",
+    qs:[
+      { t:"稽古の終わりのほうでも、足が動かなくなるまで打ち込みを続けられる。" },
+      { t:"試合で先に一本取られても、そこから組み立て直せる。" },
+      { t:"息が上がってからの一本を、いちばん大事にしている。" },
+      { t:"きつい稽古でも、自分で決めた本数は最後までやり切る。" }
+    ] },
+  { key:"semeru", name:"攻める気持ち", desc:"自分から出ていけるか",
+    qs:[
+      { t:"自分より強い相手ほど、やってやろうという気持ちになる。" },
+      { t:"相手の出方を待つより、自分から攻めて入っていく。" },
+      { t:"大きな試合の前は、こわさより楽しみのほうが大きい。" },
+      { t:"打たれるのをおそれずに、思い切って前に出られる。" }
+    ] },
+  { key:"ochitsuki", name:"落ち着き", desc:"緊張と、気持ちの切りかえ",
+    qs:[
+      { t:"試合が始まる直前、体がかたくなって動きが小さくなる。", rev:true },
+      { t:"一本取られた直後、気持ちを切りかえるのに時間がかかる。", rev:true },
+      { t:"応援や周りの声が聞こえても、自分の間合いを保てる。" },
+      { t:"判定に納得できないときでも、すぐ次の一本に気持ちを向けられる。" }
+    ] },
+  { key:"kimeru", name:"自信と決断", desc:"ここという場面で打ち切れるか",
+    qs:[
+      { t:"ここという場面で、迷わずに打ち切れる。" },
+      { t:"稽古でやってきたことは、試合でも出せると思う。" },
+      { t:"打つと決めたら、途中で止めずに打ち切る。" },
+      { t:"うまくいかない日でも、次は自分が決めると思える。" }
+    ] },
+  { key:"yomi", name:"読みと工夫", desc:"相手を見て、攻め方を変えられるか",
+    qs:[
+      { t:"相手の構えや足の位置を見てから、打つところを決めている。" },
+      { t:"試合の中で、うまくいかないときに攻め方を変えられる。" },
+      { t:"相手のくせ（出ばな・引き・受け方）に気づくことがある。" },
+      { t:"稽古の前に、その日ためすことを決めている。" }
+    ] }
+];
+var CHOICES = ["ほとんどない","たまにある","半分くらい","よくある","いつもそうだ"];
+var SAMPLE  = [4,3,4,4, 5,3,4,3, 2,2,3,4, 3,4,3,4, 4,3,3,2];   /* 記入例（20問ぶん） */
+
+/* 通し番号 → 領域と質問 */
+var QLIST = [];
+AREAS.forEach(function(a, ai){
+  a.qs.forEach(function(q, qi){ QLIST.push({ no:QLIST.length+1, area:a, ai:ai, qi:qi, q:q }); });
+});
+
+var $ = function(id){ return document.getElementById(id); };
+var answers = new Array(20).fill(0);
+
+function esc(s){ return String(s).replace(/[&<>]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c]; }); }
+function pol(cx, cy, r, deg){
+  var a = deg*Math.PI/180;
+  return [cx + r*Math.cos(a), cy + r*Math.sin(a)];
+}
+
+/* ===== 画面を作る ===== */
+function buildList(){
+  $("areaList").innerHTML = AREAS.map(function(a, i){
+    return '<div><div class="prog-name"><span class="no">'+(i+1)+'</span>'+esc(a.name)+'</div>'
+         + '<div class="prog-desc">'+esc(a.desc)+'（4問・4〜20点）</div></div>';
+  }).join("");
+}
+function buildSheet(){
+  var h = "";
+  AREAS.forEach(function(a, ai){
+    h += '<p class="area-head"><span class="n">'+(ai+1)+'</span>'+esc(a.name)
+       + '<span class="d">'+esc(a.desc)+"</span></p>";
+    a.qs.forEach(function(q, qi){
+      var n = ai*4 + qi;
+      h += '<div class="qrow" id="q'+n+'">'
+         +   '<div class="qno">'+(n+1)+"</div>"
+         +   '<div class="qtext">'+esc(q.t)+(q.rev ? '<span class="rev">逆</span>' : "")+"</div>"
+         +   '<div class="opts">'
+         +     [1,2,3,4,5].map(function(v){
+                 return '<label title="'+CHOICES[v-1]+'"><input type="radio" name="a'+n+'" value="'+v+'">'
+                      + "<span>"+v+"</span></label>";
+               }).join("")
+         +   "</div></div>";
+    });
+  });
+  $("qsheet").innerHTML = h;
+  QLIST.forEach(function(item, n){
+    document.getElementsByName("a"+n).forEach(function(el){
+      el.addEventListener("change", function(){ answers[n] = Number(el.value); renderAll(); });
+    });
+  });
+}
+
+/* ===== 採点 ===== */
+function valueOf(n){
+  var v = answers[n];
+  if(!v) return null;
+  return QLIST[n].q.rev ? (6 - v) : v;
+}
+function compute(){
+  var areas = AREAS.map(function(a, ai){
+    var pts = [], sum = 0, answered = 0;
+    for(var qi=0; qi<4; qi++){
+      var v = valueOf(ai*4+qi);
+      pts.push(v);
+      if(v!=null){ sum += v; answered++; }
+    }
+    return { key:a.key, name:a.name, desc:a.desc, points:pts, score:sum, answered:answered, full:answered===4 };
+  });
+  var answeredAll = answers.filter(function(v){ return v>0; }).length;
+  var total = areas.reduce(function(s,a){ return s + a.score; }, 0);
+  var full = areas.filter(function(a){ return a.full; });
+  var sorted = full.slice().sort(function(x,y){ return y.score - x.score; });
+  var lowQ = null;
+  QLIST.forEach(function(item, n){
+    var v = valueOf(n);
+    if(v==null) return;
+    if(!lowQ || v < lowQ.v) lowQ = { v:v, no:n+1, text:item.q.t, area:item.area.name };
+  });
+  return {
+    areas: areas, total: total, answered: answeredAll, complete: answeredAll===20,
+    high: sorted[0] || null, low: sorted[sorted.length-1] || null, lowQ: lowQ
+  };
+}
+function levelOf(score){
+  return score>=16 ? "よくできている" : (score>=12 ? "ふつう" : "これから伸ばすところ");
+}
+
+/* ===== 画面を描く ===== */
+function renderAll(){
+  var r = compute();
+  $("count").textContent = r.answered;
+  QLIST.forEach(function(item, n){
+    var row = $("q"+n);
+    if(row) row.className = "qrow" + (answers[n] ? " answered" : "");
+  });
+
+  $("summary").innerHTML =
+      card("合計", r.total + ' <span class="s">/ 100</span>', r.complete ? "20問すべてに答えました" : "あと " + (20-r.answered) + " 問")
+    + card("いちばん高い領域", r.high ? r.high.name : "—", r.high ? r.high.score + " 点 / 20" : "4問そろうと出ます")
+    + card("これから伸ばすところ", r.low ? r.low.name : "—", r.low ? r.low.score + " 点 / 20" : "4問そろうと出ます");
+
+  var tb = "";
+  r.areas.forEach(function(a, ai){
+    var cells = a.points.map(function(v, qi){
+      var no = ai*4+qi+1;
+      return '<span style="display:inline-block;min-width:3.4em">'+no+"."+(v==null ? "—" : v)+"</span>";
+    }).join(" ");
+    tb += "<tr>"
+       +  '<td class="scale">'+esc(a.name)+"</td>"
+       +  '<td class="cell-items" style="text-align:left">'+cells+"</td>"
+       +  '<td class="sub">'+(a.full ? a.score : "—")+"</td>"
+       +  "<td>"+(a.full ? Math.round(a.score/20*100)+"％" : "—")+"</td>"
+       +  "<td>"+(a.full ? levelOf(a.score) : "—")+"</td>"
+       +  "</tr>";
+  });
+  $("scoreTable").tBodies[0].innerHTML = tb;
+  $("scoreTable").tFoot.innerHTML = '<tr><td colspan="2">合計（20〜100点）</td><td colspan="3">'
+    + (r.complete ? r.total + " 点" : "20問すべてに答えると出ます") + "</td></tr>";
+
+  drawRadar(r);
+  drawBars(r);
+}
+function card(title, value, sub){
+  return '<div class="sum-card"><h3>'+title+'</h3><div class="v">'+value+'</div><div class="s">'+(sub||"")+"</div></div>";
+}
+
+/* 図1: 5領域のレーダー（4〜20点） */
+function drawRadar(r){
+  var CX=320, CY=300, R=200, MIN=4, MAX=20, N=5;
+  var s = "";
+  function ptAt(i, score){
+    var deg = -90 + i*(360/N);
+    var t = (score - MIN) / (MAX - MIN);
+    return pol(CX, CY, R*Math.max(0, Math.min(1, t)), deg);
+  }
+  [8,12,16,20].forEach(function(v){
+    var pts = [];
+    for(var i=0;i<N;i++){ var p = ptAt(i, v); pts.push(p[0].toFixed(1)+","+p[1].toFixed(1)); }
+    s += '<polygon points="'+pts.join(" ")+'" fill="none" stroke="'+(v===20?"#22406e":"#d7dbe3")+'" stroke-width="'+(v===20?1.4:1)+'"/>';
+    var lp = ptAt(0, v);
+    s += '<text x="'+(lp[0]-8)+'" y="'+(lp[1]+4)+'" font-size="11" fill="#9aa2b2" text-anchor="end">'+v+"</text>";
+  });
+  for(var i=0;i<N;i++){
+    var e = ptAt(i, MAX);
+    s += '<line x1="'+CX+'" y1="'+CY+'" x2="'+e[0].toFixed(1)+'" y2="'+e[1].toFixed(1)+'" stroke="#c3c9d4"/>';
+    var deg = -90 + i*(360/N);
+    var lp = pol(CX, CY, R+34, deg);
+    var c = Math.cos(deg*Math.PI/180);
+    var anchor = Math.abs(c)<0.25 ? "middle" : (c>0 ? "start" : "end");
+    s += '<text x="'+lp[0].toFixed(1)+'" y="'+(lp[1]+5).toFixed(1)+'" font-size="14" fill="#1a1d23" text-anchor="'+anchor
+       + '" font-family="Shippori Mincho,serif" font-weight="700">'+esc(AREAS[i].name)+"</text>";
+  }
+  var filled = r.areas.filter(function(a){ return a.full; }).length;
+  if(filled===N){
+    var pts = [], dots = "";
+    for(var i=0;i<N;i++){
+      var p = ptAt(i, r.areas[i].score);
+      pts.push(p[0].toFixed(1)+","+p[1].toFixed(1));
+      dots += '<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="5" fill="#22406e"/>'
+            + '<text x="'+p[0].toFixed(1)+'" y="'+(p[1]-10).toFixed(1)+'" font-size="12.5" fill="#22406e" text-anchor="middle" font-weight="700">'+r.areas[i].score+"</text>";
+    }
+    s += '<polygon points="'+pts.join(" ")+'" fill="rgba(34,64,110,0.14)" stroke="#22406e" stroke-width="3" stroke-linejoin="round"/>' + dots;
+  }else{
+    s += '<text x="'+CX+'" y="'+(CY+R+70)+'" font-size="13" fill="#7c8496" text-anchor="middle">20問すべてに答えると形が出ます</text>';
+  }
+  $("radar").innerHTML = s;
+}
+/* 図2: 領域ごとの点（4〜20点） */
+function drawBars(r){
+  var L=170, R=690, top=30, rowH=48, W=R-L, MIN=4, MAX=20;
+  var s = "";
+  [4,8,12,16,20].forEach(function(v){
+    var x = L + W*(v-MIN)/(MAX-MIN);
+    s += '<line x1="'+x+'" y1="'+(top-8)+'" x2="'+x+'" y2="'+(top+rowH*5-16)+'" stroke="#e8eaef"/>'
+       + '<text x="'+x+'" y="'+(top-12)+'" font-size="11" fill="#7c8496" text-anchor="middle">'+v+"</text>";
+  });
+  r.areas.forEach(function(a, n){
+    var y = top + rowH*n + 8, h = 20;
+    var w = a.full ? W*(a.score-MIN)/(MAX-MIN) : 0;
+    s += '<text x="'+(L-10)+'" y="'+(y+h-5)+'" font-size="13.5" fill="#1a1d23" text-anchor="end" font-family="Shippori Mincho,serif" font-weight="700">'+esc(a.name)+"</text>"
+       + '<rect x="'+L+'" y="'+y+'" width="'+W+'" height="'+h+'" fill="#f6f7f9"/>'
+       + (w>0 ? '<rect x="'+L+'" y="'+y+'" width="'+w.toFixed(1)+'" height="'+h+'" fill="#22406e"/>' : "")
+       + '<text x="'+(L+(w>0?w:0)+8)+'" y="'+(y+h-5)+'" font-size="12.5" fill="#4a5160">'
+       +   (a.full ? a.score+"点（"+levelOf(a.score)+"）" : "未回答") + "</text>";
+  });
+  $("bars").innerHTML = s;
+}
+
+/* ===== AIに渡す「事実」（名前は入れない） ===== */
+function buildFacts(r){
+  var areas = r.areas.filter(function(a){ return a.full; }).map(function(a){
+    return { 領域: a.name, 見るところ: a.desc, 点: a.score, 満点: 20, めやす: levelOf(a.score) };
+  });
+  return {
+    心: {
+      検査: "剣道AIコーチ 心の自己チェック（20問・5領域）",
+      満点: 100,
+      合計点: r.total,
+      因子: areas,
+      いちばん高い因子: r.high ? { 因子: r.high.name, 点: r.high.score, 満点: 20 } : null,
+      いちばん低い因子: r.low ? { 因子: r.low.name, 点: r.low.score, 満点: 20 } : null,
+      いちばん低い質問: r.lowQ ? { 質問: r.lowQ.text, 領域: r.lowQ.area, 点: r.lowQ.v, 満点: 5 } : null,
+      注意: "全国平均や合格の基準はない。点はこのシートの中だけの目安（1領域4〜20点、合計20〜100点）"
+    },
+    技: "未入力（骨格分析の点数なし）",
+    体: "未入力（新体力テストの記録なし）"
+  };
+}
+
+/* ===== 送る ===== */
+function say(msg, ok){
+  var el = $("sendMsg");
+  el.textContent = msg;
+  el.className = "send-msg " + (ok ? "ok" : "ng");
+}
+function onSend(){
+  var name = $("name").value.trim();
+  var r = compute();
+  if(!name){ say("名前を入れてください。", false); $("name").focus(); return; }
+  if(!r.complete){
+    var miss = [];
+    answers.forEach(function(v, n){ if(!v) miss.push(n+1); });
+    say("まだ答えていない質問があります：" + miss.slice(0,8).join("・") + (miss.length>8 ? " ほか" : "") + " 番", false);
+    return;
+  }
+  var rec = {
+    method: "kokoro20",
+    name: name,
+    total: r.total,
+    areas: r.areas.map(function(a){ return { key:a.key, name:a.name, score:a.score, level:levelOf(a.score) }; }),
+    answers: answers.slice(),
+    note: $("memo").value.trim(),
+    at: new Date().toISOString()
+  };
+  // ここから GAS 版。結果を送り、受検コードとAIコメントを受け取って表示する
+  var btn = document.getElementById("btnSend");
+  btn.disabled = true;
+  say("送っています…（AIのコメントを作るので10〜20秒かかります）", true);
+
+  google.script.run
+    .withSuccessHandler(function(res){
+      btn.disabled = false;
+      if(!res || !res.ok){
+        say((res && res.error) ? res.error : "送れませんでした。もう一度お試しください。", false);
+        return;
+      }
+      say("送りました（" + name + "・合計 " + r.total + " 点）。", true);
+      showResult(res);
+    })
+    .withFailureHandler(function(err){
+      btn.disabled = false;
+      say("送れませんでした（" + err + "）。通信の状態をご確認ください。", false);
+    })
+    .submit(rec, buildFacts(r));
+}
+
+/* ===== 起動 ===== */
+function setAnswers(list){
+  answers = list.slice();
+  answers.forEach(function(v, n){
+    document.getElementsByName("a"+n).forEach(function(el){ el.checked = (Number(el.value)===v); });
+  });
+  renderAll();
+}
+$("btnClear").addEventListener("click", function(){ setAnswers(new Array(20).fill(0)); });
+$("btnSample").addEventListener("click", function(){ setAnswers(SAMPLE); });
+$("btnSend").addEventListener("click", onSend);
+
+buildList();
+buildSheet();
+renderAll();
+
+/* ---------- GAS 版: 受検コードとAIコメントを出す ---------- */
+window.showResult = function(res){
+  var box = document.getElementById("gasResult");
+  document.getElementById("gasCode").textContent = res.code || "";
+  var labels = {mental:"心（メンタル）", fitness:"体（体力）", technique:"技（骨格）", overall:"総合"};
+  var order = ["mental", "technique", "fitness", "overall"];
+  var html = "";
+  for(var i=0;i<order.length;i++){
+    var k = order[i], t = res.comments && res.comments[k];
+    if(!t) continue;
+    html += '<div style="background:#eef2f8;border:1px solid #d3dbe8;border-radius:10px;padding:10px 12px;margin-bottom:8px">'
+          + '<p style="margin:0 0 4px;font-weight:700;color:#22406e">AIコーチ（' + labels[k] + '）</p>'
+          + '<p style="margin:0;line-height:1.7">' + esc(t) + '</p></div>';
+  }
+  if(html){
+    html += '<p style="margin:4px 0 0;font-size:.8em;color:#777">'
+          + '※ この文章はAIが書いています。点数は上の採点表のとおりで、それ以外の数字や事実が入っていた場合は表示しない仕組みです。</p>';
+  }else{
+    html = '<p style="color:#777">AIのコメントは今回作れませんでした（時間をおくと出ることがあります）。採点・図1・図2はそのままご覧いただけます。</p>';
+  }
+  document.getElementById("gasComments").innerHTML = html;
+  box.style.display = "block";
+  box.scrollIntoView({behavior:"smooth", block:"start"});
+};
+
+})();
+</script>
+</body>
+</html>
