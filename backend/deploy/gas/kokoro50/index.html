@@ -252,12 +252,11 @@ footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color
 .sum-card .v{font-family:var(--serif); font-size:28px; font-weight:700; line-height:1.2; color:var(--ai); font-variant-numeric:tabular-nums}
 .sum-card .s{font-size:12.5px; color:var(--ink-3)}
 .rev{font-size:11px; color:var(--shu); border:1px solid var(--shu); border-radius:2px; padding:0 4px; margin-left:6px; vertical-align:1px}
-.warn{font-size:12.5px; color:var(--shu); background:var(--shu-soft);
-  border-left:3px solid var(--shu); padding:8px 12px; margin:0 0 18px}
 .area-head{font-family:var(--serif); font-weight:700; font-size:15px; letter-spacing:.06em;
-  background:var(--panel-2); padding:8px 10px; border-bottom:1px solid var(--rule); margin-top:0}
+  background:var(--panel-2); padding:8px 10px; border-bottom:1px solid var(--rule); margin:0}
 .area-head .n{color:var(--shu); margin-right:.5em}
 .area-head .d{font-family:var(--sans); font-weight:400; font-size:12.5px; color:var(--ink-3); margin-left:.6em}
+.area-head .c{font-family:var(--sans); font-weight:400; font-size:12px; color:var(--ink-3); float:right}
 </style>
 
 <div class="wrap">
@@ -265,17 +264,17 @@ footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color
 <header class="masthead">
   <p class="eyebrow">剣道AIコーチ ／ 心のふりかえり</p>
   <h1>心の自己チェック</h1>
-  <p class="subtitle">稽古と試合の場面を思いうかべて答える、20問のふりかえりシートです。</p>
+  <p class="subtitle">稽古と試合の場面を思いうかべて答える、50問のふりかえりシートです。</p>
   <div class="masthead-meta">
-    <span>20問・5つの領域</span>
-    <span>約3分</span>
+    <span>50問・6つの領域</span>
+    <span>約7分</span>
     <span>小学生〜一般</span>
   </div>
 </header>
 
 <nav class="toc">
   <a href="#about">1. このシートについて</a>
-  <a href="#quiz">2. 20の質問</a>
+  <a href="#quiz">2. 50の質問</a>
   <a href="#result">3. 採点</a>
   <a href="#charts">4. グラフ</a>
   <a href="#send">5. 送る</a>
@@ -284,12 +283,12 @@ footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color
 <!-- ============ 1. このシートについて ============ -->
 <section id="about">
   <div class="sec-head"><span class="sec-num">1</span><h2>このシートについて</h2></div>
-  <p class="sec-sub">剣道AIコーチが作った独自のふりかえりシートです。心理検査ではありません。</p>
+  <p class="sec-sub">剣道AIコーチが独自に作ったふりかえりシートです。心理検査ではありません。</p>
   <div class="legend">
     <h3>大事なこと</h3>
     <ol>
       <li><span class="lv">1</span>正しい・まちがいはありません。いつもの自分に近いものを選びます。</li>
-      <li><span class="lv">2</span>点数は「今の自分の見え方」です。他の人と比べるためのものではありません。</li>
+      <li><span class="lv">2</span>点数は「今の自分の見え方」です。人と比べるためのものではありません。</li>
       <li><span class="lv">3</span>全国平均や合格・不合格の基準はありません。前の自分と比べるために使います。</li>
       <li><span class="lv">4</span>同じシートを毎月やると、変化が見えます。</li>
     </ol>
@@ -299,7 +298,7 @@ footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color
 
 <!-- ============ 2. 質問 ============ -->
 <section id="quiz">
-  <div class="sec-head"><span class="sec-num">2</span><h2>20の質問</h2></div>
+  <div class="sec-head"><span class="sec-num">2</span><h2>50の質問</h2></div>
   <p class="sec-sub">稽古や試合のふだんの自分を思いうかべて、いちばん近いものを選んでください。</p>
 
   <div class="who">
@@ -321,7 +320,7 @@ footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color
   <div class="toolbar">
     <button type="button" id="btnClear">答えを消す</button>
     <button type="button" id="btnSample">記入例を入れる</button>
-    <span class="progress">答えた数 <b id="count">0</b> / 20</span>
+    <span class="progress">答えた数 <b id="count">0</b> / 50</span>
   </div>
 
   <div class="qsheet" id="qsheet"></div>
@@ -330,44 +329,47 @@ footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color
 <!-- ============ 3. 採点 ============ -->
 <section id="result">
   <div class="sec-head"><span class="sec-num">3</span><h2>採点</h2></div>
-  <p class="sec-sub">1つの領域は4問＝4〜20点。5つ合わせて20〜100点です。「逆」の印がついた質問は、5→1、4→2 と逆に数えます。</p>
+  <p class="sec-sub">「逆」の印がついた質問は、5→1、4→2 と逆に数えます。領域ごとに質問の数がちがうので、0〜100％に直した値もあわせて出します。</p>
 
   <div class="summary" id="summary"></div>
   <div class="tbl-scroll">
     <table id="scoreTable">
       <thead><tr>
-        <th style="min-width:150px">領域</th><th>質問と答え</th><th>点</th><th>20点のうち</th><th>このシートのめやす</th>
+        <th style="min-width:140px">領域</th><th>質問の数</th><th>点</th><th>0〜100％に直すと</th><th>このシートのめやす</th>
       </tr></thead>
       <tbody></tbody>
       <tfoot></tfoot>
     </table>
   </div>
-  <p class="note">めやすの区切り（16点以上・12〜15点・11点以下）は、このシートで決めたものです。全国の基準や、どこかの検査の基準ではありません。</p>
+  <p class="note">
+    0〜100％の出し方：（その領域の点 − 質問の数）÷（質問の数 × 4）× 100。全部1なら0％、全部5なら100％です。<br>
+    めやすの区切り（75％以上・50〜74％・50％未満）は、このシートで決めたものです。全国の基準や、どこかの検査の基準ではありません。
+  </p>
 </section>
 
 <!-- ============ 4. グラフ ============ -->
 <section id="charts">
   <div class="sec-head"><span class="sec-num">4</span><h2>グラフ</h2></div>
-  <p class="sec-sub">図1は5つの領域のバランス、図2は領域ごとの点です。</p>
+  <p class="sec-sub">図1は6つの領域のバランス、図2は領域ごとの値です。どちらも0〜100％に直した値で描いています。</p>
 
   <div class="chart-card">
-    <p class="fig-cap">図 1　5つの領域のバランス</p>
-    <div class="chart-scroll"><svg id="radar" viewBox="-40 0 720 620" role="img" aria-label="5つの領域のバランス"></svg></div>
+    <p class="fig-cap">図 1　6つの領域のバランス</p>
+    <div class="chart-scroll"><svg id="radar" viewBox="-40 0 720 640" role="img" aria-label="6つの領域のバランス"></svg></div>
   </div>
   <div class="chart-card">
-    <p class="fig-cap">図 2　領域ごとの点</p>
-    <div class="chart-scroll"><svg id="bars" viewBox="0 0 720 320" role="img" aria-label="領域ごとの点"></svg></div>
+    <p class="fig-cap">図 2　領域ごとの値</p>
+    <div class="chart-scroll"><svg id="bars" viewBox="0 0 720 360" role="img" aria-label="領域ごとの値"></svg></div>
   </div>
 </section>
 
 <!-- ============ 5. 送る ============ -->
 <section id="send">
   <div class="sec-head"><span class="sec-num">5</span><h2>送る</h2></div>
-  <p class="sec-sub">20問すべてに答えて名前を入れると送れます。</p>
+  <p class="sec-sub">50問すべてに答えて名前を入れると送れます。</p>
   <div class="cta">
     <div class="send-body">
       <strong>剣道AIコーチに送る</strong>
-      <p>領域ごとの点と合計を送ります。<span id="sendHelp"></span></p>
+      <p>領域ごとの点と合計を送ります。</p>
       <label class="note-label" for="memo">いま気になっていること（任意）
         <textarea id="memo" rows="2" placeholder="例）試合の前に体がかたくなります"></textarea>
       </label>
@@ -384,7 +386,7 @@ footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color
   </div>
 </section>
 
-<footer>剣道AIコーチ ／ 心の自己チェック（20問・5領域）。このシートの質問・領域・めやすは剣道AIコーチが独自に作ったもので、市販の心理検査ではありません。送信すると、答えと結果は記録用のスプレッドシートと剣道AIコーチのサーバーに保存されます（AIには名前を渡しません）。</footer>
+<footer>剣道AIコーチ ／ 心の自己チェック（50問・6領域）。このシートの質問・領域・めやすは剣道AIコーチが独自に作ったもので、市販の心理検査ではありません。送信すると、答えと結果は記録用のスプレッドシートと剣道AIコーチのサーバーに保存されます（AIには名前を渡しません）。</footer>
 
 </div>
 
@@ -392,7 +394,7 @@ footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color
 (function(){
 "use strict";
 
-/* ===== 質問（すべて剣道AIコーチが独自に作ったもの） =====
+/* ===== 質問（すべて剣道AIコーチが独自に書いたもの） =====
    rev:true … 逆に数える質問（5→1、4→2 …） */
 var AREAS = [
   { key:"nebari", name:"ねばり強さ", desc:"苦しいところで、もうひと本ねばれるか",
@@ -400,48 +402,89 @@ var AREAS = [
       { t:"稽古の終わりのほうでも、足が動かなくなるまで打ち込みを続けられる。" },
       { t:"試合で先に一本取られても、そこから組み立て直せる。" },
       { t:"息が上がってからの一本を、いちばん大事にしている。" },
-      { t:"きつい稽古でも、自分で決めた本数は最後までやり切る。" }
+      { t:"きつい稽古でも、自分で決めた本数は最後までやり切る。" },
+      { t:"うまくいかない日が続いても、稽古に通い続けられる。" },
+      { t:"延長になっても、集中を切らさずに攻め続けられる。" },
+      { t:"同じ相手に何度打たれても、やり方を変えて食らいついていく。" },
+      { t:"疲れている日でも、素振りだけはやると決めている。" },
+      { t:"試合の後半、体が重くなってからでも声を出し続けられる。" }
     ] },
   { key:"semeru", name:"攻める気持ち", desc:"自分から出ていけるか",
     qs:[
       { t:"自分より強い相手ほど、やってやろうという気持ちになる。" },
       { t:"相手の出方を待つより、自分から攻めて入っていく。" },
       { t:"大きな試合の前は、こわさより楽しみのほうが大きい。" },
-      { t:"打たれるのをおそれずに、思い切って前に出られる。" }
+      { t:"打たれるのをおそれずに、思い切って前に出られる。" },
+      { t:"苦手な相手にも、自分から稽古をお願いに行く。" },
+      { t:"先生や上級者との稽古で、遠慮せずに前に出ていける。" },
+      { t:"試合では、はじめの30秒から攻めるつもりでいる。" },
+      { t:"引き分けでよい場面でも、一本取りにいきたいと思う。" },
+      { t:"負けた相手に、もう一度やりたいと思う。" }
     ] },
   { key:"ochitsuki", name:"落ち着き", desc:"緊張と、気持ちの切りかえ",
     qs:[
       { t:"試合が始まる直前、体がかたくなって動きが小さくなる。", rev:true },
       { t:"一本取られた直後、気持ちを切りかえるのに時間がかかる。", rev:true },
       { t:"応援や周りの声が聞こえても、自分の間合いを保てる。" },
-      { t:"判定に納得できないときでも、すぐ次の一本に気持ちを向けられる。" }
+      { t:"判定に納得できないときでも、すぐ次の一本に気持ちを向けられる。" },
+      { t:"試合の前の日、心配で眠れなくなる。", rev:true },
+      { t:"自分の番を待っている間、そわそわして落ち着かない。", rev:true },
+      { t:"大事な場面ほど、呼吸を整えてから構えられる。" },
+      { t:"相手が強そうに見えると、始まる前から気持ちで負けてしまう。", rev:true },
+      { t:"打たれた直後でも、その場で切りかえて次の技に移れる。" },
+      { t:"試合中、自分が何をしているか分からなくなることがある。", rev:true }
     ] },
   { key:"kimeru", name:"自信と決断", desc:"ここという場面で打ち切れるか",
     qs:[
       { t:"ここという場面で、迷わずに打ち切れる。" },
       { t:"稽古でやってきたことは、試合でも出せると思う。" },
       { t:"打つと決めたら、途中で止めずに打ち切る。" },
-      { t:"うまくいかない日でも、次は自分が決めると思える。" }
+      { t:"うまくいかない日でも、次は自分が決めると思える。" },
+      { t:"自分の得意技がある。" },
+      { t:"打つか迷って、手が止まることがある。", rev:true },
+      { t:"一本取られても、自分の剣道に自信を持っていられる。" },
+      { t:"大会の前、自分がやってきた稽古の量に納得している。" }
     ] },
   { key:"yomi", name:"読みと工夫", desc:"相手を見て、攻め方を変えられるか",
     qs:[
       { t:"相手の構えや足の位置を見てから、打つところを決めている。" },
       { t:"試合の中で、うまくいかないときに攻め方を変えられる。" },
       { t:"相手のくせ（出ばな・引き・受け方）に気づくことがある。" },
-      { t:"稽古の前に、その日ためすことを決めている。" }
+      { t:"稽古の前に、その日ためすことを決めている。" },
+      { t:"試合が終わったあと、よかった点と直す点を思い出せる。" },
+      { t:"一本取られたとき、なぜ打たれたかを自分の言葉で言える。" },
+      { t:"先生の助言を、次の稽古でためしている。" },
+      { t:"面・小手・胴のどこを打つか、その場で選んで出せる。" }
+    ] },
+  { key:"nakama", name:"仲間と礼", desc:"まわりとの向き合い方",
+    qs:[
+      { t:"仲間が打たれているとき、声をかけて励ましている。" },
+      { t:"自分の調子が悪い日でも、仲間の稽古のじゃまをしない。" },
+      { t:"礼や返事を、稽古でも試合でもきちんとしている。" },
+      { t:"相手の良い一本には、素直にすごいと思える。" },
+      { t:"負けた原因を、人や道具のせいにしてしまう。", rev:true },
+      { t:"後輩や下級生に、自分から教えたり手伝ったりしている。" }
     ] }
 ];
 var CHOICES = ["ほとんどない","たまにある","半分くらい","よくある","いつもそうだ"];
-var SAMPLE  = [4,3,4,4, 5,3,4,3, 2,2,3,4, 3,4,3,4, 4,3,3,2];   /* 記入例（20問ぶん） */
+/* 記入例（50問ぶん） */
+var SAMPLE = [4,3,4,4,3,3,4,3,4,
+              5,3,4,3,3,4,4,3,4,
+              2,2,3,4,2,3,3,2,3,4,
+              3,4,3,4,4,2,3,3,
+              4,3,3,2,3,2,4,3,
+              4,4,5,4,2,3];
 
 /* 通し番号 → 領域と質問 */
 var QLIST = [];
 AREAS.forEach(function(a, ai){
+  a.first = QLIST.length;
   a.qs.forEach(function(q, qi){ QLIST.push({ no:QLIST.length+1, area:a, ai:ai, qi:qi, q:q }); });
 });
+var N = QLIST.length;                    /* 50 */
 
 var $ = function(id){ return document.getElementById(id); };
-var answers = new Array(20).fill(0);
+var answers = new Array(N).fill(0);
 
 function esc(s){ return String(s).replace(/[&<>]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c]; }); }
 function pol(cx, cy, r, deg){
@@ -452,17 +495,18 @@ function pol(cx, cy, r, deg){
 /* ===== 画面を作る ===== */
 function buildList(){
   $("areaList").innerHTML = AREAS.map(function(a, i){
+    var n = a.qs.length;
     return '<div><div class="prog-name"><span class="no">'+(i+1)+'</span>'+esc(a.name)+'</div>'
-         + '<div class="prog-desc">'+esc(a.desc)+'（4問・4〜20点）</div></div>';
+         + '<div class="prog-desc">'+esc(a.desc)+'（'+n+'問・'+n+'〜'+(n*5)+'点）</div></div>';
   }).join("");
 }
 function buildSheet(){
   var h = "";
   AREAS.forEach(function(a, ai){
     h += '<p class="area-head"><span class="n">'+(ai+1)+'</span>'+esc(a.name)
-       + '<span class="d">'+esc(a.desc)+"</span></p>";
+       + '<span class="d">'+esc(a.desc)+'</span><span class="c">'+a.qs.length+"問</span></p>";
     a.qs.forEach(function(q, qi){
-      var n = ai*4 + qi;
+      var n = a.first + qi;
       h += '<div class="qrow" id="q'+n+'">'
          +   '<div class="qno">'+(n+1)+"</div>"
          +   '<div class="qtext">'+esc(q.t)+(q.rev ? '<span class="rev">逆</span>' : "")+"</div>"
@@ -475,11 +519,13 @@ function buildSheet(){
     });
   });
   $("qsheet").innerHTML = h;
-  QLIST.forEach(function(item, n){
-    document.getElementsByName("a"+n).forEach(function(el){
-      el.addEventListener("change", function(){ answers[n] = Number(el.value); renderAll(); });
-    });
-  });
+  for(var n=0; n<N; n++){
+    (function(n){
+      Array.prototype.forEach.call(document.getElementsByName("a"+n), function(el){
+        el.addEventListener("change", function(){ answers[n] = Number(el.value); renderAll(); });
+      });
+    })(n);
+  }
 }
 
 /* ===== 採点 ===== */
@@ -488,66 +534,69 @@ function valueOf(n){
   if(!v) return null;
   return QLIST[n].q.rev ? (6 - v) : v;
 }
+/* 0〜100％に直す（全部1で0％、全部5で100％） */
+function pct(score, count){ return Math.round((score - count) / (count*4) * 100); }
+
 function compute(){
-  var areas = AREAS.map(function(a, ai){
-    var pts = [], sum = 0, answered = 0;
-    for(var qi=0; qi<4; qi++){
-      var v = valueOf(ai*4+qi);
-      pts.push(v);
+  var areas = AREAS.map(function(a){
+    var count = a.qs.length, sum = 0, answered = 0;
+    for(var qi=0; qi<count; qi++){
+      var v = valueOf(a.first + qi);
       if(v!=null){ sum += v; answered++; }
     }
-    return { key:a.key, name:a.name, desc:a.desc, points:pts, score:sum, answered:answered, full:answered===4 };
+    var full = answered===count;
+    return { key:a.key, name:a.name, desc:a.desc, count:count, min:count, max:count*5,
+             score:sum, answered:answered, full:full, pct: full ? pct(sum, count) : null };
   });
   var answeredAll = answers.filter(function(v){ return v>0; }).length;
   var total = areas.reduce(function(s,a){ return s + a.score; }, 0);
   var full = areas.filter(function(a){ return a.full; });
-  var sorted = full.slice().sort(function(x,y){ return y.score - x.score; });
+  var sorted = full.slice().sort(function(x,y){ return y.pct - x.pct; });
   var lowQ = null;
   QLIST.forEach(function(item, n){
     var v = valueOf(n);
     if(v==null) return;
     if(!lowQ || v < lowQ.v) lowQ = { v:v, no:n+1, text:item.q.t, area:item.area.name };
   });
+  var complete = answeredAll===N;
   return {
-    areas: areas, total: total, answered: answeredAll, complete: answeredAll===20,
+    areas: areas, total: total, answered: answeredAll, complete: complete,
+    minTotal: N, maxTotal: N*5, pct: complete ? pct(total, N) : null,
     high: sorted[0] || null, low: sorted[sorted.length-1] || null, lowQ: lowQ
   };
 }
-function levelOf(score){
-  return score>=16 ? "よくできている" : (score>=12 ? "ふつう" : "これから伸ばすところ");
+function levelOf(p){
+  return p>=75 ? "よくできている" : (p>=50 ? "ふつう" : "これから伸ばすところ");
 }
 
 /* ===== 画面を描く ===== */
 function renderAll(){
   var r = compute();
   $("count").textContent = r.answered;
-  QLIST.forEach(function(item, n){
+  for(var n=0; n<N; n++){
     var row = $("q"+n);
     if(row) row.className = "qrow" + (answers[n] ? " answered" : "");
-  });
+  }
 
   $("summary").innerHTML =
-      card("合計", r.total + ' <span class="s">/ 100</span>', r.complete ? "20問すべてに答えました" : "あと " + (20-r.answered) + " 問")
-    + card("いちばん高い領域", r.high ? r.high.name : "—", r.high ? r.high.score + " 点 / 20" : "4問そろうと出ます")
-    + card("これから伸ばすところ", r.low ? r.low.name : "—", r.low ? r.low.score + " 点 / 20" : "4問そろうと出ます");
+      card("合計", r.total + ' <span class="s">/ ' + r.maxTotal + "</span>",
+           r.complete ? ("0〜100％に直すと " + r.pct + "％") : ("あと " + (N - r.answered) + " 問"))
+    + card("いちばん高い領域", r.high ? r.high.name : "—", r.high ? r.high.pct + "％（" + r.high.score + " / " + r.high.max + "）" : "その領域を全部答えると出ます")
+    + card("これから伸ばすところ", r.low ? r.low.name : "—", r.low ? r.low.pct + "％（" + r.low.score + " / " + r.low.max + "）" : "その領域を全部答えると出ます");
 
   var tb = "";
-  r.areas.forEach(function(a, ai){
-    var cells = a.points.map(function(v, qi){
-      var no = ai*4+qi+1;
-      return '<span style="display:inline-block;min-width:3.4em">'+no+"."+(v==null ? "—" : v)+"</span>";
-    }).join(" ");
+  r.areas.forEach(function(a){
     tb += "<tr>"
        +  '<td class="scale">'+esc(a.name)+"</td>"
-       +  '<td class="cell-items" style="text-align:left">'+cells+"</td>"
-       +  '<td class="sub">'+(a.full ? a.score : "—")+"</td>"
-       +  "<td>"+(a.full ? Math.round(a.score/20*100)+"％" : "—")+"</td>"
-       +  "<td>"+(a.full ? levelOf(a.score) : "—")+"</td>"
+       +  "<td>"+a.count+"問（"+a.min+"〜"+a.max+"点）</td>"
+       +  '<td class="sub">'+(a.full ? a.score : a.answered+"問のみ")+"</td>"
+       +  "<td>"+(a.full ? a.pct+"％" : "—")+"</td>"
+       +  "<td>"+(a.full ? levelOf(a.pct) : "—")+"</td>"
        +  "</tr>";
   });
   $("scoreTable").tBodies[0].innerHTML = tb;
-  $("scoreTable").tFoot.innerHTML = '<tr><td colspan="2">合計（20〜100点）</td><td colspan="3">'
-    + (r.complete ? r.total + " 点" : "20問すべてに答えると出ます") + "</td></tr>";
+  $("scoreTable").tFoot.innerHTML = '<tr><td colspan="2">合計（'+r.minTotal+"〜"+r.maxTotal+"点）</td><td colspan=\"3\">"
+    + (r.complete ? (r.total + " 点　0〜100％に直すと " + r.pct + "％") : "50問すべてに答えると出ます") + "</td></tr>";
 
   drawRadar(r);
   drawBars(r);
@@ -556,83 +605,85 @@ function card(title, value, sub){
   return '<div class="sum-card"><h3>'+title+'</h3><div class="v">'+value+'</div><div class="s">'+(sub||"")+"</div></div>";
 }
 
-/* 図1: 5領域のレーダー（4〜20点） */
+/* 図1: 6領域のレーダー（0〜100％） */
 function drawRadar(r){
-  var CX=320, CY=300, R=200, MIN=4, MAX=20, N=5;
+  var CX=320, CY=310, R=210, M=r.areas.length;
   var s = "";
-  function ptAt(i, score){
-    var deg = -90 + i*(360/N);
-    var t = (score - MIN) / (MAX - MIN);
-    return pol(CX, CY, R*Math.max(0, Math.min(1, t)), deg);
+  function ptAt(i, p){
+    var deg = -90 + i*(360/M);
+    return pol(CX, CY, R*Math.max(0, Math.min(1, p/100)), deg);
   }
-  [8,12,16,20].forEach(function(v){
+  [25,50,75,100].forEach(function(v){
     var pts = [];
-    for(var i=0;i<N;i++){ var p = ptAt(i, v); pts.push(p[0].toFixed(1)+","+p[1].toFixed(1)); }
-    s += '<polygon points="'+pts.join(" ")+'" fill="none" stroke="'+(v===20?"#22406e":"#d7dbe3")+'" stroke-width="'+(v===20?1.4:1)+'"/>';
+    for(var i=0;i<M;i++){ var p = ptAt(i, v); pts.push(p[0].toFixed(1)+","+p[1].toFixed(1)); }
+    s += '<polygon points="'+pts.join(" ")+'" fill="none" stroke="'+(v===100?"#22406e":"#d7dbe3")+'" stroke-width="'+(v===100?1.4:1)+'"/>';
     var lp = ptAt(0, v);
     s += '<text x="'+(lp[0]-8)+'" y="'+(lp[1]+4)+'" font-size="11" fill="#9aa2b2" text-anchor="end">'+v+"</text>";
   });
-  for(var i=0;i<N;i++){
-    var e = ptAt(i, MAX);
+  for(var i=0;i<M;i++){
+    var e = ptAt(i, 100);
     s += '<line x1="'+CX+'" y1="'+CY+'" x2="'+e[0].toFixed(1)+'" y2="'+e[1].toFixed(1)+'" stroke="#c3c9d4"/>';
-    var deg = -90 + i*(360/N);
+    var deg = -90 + i*(360/M);
     var lp = pol(CX, CY, R+34, deg);
     var c = Math.cos(deg*Math.PI/180);
     var anchor = Math.abs(c)<0.25 ? "middle" : (c>0 ? "start" : "end");
     s += '<text x="'+lp[0].toFixed(1)+'" y="'+(lp[1]+5).toFixed(1)+'" font-size="14" fill="#1a1d23" text-anchor="'+anchor
-       + '" font-family="Shippori Mincho,serif" font-weight="700">'+esc(AREAS[i].name)+"</text>";
+       + '" font-family="Shippori Mincho,serif" font-weight="700">'+esc(r.areas[i].name)+"</text>";
   }
-  var filled = r.areas.filter(function(a){ return a.full; }).length;
-  if(filled===N){
+  if(r.complete){
     var pts = [], dots = "";
-    for(var i=0;i<N;i++){
-      var p = ptAt(i, r.areas[i].score);
+    for(var i=0;i<M;i++){
+      var p = ptAt(i, r.areas[i].pct);
       pts.push(p[0].toFixed(1)+","+p[1].toFixed(1));
       dots += '<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="5" fill="#22406e"/>'
-            + '<text x="'+p[0].toFixed(1)+'" y="'+(p[1]-10).toFixed(1)+'" font-size="12.5" fill="#22406e" text-anchor="middle" font-weight="700">'+r.areas[i].score+"</text>";
+            + '<text x="'+p[0].toFixed(1)+'" y="'+(p[1]-10).toFixed(1)+'" font-size="12.5" fill="#22406e" text-anchor="middle" font-weight="700">'+r.areas[i].pct+"</text>";
     }
     s += '<polygon points="'+pts.join(" ")+'" fill="rgba(34,64,110,0.14)" stroke="#22406e" stroke-width="3" stroke-linejoin="round"/>' + dots;
   }else{
-    s += '<text x="'+CX+'" y="'+(CY+R+70)+'" font-size="13" fill="#7c8496" text-anchor="middle">20問すべてに答えると形が出ます</text>';
+    s += '<text x="'+CX+'" y="'+(CY+R+80)+'" font-size="13" fill="#7c8496" text-anchor="middle">50問すべてに答えると形が出ます</text>';
   }
   $("radar").innerHTML = s;
 }
-/* 図2: 領域ごとの点（4〜20点） */
+/* 図2: 領域ごとの値（0〜100％） */
 function drawBars(r){
-  var L=170, R=690, top=30, rowH=48, W=R-L, MIN=4, MAX=20;
+  var L=170, Rx=690, top=30, rowH=48, W=Rx-L;
   var s = "";
-  [4,8,12,16,20].forEach(function(v){
-    var x = L + W*(v-MIN)/(MAX-MIN);
-    s += '<line x1="'+x+'" y1="'+(top-8)+'" x2="'+x+'" y2="'+(top+rowH*5-16)+'" stroke="#e8eaef"/>'
+  [0,25,50,75,100].forEach(function(v){
+    var x = L + W*v/100;
+    s += '<line x1="'+x+'" y1="'+(top-8)+'" x2="'+x+'" y2="'+(top+rowH*r.areas.length-16)+'" stroke="#e8eaef"/>'
        + '<text x="'+x+'" y="'+(top-12)+'" font-size="11" fill="#7c8496" text-anchor="middle">'+v+"</text>";
   });
   r.areas.forEach(function(a, n){
     var y = top + rowH*n + 8, h = 20;
-    var w = a.full ? W*(a.score-MIN)/(MAX-MIN) : 0;
+    var w = a.full ? W*a.pct/100 : 0;
     s += '<text x="'+(L-10)+'" y="'+(y+h-5)+'" font-size="13.5" fill="#1a1d23" text-anchor="end" font-family="Shippori Mincho,serif" font-weight="700">'+esc(a.name)+"</text>"
        + '<rect x="'+L+'" y="'+y+'" width="'+W+'" height="'+h+'" fill="#f6f7f9"/>'
        + (w>0 ? '<rect x="'+L+'" y="'+y+'" width="'+w.toFixed(1)+'" height="'+h+'" fill="#22406e"/>' : "")
        + '<text x="'+(L+(w>0?w:0)+8)+'" y="'+(y+h-5)+'" font-size="12.5" fill="#4a5160">'
-       +   (a.full ? a.score+"点（"+levelOf(a.score)+"）" : "未回答") + "</text>";
+       +   (a.full ? a.pct+"％（"+a.score+" / "+a.max+"・"+levelOf(a.pct)+"）" : "未回答") + "</text>";
   });
-  $("bars").innerHTML = s;
+  var svg = $("bars");
+  svg.setAttribute("viewBox", "0 0 720 " + (top + rowH*r.areas.length + 10));
+  svg.innerHTML = s;
 }
 
 /* ===== AIに渡す「事実」（名前は入れない） ===== */
 function buildFacts(r){
   var areas = r.areas.filter(function(a){ return a.full; }).map(function(a){
-    return { 領域: a.name, 見るところ: a.desc, 点: a.score, 満点: 20, めやす: levelOf(a.score) };
+    return { 領域: a.name, 見るところ: a.desc, 点: a.score, 満点: a.max, 問数: a.count,
+             百分率: a.pct, めやす: levelOf(a.pct) };
   });
   return {
     心: {
-      検査: "剣道AIコーチ 心の自己チェック（20問・5領域）",
-      満点: 100,
+      検査: "剣道AIコーチ 心の自己チェック（50問・6領域）",
       合計点: r.total,
+      満点: r.maxTotal,
+      合計の百分率: r.pct,
       因子: areas,
-      いちばん高い因子: r.high ? { 因子: r.high.name, 点: r.high.score, 満点: 20 } : null,
-      いちばん低い因子: r.low ? { 因子: r.low.name, 点: r.low.score, 満点: 20 } : null,
+      いちばん高い因子: r.high ? { 因子: r.high.name, 点: r.high.score, 満点: r.high.max, 百分率: r.high.pct } : null,
+      いちばん低い因子: r.low ? { 因子: r.low.name, 点: r.low.score, 満点: r.low.max, 百分率: r.low.pct } : null,
       いちばん低い質問: r.lowQ ? { 質問: r.lowQ.text, 領域: r.lowQ.area, 点: r.lowQ.v, 満点: 5 } : null,
-      注意: "全国平均や合格の基準はない。点はこのシートの中だけの目安（1領域4〜20点、合計20〜100点）"
+      注意: "全国平均や合格の基準はない。点はこのシートの中だけの目安（1問1〜5点、合計50〜250点、百分率は0〜100）"
     },
     技: "未入力（骨格分析の点数なし）",
     体: "未入力（新体力テストの記録なし）"
@@ -656,10 +707,12 @@ function onSend(){
     return;
   }
   var rec = {
-    method: "kokoro20",
+    method: "kokoro50",
     name: name,
-    total: r.total,
-    areas: r.areas.map(function(a){ return { key:a.key, name:a.name, score:a.score, level:levelOf(a.score) }; }),
+    total: r.total, maxTotal: r.maxTotal, pct: r.pct,
+    areas: r.areas.map(function(a){
+      return { key:a.key, name:a.name, score:a.score, max:a.max, pct:a.pct, level:levelOf(a.pct) };
+    }),
     answers: answers.slice(),
     note: $("memo").value.trim(),
     at: new Date().toISOString()
@@ -690,11 +743,13 @@ function onSend(){
 function setAnswers(list){
   answers = list.slice();
   answers.forEach(function(v, n){
-    document.getElementsByName("a"+n).forEach(function(el){ el.checked = (Number(el.value)===v); });
+    Array.prototype.forEach.call(document.getElementsByName("a"+n), function(el){
+      el.checked = (Number(el.value)===v);
+    });
   });
   renderAll();
 }
-$("btnClear").addEventListener("click", function(){ setAnswers(new Array(20).fill(0)); });
+$("btnClear").addEventListener("click", function(){ setAnswers(new Array(N).fill(0)); });
 $("btnSample").addEventListener("click", function(){ setAnswers(SAMPLE); });
 $("btnSend").addEventListener("click", onSend);
 

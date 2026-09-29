@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""心の自己チェック（20問・5領域）のページを作る。
+"""心の自己チェック（50問・6領域）のページを作る。
 
-  py make_gas_mind20.py
+  py make_gas_mind50.py
     → frontend/public/kokoro-check.html  … アプリから開く用（この端末に保存）
     → kokoro20/index.html                … GAS用（送るとAIコメントと受検コードが返る）
 
@@ -14,10 +14,10 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
-TEMPLATE = os.path.join(HERE, "mind20", "template.html")
+TEMPLATE = os.path.join(HERE, "mind50", "template.html")
 STYLE = os.path.join(HERE, "shared", "style.css")
 OUT_WEB = os.path.join(ROOT, "frontend", "public", "kokoro-check.html")
-OUT_GAS = os.path.join(HERE, "kokoro20", "index.html")
+OUT_GAS = os.path.join(HERE, "kokoro50", "index.html")
 
 GAS_SEND = '''  // ここから GAS 版。結果を送り、受検コードとAIコメントを受け取って表示する
   var btn = document.getElementById("btnSend");
