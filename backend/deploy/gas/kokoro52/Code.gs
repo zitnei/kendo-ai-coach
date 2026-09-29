@@ -1,5 +1,5 @@
 /**
- * 剣道AIコーチ「心」— 心の自己チェック（50問・6領域）のサイト（Google Apps Script）
+ * 剣道AIコーチ「心」— 心の自己チェック（52問・6領域）のサイト（Google Apps Script）
  *
  * 画面（index.html）の質問・領域・めやすは、剣道AIコーチが独自に作ったものです。
  * 採点・図1・図2は画面の中で作り、「送る」を押したときだけ、このファイルが動きます。
@@ -75,7 +75,7 @@ function saveToSheet_(rec, code, comments) {
     if (sh.getLastRow() === 0) {
       sh.appendRow(['日時', '受検コード', '名前', '合計']
         .concat(names)
-        .concat(['気になっていること', 'AIコメント（心）', '50問の答え']));
+        .concat(['気になっていること', 'AIコメント（心）', '52問の答え']));
     }
     sh.appendRow([new Date(), code || '', rec.name || '', rec.total || '']
       .concat((rec.areas || []).map(function (a) { return a.score; }))

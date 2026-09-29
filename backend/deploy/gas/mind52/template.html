@@ -29,9 +29,9 @@
 <header class="masthead">
   <p class="eyebrow">剣道AIコーチ ／ 心のふりかえり</p>
   <h1>心の自己チェック</h1>
-  <p class="subtitle">稽古と試合の場面を思いうかべて答える、50問のふりかえりシートです。</p>
+  <p class="subtitle">稽古と試合の場面を思いうかべて答える、52問のふりかえりシートです。</p>
   <div class="masthead-meta">
-    <span>50問・6つの領域</span>
+    <span>52問・6つの領域</span>
     <span>約7分</span>
     <span>小学生〜一般</span>
   </div>
@@ -39,7 +39,7 @@
 
 <nav class="toc">
   <a href="#about">1. このシートについて</a>
-  <a href="#quiz">2. 50の質問</a>
+  <a href="#quiz">2. 52の質問</a>
   <a href="#result">3. 採点</a>
   <a href="#charts">4. グラフ</a>
   <a href="#send">5. 送る</a>
@@ -63,7 +63,7 @@
 
 <!-- ============ 2. 質問 ============ -->
 <section id="quiz">
-  <div class="sec-head"><span class="sec-num">2</span><h2>50の質問</h2></div>
+  <div class="sec-head"><span class="sec-num">2</span><h2>52の質問</h2></div>
   <p class="sec-sub">稽古や試合のふだんの自分を思いうかべて、いちばん近いものを選んでください。</p>
 
   <div class="who">
@@ -85,7 +85,7 @@
   <div class="toolbar">
     <button type="button" id="btnClear">答えを消す</button>
     <button type="button" id="btnSample">記入例を入れる</button>
-    <span class="progress">答えた数 <b id="count">0</b> / 50</span>
+    <span class="progress">答えた数 <b id="count">0</b> / 52</span>
   </div>
 
   <div class="qsheet" id="qsheet"></div>
@@ -130,7 +130,7 @@
 <!-- ============ 5. 送る ============ -->
 <section id="send">
   <div class="sec-head"><span class="sec-num">5</span><h2>送る</h2></div>
-  <p class="sec-sub">50問すべてに答えて名前を入れると送れます。</p>
+  <p class="sec-sub">52問すべてに答えて名前を入れると送れます。</p>
   <div class="cta">
     <div class="send-body">
       <strong>剣道AIコーチに送る</strong>
@@ -145,7 +145,7 @@
   </div>
 </section>
 
-<footer>剣道AIコーチ ／ 心の自己チェック（50問・6領域）。このシートの質問・領域・めやすは剣道AIコーチが独自に作ったもので、市販の心理検査ではありません。<!--__FOOTNOTE__--></footer>
+<footer>剣道AIコーチ ／ 心の自己チェック（52問・6領域）。このシートの質問・領域・めやすは剣道AIコーチが独自に作ったもので、市販の心理検査ではありません。<!--__FOOTNOTE__--></footer>
 
 </div>
 
@@ -202,6 +202,7 @@ var AREAS = [
       { t:"自分の得意技がある。" },
       { t:"打つか迷って、手が止まることがある。", rev:true },
       { t:"一本取られても、自分の剣道に自信を持っていられる。" },
+      { t:"先生に注意された直後でも、思い切って打っていける。" },
       { t:"大会の前、自分がやってきた稽古の量に納得している。" }
     ] },
   { key:"yomi", name:"読みと工夫", desc:"相手を見て、攻め方を変えられるか",
@@ -213,6 +214,7 @@ var AREAS = [
       { t:"試合が終わったあと、よかった点と直す点を思い出せる。" },
       { t:"一本取られたとき、なぜ打たれたかを自分の言葉で言える。" },
       { t:"先生の助言を、次の稽古でためしている。" },
+      { t:"人の試合や動画を見て、自分の稽古に取り入れている。" },
       { t:"面・小手・胴のどこを打つか、その場で選んで出せる。" }
     ] },
   { key:"nakama", name:"仲間と礼", desc:"まわりとの向き合い方",
@@ -226,12 +228,12 @@ var AREAS = [
     ] }
 ];
 var CHOICES = ["ほとんどない","たまにある","半分くらい","よくある","いつもそうだ"];
-/* 記入例（50問ぶん） */
+/* 記入例（52問ぶん） */
 var SAMPLE = [4,3,4,4,3,3,4,3,4,
               5,3,4,3,3,4,4,3,4,
               2,2,3,4,2,3,3,2,3,4,
-              3,4,3,4,4,2,3,3,
-              4,3,3,2,3,2,4,3,
+              3,4,3,4,4,2,3,4,3,
+              4,3,3,2,3,2,4,3,3,
               4,4,5,4,2,3];
 
 /* 通し番号 → 領域と質問 */
@@ -240,7 +242,7 @@ AREAS.forEach(function(a, ai){
   a.first = QLIST.length;
   a.qs.forEach(function(q, qi){ QLIST.push({ no:QLIST.length+1, area:a, ai:ai, qi:qi, q:q }); });
 });
-var N = QLIST.length;                    /* 50 */
+var N = QLIST.length;                    /* 52 */
 
 var $ = function(id){ return document.getElementById(id); };
 var answers = new Array(N).fill(0);
@@ -355,7 +357,7 @@ function renderAll(){
   });
   $("scoreTable").tBodies[0].innerHTML = tb;
   $("scoreTable").tFoot.innerHTML = '<tr><td colspan="2">合計（'+r.minTotal+"〜"+r.maxTotal+"点）</td><td colspan=\"3\">"
-    + (r.complete ? (r.total + " 点　0〜100％に直すと " + r.pct + "％") : "50問すべてに答えると出ます") + "</td></tr>";
+    + (r.complete ? (r.total + " 点　0〜100％に直すと " + r.pct + "％") : "52問すべてに答えると出ます") + "</td></tr>";
 
   drawRadar(r);
   drawBars(r);
@@ -399,7 +401,7 @@ function drawRadar(r){
     }
     s += '<polygon points="'+pts.join(" ")+'" fill="rgba(34,64,110,0.14)" stroke="#22406e" stroke-width="3" stroke-linejoin="round"/>' + dots;
   }else{
-    s += '<text x="'+CX+'" y="'+(CY+R+80)+'" font-size="13" fill="#7c8496" text-anchor="middle">50問すべてに答えると形が出ます</text>';
+    s += '<text x="'+CX+'" y="'+(CY+R+80)+'" font-size="13" fill="#7c8496" text-anchor="middle">52問すべてに答えると形が出ます</text>';
   }
   $("radar").innerHTML = s;
 }
@@ -434,7 +436,7 @@ function buildFacts(r){
   });
   return {
     心: {
-      検査: "剣道AIコーチ 心の自己チェック（50問・6領域）",
+      検査: "剣道AIコーチ 心の自己チェック（52問・6領域）",
       合計点: r.total,
       満点: r.maxTotal,
       合計の百分率: r.pct,
@@ -442,7 +444,7 @@ function buildFacts(r){
       いちばん高い因子: r.high ? { 因子: r.high.name, 点: r.high.score, 満点: r.high.max, 百分率: r.high.pct } : null,
       いちばん低い因子: r.low ? { 因子: r.low.name, 点: r.low.score, 満点: r.low.max, 百分率: r.low.pct } : null,
       いちばん低い質問: r.lowQ ? { 質問: r.lowQ.text, 領域: r.lowQ.area, 点: r.lowQ.v, 満点: 5 } : null,
-      注意: "全国平均や合格の基準はない。点はこのシートの中だけの目安（1問1〜5点、合計50〜250点、百分率は0〜100）"
+      注意: "全国平均や合格の基準はない。点はこのシートの中だけの目安（1問1〜5点、合計52〜260点、百分率は0〜100）"
     },
     技: "未入力（骨格分析の点数なし）",
     体: "未入力（新体力テストの記録なし）"
@@ -466,7 +468,7 @@ function onSend(){
     return;
   }
   var rec = {
-    method: "kokoro50",
+    method: "kokoro52",
     name: name,
     total: r.total, maxTotal: r.maxTotal, pct: r.pct,
     areas: r.areas.map(function(a){
@@ -478,7 +480,7 @@ function onSend(){
   };
   /*__SEND_START__*/
   try{
-    localStorage.setItem("kendo_kokoro50", JSON.stringify(rec));
+    localStorage.setItem("kendo_kokoro52", JSON.stringify(rec));
   }catch(e){
     say("この端末に保存できませんでした。ブラウザの設定で保存が禁止されている可能性があります。", false);
     return;
