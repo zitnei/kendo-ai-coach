@@ -9,13 +9,14 @@ import PoseExtractor from '@/components/kendo/PoseExtractor';
 import PoseModelSelector from '@/components/kendo/PoseModelSelector';
 import MentalCheckCard from '@/components/kendo/MentalCheckCard';
 import FitnessTestCard from '@/components/kendo/FitnessTestCard';
-import { evaluateEntry, loadFitness, type FitnessEntry } from '@/lib/fitnessStore';
-import { combineShinGiTai, overallComment } from '@/lib/coachAssessment';
-import { EIGHTDAN_FALLBACK } from '@/lib/referenceLinks';
+import { loadFitness, type FitnessEntry } from '@/lib/fitnessStore';
+// 心・体・総合は、それぞれ1つのファイルにまとめてある（不具合はそのファイルだけ直せばよい）
+import { attachMental } from '@/lib/analysisMental';
+import { attachFitness } from '@/lib/analysisFitness';
+import { attachSummary } from '@/lib/analysisSummary';
 import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
 import { extractPose } from '@/lib/poseBackend';
 import { analyzeBothPlayers } from '@/lib/skeletonAnalysis';
-import { computeMental12 } from '@/lib/matchAnalysis';
 import { loadMental12 } from '@/lib/mental12';
 import type { Mental12Answer } from '@/lib/mental12';
 import { compareToTemplate, pickTemplateForTechnique } from '@/lib/poseTemplate';
@@ -169,26 +170,8 @@ export default function VideoUpload() {
             matchAnalysis: resultB.score_details.matchAnalysis,
           };
         }
-        // メンタル12要素。フォームの回答があればそれを事実として使い、
-        // 無い項目は判定不能（null）のまま残す。映像から推定できるのは
-        // 集中力・決断力・予測力・判断力 の4つだけ。
-        try {
-          const named: Record<string, number> = {};
-          result.score_details.categories.flatMap((c: any) => c.items)
-            .forEach((it: any) => { named[it.name] = it.score; });
-          const ma = result.score_details.matchAnalysis;
-          if (ma) {
-            result.score_details.mental12 = computeMental12(named, ma, mentalNow?.values);
-            if (mentalNow) {
-              result.score_details.mental12Name = mentalNow.name;
-              if (mentalNow.note) result.score_details.mental12Note = mentalNow.note;
-              // 52問で答えたか、1項目1問の簡易版か。結果画面の出典の書き方が変わる
-              result.score_details.mental12Method = mentalNow.method || 'simple12';
-              if (mentalNow.raw) result.score_details.mental12Raw = mentalNow.raw;
-              if (mentalNow.total != null) result.score_details.mental12Total = mentalNow.total;
-            }
-          }
-        } catch (e) { console.error('メンタル12要素の作成に失敗:', e); }
+        // 心（メンタル）を添える → lib/analysisMental.ts
+        attachMental(result.score_details, mentalNow);
 
         // フェーズ2: お手本の基準テンプレと比較（あれば結果に添える）
         try {
@@ -199,37 +182,16 @@ export default function VideoUpload() {
           }
         } catch (e) { console.error('お手本比較に失敗:', e); }
 
-        // 心・技・体の点数をそろえる。心=診断検査の回答、技=骨格、体=新体力テスト。
-        // 無い分野は null（未入力）のまま、残りだけで総合を出す。
-        const fitnessResult = evaluateEntry(fitness);
-        if (mentalNow?.method === 'dipca52' && Array.isArray(mentalNow.answers)) {
-          result.score_details.mental12Answers = mentalNow.answers;
-          if (mentalNow.lie != null) result.score_details.mental12Lie = mentalNow.lie;
-        }
-        if (fitnessResult) {
-          result.score_details.fitness = fitnessResult;
-          result.score_details.fitnessMeta = { name: fitness?.name, measuredOn: fitness?.measuredOn };
-        }
-        const shinGiTai = combineShinGiTai({
-          mental12: result.score_details.mental12,
-          mentalMethod: mentalNow?.method,
+        // 体（新体力テスト）を添える → lib/analysisFitness.ts
+        const fitnessResult = attachFitness(result.score_details, fitness);
+
+        // 心・技・体をそろえて総合とコーチコメントを作る → lib/analysisSummary.ts
+        const { comment: coachComment, scores } = attachSummary(result.score_details, {
+          mental: mentalNow,
+          fitnessEntry: fitness,
+          fitnessResult,
           giScore: result.gi_score,
-          fitness: fitnessResult,
         });
-        result.score_details.shinGiTai = shinGiTai;
-        const giCategory = result.score_details.categories.find((c: any) => c.key === 'gi');
-        const coachComment = overallComment({
-          name: mentalNow?.name || fitness?.name,
-          age: fitnessResult?.age,
-          shinGiTai,
-          mental12: result.score_details.mental12,
-          fitness: fitnessResult,
-          giItems: giCategory?.items,
-          teaching: result.score_details.teaching,
-          scienceRef: result.score_details.scienceRef,
-          eightDan: EIGHTDAN_FALLBACK,
-        });
-        const catScore = (k: string) => shinGiTai.categories.find((c) => c.key === k)?.score ?? undefined;
 
         // 先に分析を作ってサーバー採番のIDを得る。動画・骨格はそのIDで端末内に保存する
         const saved = await createAnalysis({
@@ -238,10 +200,10 @@ export default function VideoUpload() {
           performed_date: new Date().toISOString(),
           technique_type: technique === 'none' ? undefined : technique,
           age_category: result.age_category,
-          total_score: shinGiTai.total ?? undefined,
-          gi_score: catScore('gi'),
-          tai_score: catScore('tai'),
-          shin_score: catScore('shin'),
+          total_score: scores.total,
+          gi_score: scores.gi,
+          tai_score: scores.tai,
+          shin_score: scores.shin,
           score_details: JSON.stringify(result.score_details),
           practice_menu: JSON.stringify(result.practice_menu),
           ai_comment: coachComment,
