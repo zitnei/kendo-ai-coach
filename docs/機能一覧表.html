@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>剣道AIコーチ 機能一覧表</title>
+<style>
+  @page{ size:A4; margin:9mm 10mm }
+  :root{ --ink:#1b2430; --sub:#5b6673; --line:#d7dce3; --accent:#8a5430; --ai:#22406e }
+  *{box-sizing:border-box}
+  body{ margin:0; padding:9mm 10mm; color:var(--ink); background:#fff;
+        font-family:"Yu Gothic","YuGothic","Hiragino Kaku Gothic ProN","Meiryo",sans-serif;
+        font-size:8.6pt; line-height:1.45 }
+  h1{ font-size:14pt; margin:0 0 2px }
+  .lead{ color:var(--sub); font-size:8pt; margin:0 0 8px }
+  h2{ font-size:9.6pt; margin:9px 0 4px; padding-left:7px; border-left:4px solid var(--accent) }
+  table{ width:100%; border-collapse:collapse; font-size:8pt }
+  th,td{ border:1px solid var(--line); padding:3px 5px; vertical-align:top }
+  th{ background:#f2f4f7; font-weight:700; text-align:left }
+  td.c{ text-align:center }
+  code{ font-family:Consolas,"Courier New",monospace; font-size:7.6pt; color:var(--ai) }
+  .where{ display:inline-block; border-radius:3px; padding:0 4px; font-size:7.2pt; color:#fff; white-space:nowrap }
+  .w-app{ background:#22406e } .w-vps{ background:#8a5430 } .w-gas{ background:#2f6b3a } .w-n8n{ background:#5b6673 }
+  ul{ margin:2px 0 4px; padding-left:1.1em } li{ margin-bottom:1px }
+  .note{ color:var(--sub); font-size:7.6pt }
+  footer{ margin-top:8px; border-top:1px solid var(--line); padding-top:4px; color:var(--sub); font-size:7.4pt }
+  tr{ break-inside:avoid }
+  h2.newpage{ break-before:page }
+  @media print{ body{ padding:0 } }
+</style>
+</head>
+<body>
+
+<h1>剣道AIコーチ｜機能一覧表（どこが壊れたら、どのファイルを直すか）</h1>
+<p class="lead">
+  機能ごとにファイルが分かれています。1か所直しても、ほかの機能のコードは触りません。2026年9月30日現在。
+  <span class="where w-app">アプリ</span>Vercel　<span class="where w-vps">サーバー</span>VPS　<span class="where w-gas">GAS</span>Google　<span class="where w-n8n">n8n</span>サーバー内
+</p>
+
+<h2>1. 画面の機能</h2>
+<table>
+  <tr><th style="width:21%">起きた不具合</th><th style="width:8%">場所</th><th style="width:36%">直すファイル</th><th>そのファイルが持っている仕事</th></tr>
+  <tr><td>心の検査（52問）の質問・採点・グラフがおかしい</td><td class="c"><span class="where w-gas">GAS</span></td>
+      <td><code>backend/deploy/gas/mind52/template.html</code><br><span class="note">直したら <code>py make_gas_mind52.py</code> を実行し、GASに貼り直す</span></td>
+      <td>52問の文章、6領域の分け方、逆に数える質問、採点、図1・図2</td></tr>
+  <tr><td>体（新体力テスト）の入力・グラフがおかしい</td><td class="c"><span class="where w-gas">GAS</span></td>
+      <td><code>backend/deploy/gas/fitness/template.html</code><br><span class="note">直したら <code>py make_gas_fitness.py</code> を実行</span></td>
+      <td>記録の入力欄、要項どおりの記録の取り方、図1・図2</td></tr>
+  <tr><td>体の得点・A〜Eの評価・全国平均が違う</td><td class="c"><span class="where w-app">アプリ</span></td>
+      <td><code>frontend/src/lib/fitnessTest.ts</code>（得点表・評価表）<br><code>frontend/src/lib/fitnessAverage.ts</code>（全国平均）</td>
+      <td>文科省の要項の数字と、スポーツ庁の調査の数字。<b>数字はここにしかない</b>（GAS版もここから写す）</td></tr>
+  <tr><td>アップロード画面で心の結果が入らない</td><td class="c"><span class="where w-app">アプリ</span></td>
+      <td><code>frontend/src/lib/analysisMental.ts</code><br><code>frontend/src/components/kendo/MentalCheckCard.tsx</code></td>
+      <td>心の回答を受け取り、分析結果に添える</td></tr>
+  <tr><td>アップロード画面で体の記録が入らない</td><td class="c"><span class="where w-app">アプリ</span></td>
+      <td><code>frontend/src/lib/analysisFitness.ts</code><br><code>frontend/src/components/kendo/FitnessTestCard.tsx</code></td>
+      <td>体の記録を受け取り、採点して分析結果に添える</td></tr>
+  <tr><td>総合点・コーチコメント（決まった文章）がおかしい</td><td class="c"><span class="where w-app">アプリ</span></td>
+      <td><code>frontend/src/lib/analysisSummary.ts</code><br><code>frontend/src/lib/coachAssessment.ts</code></td>
+      <td>心技体の合算、未入力の扱い、決まった文章のコメント</td></tr>
+  <tr><td>八段の参考動画・スライドの一覧</td><td class="c"><span class="where w-app">アプリ</span></td>
+      <td><code>frontend/src/pages/ReferenceVideos.tsx</code></td><td>動画・スライド・古文書の並び、お手本テンプレの作成</td></tr>
+  <tr><td>古文書の教えが合わない</td><td class="c"><span class="where w-app">アプリ</span></td>
+      <td><code>frontend/src/lib/kendoTeachings.ts</code></td><td>弱いところと教えの対応表（AIではなく決まった対応）</td></tr>
+  <tr><td>年代別剣道のイラスト・決まり</td><td class="c"><span class="where w-app">アプリ</span></td>
+      <td><code>frontend/src/lib/kendoByAge.ts</code></td><td>小学生〜一般の決まり、イラストの並び</td></tr>
+  <tr><td>選手管理の登録・編集</td><td class="c"><span class="where w-app">アプリ</span></td>
+      <td><code>frontend/src/pages/Players.tsx</code></td><td>選手の登録・編集・削除</td></tr>
+  <tr><td>豆知識・剣豪のページ</td><td class="c"><span class="where w-app">アプリ</span></td>
+      <td><code>frontend/src/lib/kendoTrivia.ts</code>／<code>kengoData.ts</code></td><td>それぞれの文章のもと</td></tr>
+  <tr><td>骨格分析（点数・採点項目）<span class="note">※今回は触っていません</span></td><td class="c"><span class="where w-app">アプリ</span></td>
+      <td><code>frontend/src/lib/skeletonAnalysis.ts</code><br><code>frontend/src/lib/matchAnalysis.ts</code>／<code>poseTemplate.ts</code></td>
+      <td>骨格からの採点、やりとりの分析、八段お手本との比較</td></tr>
+</table>
+
+<h2 class="newpage">2. サーバー側の機能</h2>
+<table>
+  <tr><th style="width:21%">起きた不具合</th><th style="width:8%">場所</th><th style="width:36%">直すファイル</th><th>そのファイルが持っている仕事</th></tr>
+  <tr><td>AIコメントの言い回し・出し方</td><td class="c"><span class="where w-vps">サーバー</span></td>
+      <td><code>backend/prompts/coach_comment.txt</code><br><code>backend/prompts/section_rules.txt</code></td>
+      <td>AIへの指示文。書き方を変えたいときはここだけ</td></tr>
+  <tr><td>AIコメントが出ない・変な数字が入る</td><td class="c"><span class="where w-vps">サーバー</span></td>
+      <td><code>backend/llm_comment.py</code></td>
+      <td>AIの呼び出し、モデルの切り替え、<b>事実にない数字を弾く検査</b>、混雑時の待ち方</td></tr>
+  <tr><td>受検コードの受け取り・保存</td><td class="c"><span class="where w-vps">サーバー</span></td>
+      <td><code>backend/main.py</code>（/intake）</td><td>GASから来た結果の保存と取り出し</td></tr>
+  <tr><td>骨格抽出が遅い・失敗する</td><td class="c"><span class="where w-vps">サーバー</span></td>
+      <td><code>backend/main.py</code>／<code>tracking.py</code>／<code>shinai_detect.py</code></td><td>動画からの骨格抽出、人の追跡、竹刀の検出</td></tr>
+  <tr><td>コメントを作る順番・つなぎ方</td><td class="c"><span class="where w-n8n">n8n</span></td>
+      <td><code>backend/deploy/kagoya/n8n/make_workflow.py</code></td><td>体→技→心→総合の順、GASからの受付の流れ</td></tr>
+  <tr><td>GASから送れない（通信エラー）</td><td class="c"><span class="where w-vps">サーバー</span></td>
+      <td><code>backend/deploy/kagoya/nginx-kendo-pose.conf</code></td><td>外から入れる入口の設定、回数制限</td></tr>
+</table>
+
+<h2>3. 一か所が壊れても、全部は止まりません</h2>
+<table>
+  <tr><th style="width:26%">壊れたところ</th><th>そのとき起きること</th></tr>
+  <tr><td>AI（Gemini）が使えない</td><td>AIコメントの代わりに、計算から作った決まった文章が出ます。<b>画面は必ず埋まります</b></td></tr>
+  <tr><td>サーバー（VPS）が落ちた</td><td>骨格抽出はブラウザ側に切り替わります。心・体のGASページは動き続けます</td></tr>
+  <tr><td>GASの心・体が止まった</td><td>アプリの中のカードから、今までどおり入力できます</td></tr>
+  <tr><td>AIが変な数字を書いた</td><td>検査で捨てられ、表示されません。<b>先生に間違ったものは見せません</b></td></tr>
+</table>
+
+<h2>4. 直したものを反映する手順</h2>
+<ul>
+  <li><b>アプリ</b>（Vercel）… ファイルを直す → 組み立て直して送る（自動・約3分）。直すのは1ファイルでも、出し直しはアプリ全体になります</li>
+  <li><b>サーバー</b>（VPS）… <code>update_vps.ps1</code> を実行。失敗したら自動で元に戻ります</li>
+  <li><b>GAS</b>（心・体）… 作りなおしのコマンドを実行 → GASに貼る → デプロイを管理から新バージョン（URLは変わりません）</li>
+  <li><b>AIキーの切り替え</b>… <code>VPSにAIキーを設定.bat</code> を実行（無料キーと有料キーの入れ替えもこれ）</li>
+</ul>
+
+<footer>
+剣道AIコーチ／2026年9月30日 作成。ファイルの場所は、この日のソースにもとづきます。大きく作り変えたときは、この表も直してください。
+</footer>
+
+</body>
+</html>
