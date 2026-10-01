@@ -27,8 +27,8 @@ export interface AgeGroup {
 export const AGE_GROUPS: AgeGroup[] = [
   {
     key: 'elementary',
-    // 1枚目: 試合で実践すべき9つのこと（心・技・攻・後のラベル版）。2026-10-01 差し替え。
-    //        本文と見出しを、ふりがな付きで書き直した（崩れた漢字・「取りる」「最後の後まで」も修正）。
+    // 1枚目: 試合で実践すべき9つのこと（やさしい言葉・ふりがな付き）。2026-09-30 の版に戻した。
+    //        ルビの誤り6か所（間合い×2・遠・相手・勢い・気）はこちらで直してある。
     images: ['elementary-1.webp', 'elementary-2.webp'],
     title: '小学生',
     ages: '6〜12歳',
