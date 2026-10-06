@@ -681,9 +681,9 @@ function buildFacts(r){
       合計点: r.total,
       満点: r.maxTotal,
       合計の百分率: r.pct,
-      因子: areas,
-      いちばん高い因子: r.high ? { 因子: r.high.name, 点: r.high.score, 満点: r.high.max, 百分率: r.high.pct } : null,
-      いちばん低い因子: r.low ? { 因子: r.low.name, 点: r.low.score, 満点: r.low.max, 百分率: r.low.pct } : null,
+      領域: areas,
+      いちばん高い領域: r.high ? { 領域: r.high.name, 点: r.high.score, 満点: r.high.max, 百分率: r.high.pct } : null,
+      いちばん低い領域: r.low ? { 領域: r.low.name, 点: r.low.score, 満点: r.low.max, 百分率: r.low.pct } : null,
       いちばん低い質問: r.lowQ ? { 質問: r.lowQ.text, 領域: r.lowQ.area, 点: r.lowQ.v, 満点: 5 } : null,
       注意: "全国平均や合格の基準はない。点はこのシートの中だけの目安（1問1〜5点、合計52〜260点、百分率は0〜100）"
     },

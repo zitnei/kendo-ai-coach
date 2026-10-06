@@ -136,9 +136,9 @@ export function kokoro52Facts(a: Kokoro52Answer) {
     合計点: a.total,
     満点: a.maxTotal,
     合計の百分率: a.pct,
-    因子: a.areas.map((x) => ({ 領域: x.name, 点: x.score, 満点: x.max, 百分率: x.pct, めやす: x.level })),
-    いちばん高い因子: high ? { 因子: high.name, 点: high.score, 満点: high.max, 百分率: high.pct } : null,
-    いちばん低い因子: low ? { 因子: low.name, 点: low.score, 満点: low.max, 百分率: low.pct } : null,
+    領域: a.areas.map((x) => ({ 領域: x.name, 点: x.score, 満点: x.max, 百分率: x.pct, めやす: x.level })),
+    いちばん高い領域: high ? { 領域: high.name, 点: high.score, 満点: high.max, 百分率: high.pct } : null,
+    いちばん低い領域: low ? { 領域: low.name, 点: low.score, 満点: low.max, 百分率: low.pct } : null,
     注意: '全国平均や合格の基準はない。点はこのシートの中だけの目安（1問1〜5点、合計52〜260点、百分率は0〜100）',
   };
 }

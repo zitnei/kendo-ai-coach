@@ -566,6 +566,17 @@ def generate_section(section: str, instruction: str, facts: dict) -> dict:
         out.update(ok=True, text=f"{SECTION_LABEL[section].split('（')[0]}は、{NO_INPUT_TEXT}", by="fixed")
         return done()
 
+    # 総合は、心・技・体のうち2つ以上そろったときだけAIに書かせる。
+    # 1つだけで「総合」を書かせると、その分野のコメントのくり返しになり、
+    # 「心・技・体を総合して」と事実と違う書き方になる（無料枠の回数もむだに使う）。
+    if section == "overall":
+        have = [k for k in ("心", "技", "体") if not _is_no_input(facts.get(k))]
+        if len(have) < 2:
+            out.update(ok=True, by="fixed",
+                       text="総合は、心・技・体のうち2つ以上の結果がそろうと出ます。"
+                            "ほかの分野も入れると、全体を見たアドバイスができます。")
+            return done()
+
     order = usable_providers()
     if not order:
         out["error"] = ("AIコメントは設定されていません" if not available()
