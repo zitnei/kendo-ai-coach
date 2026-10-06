@@ -100,7 +100,7 @@ export function clearFitness(): void {
  */
 export const FITNESS_GAS_URL =
   'https://script.google.com/macros/s/'
-  + 'AKfycbyVZnlrTquwf4W0uT8bm24BPzP6iXpsB-DrzZ243QEY5hRodu25zMcZVAGIDIMG2_n1zw/exec';
+  + 'AKfycbxlWQI11ix7f-RrPbLP0GsF2arTxUzBR9eoYjSFRz5oOmB2-NSrwfJoWcCue2mXSMAi/exec';
 
 /** GASから届いた1件（記録シートが送る形） */
 interface GasFitnessRec {
