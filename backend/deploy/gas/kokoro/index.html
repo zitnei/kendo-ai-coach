@@ -350,6 +350,15 @@ footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color
         </p>
         <div id="gasComments"></div>
       </div>
+      <div id="self12" style="display:none">
+        <h3 class="fig-cap" style="margin:18px 0 6px">12項目の自己評価</h3>
+        <p class="note" style="margin:0 0 10px">
+          52問の採点とは別に、ご自身の感じ方も教えてください。いまの自分にどれくらいあてはまるかを、
+          <b>1（あてはまらない）〜5（とてもあてはまる）</b>で選びます。12項目すべてに答えると送れます。
+        </p>
+        <div class="qsheet" id="self12Sheet"></div>
+        <p class="note" id="self12Count" style="margin-top:8px">選んだ数 0 / 12</p>
+      </div>
     </div>
     <button class="primary big" type="button" id="btnSend">剣道AIコーチに送る</button>
   </div>
@@ -751,6 +760,51 @@ function say(msg, ok){
   m.className = "send-msg " + (ok ? "ok" : "ng");
 }
 
+/* ---------- 12項目の自己評価（送るボタンを押すと出る） ---------- */
+// 12の項目と、その意味をやさしく言いかえたもの。key は上の KEYS と同じ
+var SELF12 = [
+  { key:"nintai",   name:"忍耐力",             mean:"苦しい場面でも粘り強く取り組む力" },
+  { key:"toso",     name:"闘争心",             mean:"相手に立ち向かい、積極的に戦おうとする気持ち" },
+  { key:"jitsugen", name:"自己実現意欲",       mean:"自分の目標や理想に向けて成長したい気持ち" },
+  { key:"shori",    name:"勝利意欲",           mean:"試合に勝ちたいという気持ち" },
+  { key:"relax",    name:"リラックス能力",     mean:"緊張を和らげ、落ち着く力" },
+  { key:"shuchu",   name:"集中力",             mean:"必要なことに注意を向け続ける力" },
+  { key:"control",  name:"自己コントロール能力", mean:"感情や行動を調整する力" },
+  { key:"jishin",   name:"自信",               mean:"自分の能力や練習の成果を信じる気持ち" },
+  { key:"ketsudan", name:"決断力",             mean:"迷いすぎず、行動を決める力" },
+  { key:"yosoku",   name:"予想力",             mean:"相手の動きや次の展開を予測する力" },
+  { key:"handan",   name:"判断力",             mean:"状況を見て、適切な行動を選ぶ力" },
+  { key:"kyocho",   name:"協調性",             mean:"仲間や指導者と協力する力" }
+];
+var self12 = {};          // key → 1〜5
+var self12Shown = false;
+
+function buildSelf12(){
+  var h = "";
+  SELF12.forEach(function(it, i){
+    h += '<div class="qrow" id="s'+i+'">'
+       +   '<div class="qno">'+(i+1)+'</div>'
+       +   '<div class="qtext"><b>'+it.name+'</b><br><span style="font-size:13px;color:#7c8496">'+it.mean+'</span></div>'
+       +   '<div class="opts">'
+       +     [1,2,3,4,5].map(function(v){
+               return '<label><input type="radio" name="s'+it.key+'" value="'+v+'"><span>'+v+'</span></label>';
+             }).join("")
+       +   '</div></div>';
+  });
+  document.getElementById("self12Sheet").innerHTML = h;
+  SELF12.forEach(function(it, i){
+    Array.prototype.forEach.call(document.getElementsByName("s"+it.key), function(el){
+      el.addEventListener("change", function(){
+        self12[it.key] = Number(el.value);
+        var row = document.getElementById("s"+i);
+        if(row) row.className = "qrow answered";
+        var n = Object.keys(self12).length;
+        document.getElementById("self12Count").textContent = "選んだ数 " + n + " / 12";
+      });
+    });
+  });
+}
+
 document.getElementById("btnSend").addEventListener("click", function(){
   if(isSample){
     say("記入例のままでは送れません。「回答をクリア」を押してから、ご自身の回答を入れてください。", false);
@@ -774,6 +828,24 @@ document.getElementById("btnSend").addEventListener("click", function(){
     return;
   }
 
+  // 1回目は12項目の自己評価を出すだけ。2回目（全部選んだあと）に送る
+  if(!self12Shown){
+    buildSelf12();
+    document.getElementById("self12").style.display = "block";
+    self12Shown = true;
+    this.textContent = "この内容で剣道AIコーチに送る";
+    say("あと12項目です。1〜5で選んでから、もう一度このボタンを押してください。", true);
+    document.getElementById("self12").scrollIntoView({behavior:"smooth", block:"start"});
+    return;
+  }
+  var notYet = SELF12.filter(function(it){ return !self12[it.key]; });
+  if(notYet.length){
+    say("12項目のうち、まだ選んでいないものがあります：" +
+        notYet.map(function(it){ return it.name; }).join("・"), false);
+    document.getElementById("self12").scrollIntoView({behavior:"smooth", block:"start"});
+    return;
+  }
+
   // 各尺度の素点は4〜20点。アプリの他の答え方とそろえて0〜100に直す
   var values = {}, raw = {}, total = 0;
   for(var k=0;k<12;k++){
@@ -786,7 +858,9 @@ document.getElementById("btnSend").addEventListener("click", function(){
   var rec = {
     name: name, values: values, savedAt: new Date().toISOString(),
     method: "dipca52", raw: raw, total: total,
-    lie: scoreOf(SCALES[12]).sum, answers: answers.slice()
+    lie: scoreOf(SCALES[12]).sum, answers: answers.slice(),
+    // 12項目の自己評価（1〜5）。52問の採点とは別に、本人の感じ方として残す
+    self12: JSON.parse(JSON.stringify(self12))
   };
   if(note) rec.note = note;
 
