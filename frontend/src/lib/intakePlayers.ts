@@ -1,0 +1,138 @@
+// GAS（心の52問・体の記録シート）で答えた人を、選手管理に自動で出す部分。
+//
+// ・サーバーの /intake-players が、名前ごとに「いちばん新しい心・体の結果」を返す
+// ・選手管理を開くと、まだ登録されていない名前を選手として自動登録する
+// ・選手の「アップロード」を押すと、その人の心・体をこの端末に入れてから動画アップロードを開く
+//   （ほかの人の結果が混ざらないよう、その人に無いものは消しておく）
+//
+// 受検コードは使わない（2026-10-06 ユーザーの判断で、一覧に鍵もかけていない）。
+import type { Player } from './types';
+import { savePlayer } from './store';
+import { isDemoId } from './demoSeed';
+import { saveKokoro52, clearKokoro52, type Kokoro52Answer } from './kokoro52';
+import { entryFromGas, saveFitness, clearFitness } from './fitnessStore';
+import { clearMental12 } from './mental12';
+
+const BACKEND: string =
+  (import.meta as any).env?.VITE_COMMENT_BACKEND
+  || (import.meta as any).env?.VITE_POSE_BACKEND
+  || 'https://133-18-141-81.sslip.io';
+
+/** 選手管理で消した名前（自動登録で生き返らせないため） */
+const HIDDEN_KEY = 'kendo_intake_hidden';
+/** いま動画アップロードで使っている選手の名前 */
+const CURRENT_KEY = 'kendo_upload_player';
+
+export interface IntakePart {
+  code?: string;
+  data: any;
+  comments?: Record<string, string> | null;
+  at: number;
+}
+
+export interface IntakePlayer {
+  name: string;
+  mental: IntakePart | null;
+  fitness: IntakePart | null;
+  updated: number;
+}
+
+/** 名前のゆれ（全角・半角、空白）をそろえる。サーバーの _name_key と同じ決まり */
+export function nameKey(name: unknown): string {
+  return String(name ?? '').normalize('NFKC').replace(/\s+/g, '');
+}
+
+export async function fetchIntakePlayers(): Promise<IntakePlayer[]> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const res = await fetch(`${BACKEND}/intake-players`, { signal: ctl.signal });
+    if (!res.ok) throw new Error(`サーバーから取り出せませんでした（${res.status}）`);
+    const body = await res.json();
+    return Array.isArray(body?.players) ? body.players : [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function loadHidden(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]');
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 選手管理で消したとき呼ぶ。同じ名前は自動登録しない */
+export function hideIntakeName(name: unknown): void {
+  const k = nameKey(name);
+  if (!k) return;
+  try {
+    const list = loadHidden();
+    if (!list.includes(k)) localStorage.setItem(HIDDEN_KEY, JSON.stringify([...list, k]));
+  } catch { /* 覚えられなくても、消すこと自体はできる */ }
+}
+
+/** 手で登録し直したときは、また自動で出してよい */
+export function unhideIntakeName(name: unknown): void {
+  const k = nameKey(name);
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(loadHidden().filter((x) => x !== k)));
+  } catch { /* 同上 */ }
+}
+
+/**
+ * まだ選手管理に無い名前を、選手として登録する。登録した人数を返す。
+ * 年齢・性別は体の記録にあれば入れる（心の52問には無い）。
+ */
+export async function registerMissingPlayers(players: Player[], intake: IntakePlayer[]): Promise<number> {
+  const have = new Set(players.filter((p) => !isDemoId(p.id)).map((p) => nameKey(p.name)));
+  const hidden = new Set(loadHidden());
+  let added = 0;
+  for (const ip of intake) {
+    const k = nameKey(ip.name);
+    if (!k || have.has(k) || hidden.has(k)) continue;
+    const f = ip.fitness?.data;
+    const row: Partial<Player> = { name: String(ip.name).trim() };
+    if (f && Number.isFinite(Number(f.age)) && Number(f.age) > 0) row.age = Number(f.age);
+    if (f && (f.sex === 'male' || f.sex === 'female')) row.gender = f.sex;
+    await savePlayer(row);
+    have.add(k);
+    added++;
+  }
+  return added;
+}
+
+/** 選手名から、サーバーにあるその人の結果を探す */
+export function findIntake(intake: IntakePlayer[], name: unknown): IntakePlayer | null {
+  const k = nameKey(name);
+  return intake.find((x) => nameKey(x.name) === k) ?? null;
+}
+
+function isKokoro(x: any): x is Kokoro52Answer {
+  return !!x && Array.isArray(x.areas) && typeof x.pct === 'number';
+}
+
+/**
+ * 動画アップロードの前に、その選手の心・体をこの端末に入れる。
+ * その人に無いものは消す（前に使った別の人の結果で分析しないため）。
+ */
+export function prepareUploadFor(name: string, ip: IntakePlayer | null): { mental: boolean; fitness: boolean } {
+  clearMental12();
+  const m = ip?.mental?.data;
+  if (isKokoro(m)) saveKokoro52(m); else clearKokoro52();
+  const f = ip?.fitness?.data ? entryFromGas(ip.fitness.data) : null;
+  if (f) saveFitness(f); else clearFitness();
+  try { sessionStorage.setItem(CURRENT_KEY, name); } catch { /* 名前の表示が出ないだけ */ }
+  return { mental: isKokoro(m), fitness: !!f };
+}
+
+/** 動画アップロードで使っている選手の名前（選手管理から来たときだけ） */
+export function currentUploadPlayer(): string {
+  try { return sessionStorage.getItem(CURRENT_KEY) || ''; } catch { return ''; }
+}
+
+export function clearUploadPlayer(): void {
+  try { sessionStorage.removeItem(CURRENT_KEY); } catch { /* 同上 */ }
+}

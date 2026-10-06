@@ -1,7 +1,13 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { listPlayers, savePlayer, deletePlayer } from '@/lib/store';
 import type { Player } from '@/lib/types';
-import { User, Plus, Trash2, Loader2, Pencil, X, Check, Ruler, Weight, Calendar } from 'lucide-react';
+// GASで答えた人を自動で選手にする → lib/intakePlayers.ts
+import {
+  fetchIntakePlayers, registerMissingPlayers, findIntake, prepareUploadFor,
+  hideIntakeName, unhideIntakeName, type IntakePlayer,
+} from '@/lib/intakePlayers';
+import { User, Plus, Trash2, Loader2, Pencil, X, Check, Ruler, Weight, Calendar, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -20,12 +26,38 @@ export default function Players() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<any>({ ...EMPTY_FORM });
+  const navigate = useNavigate();
+  // GAS（心の52問・体の記録シート）で答えた人の結果。名前で選手と結びつける
+  const [intake, setIntake] = useState<IntakePlayer[]>([]);
+  const [intakeError, setIntakeError] = useState('');
 
   const load = async () => {
+    let list: Player[] = [];
     try {
-      setPlayers(await listPlayers());
+      list = await listPlayers();
+      setPlayers(list);
     } catch (err) { console.error(err); }
     setLoading(false);
+    // GASの結果を取り出し、まだいない名前は選手として登録する（サーバーに届かなくても選手管理は使える）
+    try {
+      const rows = await fetchIntakePlayers();
+      setIntake(rows);
+      setIntakeError('');
+      const added = await registerMissingPlayers(list, rows);
+      if (added > 0) {
+        setPlayers(await listPlayers());
+        toast({ title: `${added}人を自動で登録しました`, description: '心・体のサイトで答えた人です' });
+      }
+    } catch (err) {
+      console.error(err);
+      setIntakeError('心・体の結果を読み込めませんでした。しばらくしてから開き直してください。');
+    }
+  };
+
+  // その選手の心・体をこの端末に入れてから、動画アップロードを開く
+  const openUpload = (p: Player) => {
+    prepareUploadFor(String(p.name || ''), findIntake(intake, p.name));
+    navigate('/upload');
   };
 
   useEffect(() => { load(); }, []);
@@ -59,6 +91,7 @@ export default function Players() {
         await savePlayer({ id: editingId, ...payload });
         toast({ title: '更新しました' });
       } else {
+        unhideIntakeName(payload.name);
         await savePlayer(payload);
         toast({ title: '登録しました' });
       }
@@ -69,9 +102,10 @@ export default function Players() {
     }
   };
 
-  const handleDelete = async (id) => {
+  const handleDelete = async (p: Player) => {
     try {
-      await deletePlayer(id);
+      await deletePlayer(p.id);
+      hideIntakeName(p.name);   // 消した人は、自動登録でもう一度出さない
       toast({ title: '削除しました' });
       await load();
     } catch { toast({ title: '削除に失敗しました', variant: 'destructive' }); }
@@ -84,7 +118,7 @@ export default function Players() {
       <div className="flex items-end justify-between">
         <div>
           <h1 className="text-2xl font-bold text-stone-900 mb-1">選手管理</h1>
-          <p className="text-stone-500 text-sm">身長・体重などのプロフィールを登録し、パーソナライズ分析に活用します</p>
+          <p className="text-stone-500 text-sm">心・体のサイトで答えた人は、名前で自動的に登録されます。「アップロード」でその人の動画を分析できます</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => showForm ? setShowForm(false) : openCreate()} className="gap-1.5">
           {showForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
@@ -161,6 +195,10 @@ export default function Players() {
         </section>
       )}
 
+      {intakeError && (
+        <p className="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2">{intakeError}</p>
+      )}
+
       {loading ? (
         <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-stone-300" /></div>
       ) : players.length === 0 ? (
@@ -179,7 +217,7 @@ export default function Players() {
                 </div>
                 <div className="flex gap-1">
                   <button onClick={() => openEdit(p)} className="text-stone-300 hover:text-brand-500 p-1"><Pencil className="h-4 w-4" /></button>
-                  <button onClick={() => handleDelete(p.id)} className="text-stone-300 hover:text-red-500 p-1"><Trash2 className="h-4 w-4" /></button>
+                  <button onClick={() => handleDelete(p)} className="text-stone-300 hover:text-red-500 p-1"><Trash2 className="h-4 w-4" /></button>
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-2 text-center">
@@ -208,6 +246,10 @@ export default function Players() {
               {p.bmi && (
                 <p className="text-xs text-stone-400 mt-2 text-center">BMI: {p.bmi}</p>
               )}
+              <IntakeBadges ip={findIntake(intake, p.name)} />
+              <Button size="sm" className="w-full mt-3 gap-1.5" onClick={() => openUpload(p)}>
+                <Upload className="h-4 w-4" /> アップロード（骨格分析）
+              </Button>
               {(p.strengths || p.weaknesses) && (
                 <div className="mt-2 pt-2 border-t border-stone-50 space-y-1">
                   {p.strengths && <p className="text-xs text-emerald-600">強み: {p.strengths}</p>}
@@ -218,6 +260,24 @@ export default function Players() {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** 心・体の結果が届いているかを、選手のカードに出す */
+function IntakeBadges({ ip }: { ip: IntakePlayer | null }) {
+  const md = ip?.mental?.data;
+  const m = md && Array.isArray(md.areas) && typeof md.pct === 'number' ? md : null;
+  const f = ip?.fitness?.data;
+  const day = (at?: number) => (at ? new Date(at * 1000).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' }) : '');
+  return (
+    <div className="flex gap-2 mt-3 text-xs">
+      <span className={`flex-1 rounded-lg px-2 py-1.5 text-center ${m ? 'bg-emerald-50 text-emerald-700' : 'bg-stone-50 text-stone-400'}`}>
+        心 {m ? `${m.pct}%（${day(ip?.mental?.at)}）` : '未回答'}
+      </span>
+      <span className={`flex-1 rounded-lg px-2 py-1.5 text-center ${f ? 'bg-emerald-50 text-emerald-700' : 'bg-stone-50 text-stone-400'}`}>
+        体 {f ? `${f.total}点${f.grade ? `・${f.grade}` : ''}（${day(ip?.fitness?.at)}）` : '未回答'}
+      </span>
     </div>
   );
 }

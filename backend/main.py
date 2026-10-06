@@ -500,6 +500,57 @@ def intake_save(request: Request, payload: dict = Body(...)):
     return {"ok": True, "code": code, "kind": kind}
 
 
+def _name_key(name: str) -> str:
+    """名前のゆれ（全角・半角、空白の有無）をそろえて、同じ人を1つにまとめるためのキー。"""
+    import unicodedata
+    return "".join(unicodedata.normalize("NFKC", str(name or "")).split())
+
+
+@app.get("/intake-players")
+def intake_players(request: Request):
+    """GAS で答えた人を名前ごとにまとめて返す（選手管理に自動で出すため）。
+    同じ名前で何度も答えたときは、心・体それぞれいちばん新しい結果を使う。
+    鍵はかけていない（2026-10-06 ユーザーの判断）。名前と点数が見えるので、ここに増やす項目は最小限にする。"""
+    ip = _client_ip(request)
+    if _too_many(f"intake-list:{ip}", 120):
+        return JSONResponse({"ok": False, "error": "しばらく時間をおいてからお試しください"}, status_code=429)
+    people: dict = {}
+    try:
+        names = os.listdir(INTAKE_DIR)
+    except FileNotFoundError:
+        names = []
+    for fn in names:
+        if not fn.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(INTAKE_DIR, fn), encoding="utf-8") as f:
+                rec = json.load(f)
+        except Exception:
+            continue
+        for kind in ("mental", "fitness"):
+            part = rec.get(kind)
+            if not isinstance(part, dict) or not isinstance(part.get("data"), dict):
+                continue
+            # 心は今の52問（独自版）の形だけ使う。前の検査の記録は形が違い、点を読み違えるので出さない
+            if kind == "mental" and part["data"].get("method") != "kokoro52":
+                continue
+            raw = str(part["data"].get("name") or "").strip()
+            key = _name_key(raw)
+            if not key:
+                continue
+            p = people.setdefault(key, {"name": raw, "mental": None, "fitness": None, "updated": 0})
+            at = float(part.get("at") or rec.get("updated") or 0)
+            old = p[kind]
+            if old is None or at > old["at"]:
+                p[kind] = {"code": rec.get("code"), "data": part["data"],
+                           "comments": part.get("comments"), "at": at}
+            if at >= p["updated"]:
+                p["updated"] = at
+                p["name"] = raw
+    rows = sorted(people.values(), key=lambda p: -p["updated"])
+    return {"ok": True, "players": rows}
+
+
 @app.get("/intake/{code}")
 def intake_get(request: Request, code: str):
     """アプリの画面から、受検コードで結果を取り込む。"""
