@@ -38,7 +38,7 @@ def _enable_cuda_dlls():
 
 _CUDA_LIB = _enable_cuda_dlls()
 
-from fastapi import FastAPI, UploadFile, File, Form, BackgroundTasks
+from fastapi import FastAPI, UploadFile, File, Form, BackgroundTasks, Body, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 import cv2
@@ -48,6 +48,7 @@ from rtmlib.tools.pose_estimation.post_processings import get_simcc_maximum
 
 from tracking import run_tracking, select_player_pair, emit_frames, score_track, missing_boxes
 import shinai_detect
+import llm_comment
 
 app = FastAPI(title="Kendo Pose Backend")
 # 骨格サーバーを使ってよいサイト。VPS で常時起動するときは公開アプリだけに絞る
@@ -418,7 +419,219 @@ def health():
         "device": _actual_device["value"] or DEVICE,
         "default": DEFAULT_TIER,
         "loaded": list(_pose.keys()),
+        "llm": llm_comment.status(),
     }
+
+
+# --- GAS（心・体の入力サイト）からの受け取り -------------------------------------
+# GAS のサイトで回答すると、ここに結果が送られて「受検コード」を返す。
+# アプリの画面でそのコードを入れると、結果を取り込める。
+# ・名前などはこのサーバーの中だけに置く（外のAIには llm_comment.strip_personal で渡さない）
+# ・置き場所は1件1ファイル。30日を過ぎたものは自動で消す
+
+INTAKE_DIR = os.environ.get(
+    "KENDO_INTAKE_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "intake"))
+INTAKE_KEEP_DAYS = float(os.environ.get("KENDO_INTAKE_KEEP_DAYS", "30"))
+INTAKE_MAX_BYTES = 200 * 1024
+# 読み間違えにくい文字だけ（0とO、1とIは使わない）
+_CODE_CHARS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+
+def _intake_path(code: str) -> str:
+    return os.path.join(INTAKE_DIR, f"{code}.json")
+
+
+def _new_code() -> str:
+    import secrets
+    for _ in range(50):
+        code = "".join(secrets.choice(_CODE_CHARS) for _ in range(6))
+        if not os.path.exists(_intake_path(code)):
+            return code
+    return "".join(secrets.choice(_CODE_CHARS) for _ in range(8))
+
+
+def _prune_intake() -> None:
+    try:
+        limit = time.time() - INTAKE_KEEP_DAYS * 86400
+        for name in os.listdir(INTAKE_DIR):
+            p = os.path.join(INTAKE_DIR, name)
+            if name.endswith(".json") and os.path.getmtime(p) < limit:
+                os.remove(p)
+    except Exception:
+        pass
+
+
+@app.post("/intake")
+def intake_save(request: Request, payload: dict = Body(...)):
+    """GAS のサイトから結果を受け取り、受検コードを返す。"""
+    ip = _client_ip(request)
+    if _too_many(f"intake:{ip}", 60):
+        return JSONResponse({"ok": False, "error": "しばらく時間をおいてからお試しください"}, status_code=429)
+    kind = str(payload.get("kind") or "")
+    if kind not in ("mental", "fitness"):
+        return JSONResponse({"ok": False, "error": "kind は mental か fitness"}, status_code=400)
+    data = payload.get("data")
+    if not isinstance(data, dict) or not data:
+        return JSONResponse({"ok": False, "error": "data がありません"}, status_code=400)
+    body = json.dumps(data, ensure_ascii=False)
+    if len(body.encode("utf-8")) > INTAKE_MAX_BYTES:
+        return JSONResponse({"ok": False, "error": "データが大きすぎます"}, status_code=413)
+
+    os.makedirs(INTAKE_DIR, exist_ok=True)
+    _prune_intake()
+    code = str(payload.get("code") or "").strip().upper()
+    if not (code and len(code) in (6, 8) and all(c in _CODE_CHARS for c in code)):
+        code = _new_code()
+
+    # 同じコードに心と体の両方を入れられる（同じ人の2つの検査を1つにまとめるため）
+    rec = {"code": code, "created": time.time(), "mental": None, "fitness": None}
+    if os.path.exists(_intake_path(code)):
+        try:
+            with open(_intake_path(code), encoding="utf-8") as f:
+                rec.update(json.load(f))
+        except Exception:
+            pass
+    rec[kind] = {"data": data, "comments": payload.get("comments") or None, "at": time.time()}
+    rec["updated"] = time.time()
+    tmp = _intake_path(code) + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(rec, f, ensure_ascii=False)
+    os.replace(tmp, _intake_path(code))
+    return {"ok": True, "code": code, "kind": kind}
+
+
+def _name_key(name: str) -> str:
+    """名前のゆれ（全角・半角、空白の有無）をそろえて、同じ人を1つにまとめるためのキー。"""
+    import unicodedata
+    return "".join(unicodedata.normalize("NFKC", str(name or "")).split())
+
+
+@app.get("/intake-players")
+def intake_players(request: Request):
+    """GAS で答えた人を名前ごとにまとめて返す（選手管理に自動で出すため）。
+    同じ名前で何度も答えたときは、心・体それぞれいちばん新しい結果を使う。
+    鍵はかけていない（2026-10-06 ユーザーの判断）。名前と点数が見えるので、ここに増やす項目は最小限にする。"""
+    ip = _client_ip(request)
+    if _too_many(f"intake-list:{ip}", 120):
+        return JSONResponse({"ok": False, "error": "しばらく時間をおいてからお試しください"}, status_code=429)
+    people: dict = {}
+    try:
+        names = os.listdir(INTAKE_DIR)
+    except FileNotFoundError:
+        names = []
+    for fn in names:
+        if not fn.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(INTAKE_DIR, fn), encoding="utf-8") as f:
+                rec = json.load(f)
+        except Exception:
+            continue
+        for kind in ("mental", "fitness"):
+            part = rec.get(kind)
+            if not isinstance(part, dict) or not isinstance(part.get("data"), dict):
+                continue
+            # 心は今の52問（独自版）の形だけ使う。前の検査の記録は形が違い、点を読み違えるので出さない
+            if kind == "mental" and part["data"].get("method") != "kokoro52":
+                continue
+            raw = str(part["data"].get("name") or "").strip()
+            key = _name_key(raw)
+            if not key:
+                continue
+            p = people.setdefault(key, {"name": raw, "mental": None, "fitness": None, "updated": 0})
+            at = float(part.get("at") or rec.get("updated") or 0)
+            old = p[kind]
+            if old is None or at > old["at"]:
+                p[kind] = {"code": rec.get("code"), "data": part["data"],
+                           "comments": part.get("comments"), "at": at}
+            if at >= p["updated"]:
+                p["updated"] = at
+                p["name"] = raw
+    rows = sorted(people.values(), key=lambda p: -p["updated"])
+    return {"ok": True, "players": rows}
+
+
+@app.get("/intake/{code}")
+def intake_get(request: Request, code: str):
+    """アプリの画面から、受検コードで結果を取り込む。"""
+    ip = _client_ip(request)
+    if _too_many(f"intake-get:{ip}", 120):
+        return JSONResponse({"ok": False, "error": "しばらく時間をおいてからお試しください"}, status_code=429)
+    code = (code or "").strip().upper()
+    if not (len(code) in (6, 8) and all(c in _CODE_CHARS for c in code)):
+        return JSONResponse({"ok": False, "error": "コードの形が違います"}, status_code=400)
+    path = _intake_path(code)
+    if not os.path.exists(path):
+        return JSONResponse({"ok": False, "error": "この受検コードの結果は見つかりません"}, status_code=404)
+    with open(path, encoding="utf-8") as f:
+        rec = json.load(f)
+    return {"ok": True, **rec}
+
+
+# --- AIコーチのコメント -------------------------------------------------------
+# アプリが計算した「事実」（点数・全国平均・比較）を受け取り、AIに文章を書かせて返す。
+# APIキーはこのサーバーの中だけに置く（アプリの画面やGitHubには出さない）。
+# 失敗しても 200 で返し、使える項目だけ返す。アプリは足りない分を自前の文章で埋める。
+
+_LLM_HITS: dict = {}          # IP -> [時刻, ...] 使いすぎを防ぐだけの簡単な制限
+LLM_PER_HOUR = int(os.environ.get("KENDO_LLM_PER_HOUR", "60"))
+
+
+def _too_many(ip: str, limit: int = 0) -> bool:
+    now = time.monotonic()
+    hits = [t for t in _LLM_HITS.get(ip, []) if now - t < 3600]
+    hits.append(now)
+    _LLM_HITS[ip] = hits
+    return len(hits) > (limit or LLM_PER_HOUR)
+
+
+def _client_ip(request: Request) -> str:
+    """使っている人のIP。VPSでは nginx を通るので、そのままだと全員 127.0.0.1 になる。
+    nginx が書き足した X-Forwarded-For の末尾だけを使う（先頭は利用者が偽れるため）。
+    nginx を通っていない（直接つないできた）ときは、ヘッダーを信用しない。"""
+    direct = request.client.host if request.client else "?"
+    if direct in ("127.0.0.1", "::1"):
+        fwd = request.headers.get("x-forwarded-for", "")
+        last = fwd.split(",")[-1].strip() if fwd else ""
+        if last:
+            return last
+    return direct
+
+
+@app.post("/ai/section")
+def ai_section(request: Request, payload: dict = Body(...)):
+    """n8n の各箱（体・技・心・総合）から呼ばれる。1つの分野のコメントを書く。
+    指示文を自由に渡せるので、外（nginx 経由）からは呼べないようにする。
+    同じVPSの n8n からの呼び出しは、nginx を通らないので X-Forwarded-For が付かない。"""
+    direct = request.client.host if request.client else "?"
+    if direct not in ("127.0.0.1", "::1") or request.headers.get("x-forwarded-for"):
+        return JSONResponse({"ok": False, "error": "この入口はサーバーの中からだけ使えます"}, status_code=403)
+    # n8n が受け取った利用者のIP（X-Forwarded-For の末尾）で数える。無ければ n8n 全体で数える
+    client = str(payload.get("client") or "").split(",")[-1].strip() or "n8n"
+    if _too_many(f"section:{client}", LLM_PER_HOUR * 4):
+        return {"ok": False, "section": payload.get("section"), "text": None,
+                "error": "しばらく時間をおいてからお試しください（1時間あたりの上限）"}
+    try:
+        return llm_comment.generate_section(
+            str(payload.get("section") or ""), str(payload.get("instruction") or ""),
+            payload.get("facts") if isinstance(payload.get("facts"), dict) else {})
+    except Exception as e:      # ここで落ちても n8n の流れは止めない
+        return {"ok": False, "section": payload.get("section"), "text": None,
+                "error": f"内部エラー（{type(e).__name__}）"}
+
+
+@app.post("/comment")
+def comment(request: Request, payload: dict = Body(...)):
+    ip = _client_ip(request)
+    if _too_many(ip):
+        return {"ok": False, "comments": {}, "error": "しばらく時間をおいてからお試しください（1時間あたりの上限）"}
+    facts = payload.get("facts") if isinstance(payload, dict) else None
+    if not isinstance(facts, dict) or not facts:
+        return {"ok": False, "comments": {}, "error": "facts がありません"}
+    try:
+        return llm_comment.generate(facts)
+    except Exception as e:      # ここで落ちてもアプリの画面は止めない
+        return {"ok": False, "comments": {}, "error": f"内部エラー（{type(e).__name__}）"}
 
 
 @app.get("/models")

@@ -11,6 +11,7 @@ import MentalCheckCard from '@/components/kendo/MentalCheckCard';
 import FitnessTestCard from '@/components/kendo/FitnessTestCard';
 import { loadFitness, type FitnessEntry } from '@/lib/fitnessStore';
 import { loadKokoro52, type Kokoro52Answer } from '@/lib/kokoro52';
+import { currentUploadPlayer, clearUploadPlayer } from '@/lib/intakePlayers';
 // 心・体・総合は、それぞれ1つのファイルにまとめてある（不具合はそのファイルだけ直せばよい）
 import { attachMental, attachKokoro52 } from '@/lib/analysisMental';
 import { attachFitness } from '@/lib/analysisFitness';
@@ -46,6 +47,8 @@ export default function VideoUpload() {
   const [fitness, setFitness] = useState<FitnessEntry | null>(() => loadFitness());
   // 心の自己チェック（52問・6領域）。あれば心の点はこちらを使う
   const [kokoro, setKokoro] = useState<Kokoro52Answer | null>(() => loadKokoro52());
+  // 選手管理の「アップロード」から来たときの選手名（その人の心・体が入っている）
+  const [playerName, setPlayerName] = useState(() => currentUploadPlayer());
 
   /**
    * メンタルチェックの回答を受け取ったときの動き。
@@ -202,7 +205,7 @@ export default function VideoUpload() {
         // 先に分析を作ってサーバー採番のIDを得る。動画・骨格はそのIDで端末内に保存する
         const saved = await createAnalysis({
           status: 'completed',
-          title: video.title,
+          title: playerName ? `${playerName}｜${video.title}` : video.title,
           performed_date: new Date().toISOString(),
           technique_type: technique === 'none' ? undefined : technique,
           age_category: result.age_category,
@@ -234,6 +237,21 @@ export default function VideoUpload() {
         <h1 className="text-xl font-bold text-stone-900">動画アップロード</h1>
         <p className="text-stone-500 text-xs">動画から骨格を抽出し、ブラウザ内でAIが心技体を分析します（動画はこの端末内に保存）</p>
       </div>
+
+      {playerName && (
+        <div className="mb-3 flex items-center gap-2 rounded-lg bg-brand-50 border border-brand-100 px-3 py-2 text-sm">
+          <span className="flex-1 text-stone-700">
+            選手: <b>{playerName}</b> さん — 心・体のサイトの結果を入れてあります。動画を追加して分析してください。
+          </span>
+          <button
+            onClick={() => { clearUploadPlayer(); setPlayerName(''); }}
+            className="text-stone-400 hover:text-stone-600"
+            aria-label="選手の指定をやめる"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 min-h-0">
         {/* Left: settings + drop zone */}
