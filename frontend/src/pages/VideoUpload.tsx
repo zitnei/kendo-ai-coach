@@ -11,7 +11,7 @@ import MentalCheckCard from '@/components/kendo/MentalCheckCard';
 import FitnessTestCard from '@/components/kendo/FitnessTestCard';
 import { loadFitness, type FitnessEntry } from '@/lib/fitnessStore';
 import { loadKokoro52, type Kokoro52Answer } from '@/lib/kokoro52';
-import { currentUploadPlayer, clearUploadPlayer } from '@/lib/intakePlayers';
+import { currentUploadPlayer, unselectUploadPlayer } from '@/lib/intakePlayers';
 // 心・体・総合は、それぞれ1つのファイルにまとめてある（不具合はそのファイルだけ直せばよい）
 import { attachMental, attachKokoro52 } from '@/lib/analysisMental';
 import { attachFitness } from '@/lib/analysisFitness';
@@ -49,6 +49,18 @@ export default function VideoUpload() {
   const [kokoro, setKokoro] = useState<Kokoro52Answer | null>(() => loadKokoro52());
   // 選手管理の「アップロード」から来たときの選手名（その人の心・体が入っている）
   const [playerName, setPlayerName] = useState(() => currentUploadPlayer());
+  // 心・体のカードを入れ直すための番号（選手を外したとき、カードの中身も空にする）
+  const [cardsKey, setCardsKey] = useState(0);
+
+  const unselectPlayer = () => {
+    unselectUploadPlayer();
+    setPlayerName('');
+    setMental(null);
+    setKokoro(null);
+    setFitness(null);
+    setCardsKey((k) => k + 1);
+    toast({ title: '選手の選択を外しました', description: 'その選手の心・体の結果も外しました。' });
+  };
 
   /**
    * メンタルチェックの回答を受け取ったときの動き。
@@ -243,13 +255,9 @@ export default function VideoUpload() {
           <span className="flex-1 text-stone-700">
             選手: <b>{playerName}</b> さん — 心・体のサイトの結果を入れてあります。動画を追加して分析してください。
           </span>
-          <button
-            onClick={() => { clearUploadPlayer(); setPlayerName(''); }}
-            className="text-stone-400 hover:text-stone-600"
-            aria-label="選手の指定をやめる"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <Button variant="outline" size="sm" onClick={unselectPlayer} disabled={analyzing} className="gap-1 shrink-0">
+            <X className="h-4 w-4" /> 選択を外す
+          </Button>
         </div>
       )}
 
@@ -284,9 +292,9 @@ export default function VideoUpload() {
 
           <PoseModelSelector />
 
-          <MentalCheckCard onChange={handleMentalChange} onKokoro={setKokoro} />
+          <MentalCheckCard key={`m${cardsKey}`} onChange={handleMentalChange} onKokoro={setKokoro} />
 
-          <FitnessTestCard onChange={setFitness} />
+          <FitnessTestCard key={`f${cardsKey}`} onChange={setFitness} />
 
           <label className="border-2 border-dashed border-stone-200 rounded-xl flex items-center justify-center gap-3 cursor-pointer hover:border-brand-300 hover:bg-brand-50/30 transition-all py-10 flex-shrink-0">
             <Upload className="h-6 w-6 text-stone-300" />
