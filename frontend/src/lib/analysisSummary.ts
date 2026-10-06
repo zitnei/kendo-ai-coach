@@ -26,13 +26,16 @@ export interface SummaryResult {
  */
 export function attachSummary(scoreDetails: any, args: {
   mental: Mental12Answer | null | undefined;
+  /** 心の自己チェック（52問）の点。あれば「心」はこの点を使う */
+  shinScore?: number | null;
   fitnessEntry: FitnessEntry | null | undefined;
   fitnessResult: FitnessResult | null;
   giScore?: number | null;
 }): SummaryResult {
   const shinGiTai = combineShinGiTai({
     mental12: scoreDetails.mental12,
-    mentalMethod: args.mental?.method,
+    mentalMethod: args.shinScore != null ? 'kokoro52' : args.mental?.method,
+    shinScore: args.shinScore,
     giScore: args.giScore,
     fitness: args.fitnessResult,
   });
@@ -40,7 +43,7 @@ export function attachSummary(scoreDetails: any, args: {
 
   const giCategory = (scoreDetails.categories || []).find((c: any) => c.key === 'gi');
   const comment = overallComment({
-    name: args.mental?.name || args.fitnessEntry?.name,
+    name: scoreDetails.kokoro52?.name || args.mental?.name || args.fitnessEntry?.name,
     age: args.fitnessResult?.age,
     shinGiTai,
     mental12: scoreDetails.mental12,

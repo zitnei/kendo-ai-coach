@@ -10,8 +10,9 @@ import PoseModelSelector from '@/components/kendo/PoseModelSelector';
 import MentalCheckCard from '@/components/kendo/MentalCheckCard';
 import FitnessTestCard from '@/components/kendo/FitnessTestCard';
 import { loadFitness, type FitnessEntry } from '@/lib/fitnessStore';
+import { loadKokoro52, type Kokoro52Answer } from '@/lib/kokoro52';
 // 心・体・総合は、それぞれ1つのファイルにまとめてある（不具合はそのファイルだけ直せばよい）
-import { attachMental } from '@/lib/analysisMental';
+import { attachMental, attachKokoro52 } from '@/lib/analysisMental';
 import { attachFitness } from '@/lib/analysisFitness';
 import { attachSummary } from '@/lib/analysisSummary';
 import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
@@ -43,6 +44,8 @@ export default function VideoUpload() {
   const [mental, setMental] = useState<Mental12Answer | null>(() => loadMental12());
   // 体の点数は新体力テストの記録から出す（骨格からは体力を測らない）
   const [fitness, setFitness] = useState<FitnessEntry | null>(() => loadFitness());
+  // 心の自己チェック（52問・6領域）。あれば心の点はこちらを使う
+  const [kokoro, setKokoro] = useState<Kokoro52Answer | null>(() => loadKokoro52());
 
   /**
    * メンタルチェックの回答を受け取ったときの動き。
@@ -172,6 +175,8 @@ export default function VideoUpload() {
         }
         // 心（メンタル）を添える → lib/analysisMental.ts
         attachMental(result.score_details, mentalNow);
+        // 心の自己チェック（52問・6領域）があれば、それも添える
+        const shinScore = attachKokoro52(result.score_details, kokoro);
 
         // フェーズ2: お手本の基準テンプレと比較（あれば結果に添える）
         try {
@@ -188,6 +193,7 @@ export default function VideoUpload() {
         // 心・技・体をそろえて総合とコーチコメントを作る → lib/analysisSummary.ts
         const { comment: coachComment, scores } = attachSummary(result.score_details, {
           mental: mentalNow,
+          shinScore,
           fitnessEntry: fitness,
           fitnessResult,
           giScore: result.gi_score,
@@ -260,7 +266,7 @@ export default function VideoUpload() {
 
           <PoseModelSelector />
 
-          <MentalCheckCard onChange={handleMentalChange} />
+          <MentalCheckCard onChange={handleMentalChange} onKokoro={setKokoro} />
 
           <FitnessTestCard onChange={setFitness} />
 

@@ -21,11 +21,20 @@ import {
 } from '@/lib/mental12';
 import type { Mental12Answer } from '@/lib/mental12';
 
+import {
+  loadKokoro52, clearKokoro52, onKokoro52Saved, KOKORO_CHECK_PAGE, highLow,
+  type Kokoro52Answer,
+} from '@/lib/kokoro52';
+
 const SCALE = [1, 2, 3, 4, 5];
 
-export default function MentalCheckCard({ onChange }: { onChange?: (a: Mental12Answer | null) => void }) {
+export default function MentalCheckCard({ onChange, onKokoro }: {
+  onChange?: (a: Mental12Answer | null) => void;
+  onKokoro?: (a: Kokoro52Answer | null) => void;
+}) {
   const { toast } = useToast();
   const [answer, setAnswer] = useState<Mental12Answer | null>(() => loadMental12());
+  const [kokoro, setKokoro] = useState<Kokoro52Answer | null>(() => loadKokoro52());
   const [formUrl, setFormUrl] = useState(() => loadFormUrl());
   const [editUrl, setEditUrl] = useState(false);
   const [manual, setManual] = useState(false);
@@ -59,9 +68,22 @@ export default function MentalCheckCard({ onChange }: { onChange?: (a: Mental12A
     onChangeRef.current?.(a);
   }), []);
 
+  const onKokoroRef = useRef(onKokoro);
+  onKokoroRef.current = onKokoro;
+
+  // 心の自己チェック（52問）で「送る」が押されたら、ここで受け取る
+  useEffect(() => onKokoro52Saved((a) => {
+    setKokoro(a);
+    toast({
+      title: `${a.name} の回答を受け取りました`,
+      description: `52問・合計 ${a.total} 点（0〜100に直すと ${a.pct}）`,
+    });
+    onKokoroRef.current?.(a);
+  }), []);
+
   const openCheckPage = () => {
     // 同じタブで開くと追加した動画が消えるので、必ず別のタブで開く
-    const w = window.open(MENTAL_CHECK_PAGE, 'kendo-mental-check');
+    const w = window.open(KOKORO_CHECK_PAGE, 'kendo-kokoro-check');
     if (!w) {
       toast({
         title: '別のタブを開けませんでした',
@@ -137,9 +159,10 @@ export default function MentalCheckCard({ onChange }: { onChange?: (a: Mental12A
       <div className="flex items-center gap-2 mb-2">
         <ClipboardList className="h-4 w-4 text-brand-600" />
         <span className="text-sm font-semibold text-stone-900">メンタルチェックリスト（12項目）</span>
-        {answer && (
+        {(kokoro || answer) && (
           <span className="ml-auto inline-flex items-center gap-1 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5">
-            <Check className="h-3 w-3" />{answer.name}{answer.method === 'dipca52' ? '・52問' : ''}
+            <Check className="h-3 w-3" />
+            {kokoro ? `${kokoro.name}・52問 ${kokoro.pct}点` : answer!.name}
           </span>
         )}
       </div>
@@ -149,17 +172,30 @@ export default function MentalCheckCard({ onChange }: { onChange?: (a: Mental12A
         本人か指導者に答えていただくと、映像から分かったことと並べて講評します。
         答えが無い項目は「判定不能」と表示します。<br />
         <span className="text-stone-600">回答を取り込むと、そのまま骨格分析が始まります（動画を追加してある場合）。</span><br />
-        出典：DIPCA.3（心理的競技能力診断検査）。52問版は1尺度4問で答えます。
+        52問の自己チェックは、質問も領域も剣道AIコーチが独自に作ったものです（市販の検査は使っていません）。
         Googleフォームと「その場で答える」は1項目1問の簡易版です。
-        <a href={DIPCA_URL} target="_blank" rel="noreferrer"
-           className="inline-flex items-center gap-0.5 text-brand-600 hover:underline">
-          DIPCA.3について<ExternalLink className="h-3 w-3" />
-        </a>
       </p>
 
       <Button size="sm" className="gap-1 w-full mb-2" onClick={openCheckPage}>
-        <ClipboardList className="h-3.5 w-3.5" />心理的競技能力診断検査（52問）を開く
+        <ClipboardList className="h-3.5 w-3.5" />心の自己チェック（52問・6領域）を開く
       </Button>
+
+      {kokoro && (
+        <div className="mb-2 rounded-lg border border-emerald-200 bg-emerald-50/60 p-2 text-xs text-stone-700">
+          <div className="font-semibold text-stone-900 mb-1">
+            {kokoro.name}：合計 {kokoro.total} / {kokoro.maxTotal}（0〜100に直すと {kokoro.pct}）
+          </div>
+          <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+            {kokoro.areas.map((a) => (
+              <span key={a.key}>{a.name} {a.pct}％</span>
+            ))}
+          </div>
+          <button type="button" className="mt-1 text-stone-500 hover:underline"
+                  onClick={() => { clearKokoro52(); setKokoro(null); onKokoro?.(null); }}>
+            この回答を消す
+          </button>
+        </div>
+      )}
 
       {!editUrl && formUrl ? (
         <div className="flex gap-2">

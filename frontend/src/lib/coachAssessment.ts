@@ -42,11 +42,15 @@ export function shinScoreFromMental(items: Mental12Item[] | null | undefined): n
 
 export function combineShinGiTai(args: {
   mental12?: Mental12Item[] | null;
-  mentalMethod?: 'dipca52' | 'simple12';
+  mentalMethod?: 'dipca52' | 'simple12' | 'kokoro52';
+  /** 心の点を直接渡す（心の自己チェック52問の百分率）。あればこちらを使う */
+  shinScore?: number | null;
   giScore?: number | null;
   fitness?: FitnessResult | null;
 }): ShinGiTai {
-  const shin = shinScoreFromMental(args.mental12);
+  const shin = args.shinScore != null && Number.isFinite(args.shinScore)
+    ? round(args.shinScore)
+    : shinScoreFromMental(args.mental12);
   const gi = args.giScore != null && Number.isFinite(args.giScore) ? round(args.giScore) : null;
   const tai = args.fitness?.complete ? args.fitness.score100 : null;
 
