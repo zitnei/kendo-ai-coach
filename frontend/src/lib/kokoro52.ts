@@ -19,7 +19,7 @@ export const KOKORO_CHECK_PAGE = '/kokoro-check.html';
  * 画面に「受検コード」が出る。そのコードをアプリに入れると結果を取り込める。
  */
 export const KOKORO_GAS_URL =
-  'https://script.google.com/a/macros/be-colorful.school/s/'
+  'https://script.google.com/macros/s/'
   + 'AKfycbzr1joB0aj9Fr3Ex8XdQTm50eH0KIZa4jq4NMMQ33ZwkqGqDcZFkxC20XI8ihtZViV5/exec';
 
 /** 結果を預かっているサーバー（受検コードで取り出す） */

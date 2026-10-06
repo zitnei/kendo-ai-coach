@@ -90,3 +90,59 @@ export function saveFitness(e: FitnessEntry): void {
 export function clearFitness(): void {
   try { localStorage.removeItem(KEY); } catch { /* 同上 */ }
 }
+
+
+// ---- GAS（体の記録シート）との連携 ------------------------------------------
+
+/**
+ * GAS で動いている「新体力テスト 記録シート」。ログインなしで開ける。
+ * こちらで送ると、記録用スプレッドシートと剣道AIコーチのサーバーに残り、受検コードが出る。
+ */
+export const FITNESS_GAS_URL =
+  'https://script.google.com/macros/s/'
+  + 'AKfycbyVZnlrTquwf4W0uT8bm24BPzP6iXpsB-DrzZ243QEY5hRodu25zMcZVAGIDIMG2_n1zw/exec';
+
+/** GASから届いた1件（記録シートが送る形） */
+interface GasFitnessRec {
+  name?: string;
+  sex?: Sex;
+  age?: number;
+  cardio?: CardioChoice;
+  items?: { key: ItemKey; record: number | null }[];
+}
+
+/**
+ * GASの記録（要項の決まりで1つにした後の値）を、この画面の入力欄の形に戻す。
+ * 採点はアプリ側でもう一度行う（点数の表はアプリにしかないので、ずれない）。
+ */
+export function entryFromGas(rec: unknown): FitnessEntry | null {
+  const r = rec as GasFitnessRec;
+  if (!r || !Array.isArray(r.items) || r.age == null || !r.sex) return null;
+  const raw: FitnessRaw = { ...EMPTY_RAW };
+  const s = (v: number) => String(v);
+  for (const it of r.items) {
+    const v = it.record;
+    if (v == null || !Number.isFinite(v)) continue;
+    switch (it.key) {
+      case 'grip':      raw.grip_r1 = s(v); raw.grip_l1 = s(v); break;     // 左右同じ値 → 平均も同じ
+      case 'situp':     raw.situp = s(v); break;
+      case 'sitreach':  raw.sitreach_1 = s(v); break;
+      case 'sidestep':  raw.sidestep_1 = s(v); break;
+      case 'endurance':
+      case 'walk':      raw.run_min = s(Math.floor(v / 60)); raw.run_sec = s(v % 60); break;
+      case 'shuttle':   raw.shuttle = s(v); break;
+      case 'sprint50':  raw.sprint = s(v); break;
+      case 'jump':      raw.jump_1 = s(v); break;
+      case 'handball':
+      case 'softball':  raw.throw_1 = s(v); break;
+    }
+  }
+  return {
+    name: r.name || undefined,
+    sex: r.sex,
+    age: Math.floor(r.age),
+    cardio: r.cardio ?? 'shuttle',
+    raw,
+    savedAt: new Date().toISOString(),
+  };
+}

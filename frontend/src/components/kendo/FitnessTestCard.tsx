@@ -4,7 +4,7 @@
 // 文部科学省の項目別得点表で採点して、合計と総合評価（A〜E）をその場で出す。
 // 体の点数はこの結果から出す（骨格から体力は測らない）。
 import React, { useMemo, useState } from 'react';
-import { Activity, Check, ChevronDown, ChevronUp, ExternalLink, X } from 'lucide-react';
+import { Activity, Check, ChevronDown, ChevronUp, ExternalLink, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -13,8 +13,10 @@ import {
 } from '@/lib/fitnessTest';
 import {
   EMPTY_RAW, clearFitness, evaluateEntry, loadFitness, saveFitness,
+  FITNESS_GAS_URL, entryFromGas,
   type FitnessEntry, type FitnessRaw,
 } from '@/lib/fitnessStore';
+import { fetchByCode } from '@/lib/kokoro52';
 
 type Field = { k: keyof FitnessRaw; ph: string; step?: string };
 
@@ -51,6 +53,9 @@ export default function FitnessTestCard({ onChange }: { onChange?: (e: FitnessEn
   const [name, setName] = useState(saved?.name ?? '');
   const [raw, setRaw] = useState<FitnessRaw>(saved?.raw ?? EMPTY_RAW);
   const [current, setCurrent] = useState<FitnessEntry | null>(saved);
+  const [code, setCode] = useState('');
+  const [loadingCode, setLoadingCode] = useState(false);
+  const [codeMsg, setCodeMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const ageNum = age.trim() === '' ? NaN : Number(age);
   const band = bandForAge(ageNum);
@@ -72,6 +77,31 @@ export default function FitnessTestCard({ onChange }: { onChange?: (e: FitnessEn
     setCurrent(e);
     setOpen(false);
     onChange?.(e);
+  };
+
+  /** GASの記録シートで送ったあと、受検コードで記録を取り込む */
+  const importByCode = async () => {
+    setLoadingCode(true);
+    setCodeMsg(null);
+    try {
+      const r = await fetchByCode(code);
+      const e = entryFromGas(r.fitness);
+      if (!e) throw new Error('そのコードには、体（新体力テスト）の記録が入っていませんでした。');
+      saveFitness(e);
+      setCurrent(e);
+      setName(e.name ?? '');
+      setSex(e.sex);
+      setAge(String(e.age));
+      setCardio(e.cardio);
+      setRaw(e.raw);
+      onChange?.(e);
+      setCode('');
+      const res = evaluateEntry(e);
+      setCodeMsg({ ok: true, text: `${e.name ?? '記録'} を取り込みました（${res?.total ?? '—'}点・総合${res?.grade ?? '—'}）` });
+    } catch (err: any) {
+      setCodeMsg({ ok: false, text: err?.message || '取り込めませんでした。通信の状態をご確認ください。' });
+    }
+    setLoadingCode(false);
   };
 
   const remove = () => {
@@ -99,6 +129,26 @@ export default function FitnessTestCard({ onChange }: { onChange?: (e: FitnessEn
         )}
         {open ? <ChevronUp className="h-4 w-4 text-stone-400 shrink-0" /> : <ChevronDown className="h-4 w-4 text-stone-400 shrink-0" />}
       </button>
+
+      <div className="mt-2 space-y-2">
+        <Button asChild size="sm" className="gap-1 w-full bg-[#5f6a3c] hover:bg-[#4d5731]">
+          <a href={FITNESS_GAS_URL} target="_blank" rel="noreferrer">
+            <ExternalLink className="h-3.5 w-3.5" />新体力テストの記録シートを開く — 記録に残る
+          </a>
+        </Button>
+        <div className="flex gap-2">
+          <Input value={code}
+                 onChange={(e) => setCode(e.target.value.toUpperCase())}
+                 onKeyDown={(e) => { if (e.key === 'Enter' && code.trim()) importByCode(); }}
+                 placeholder="受検コード（例：5JMDUT）" className="h-8 text-xs" />
+          <Button size="sm" onClick={importByCode} disabled={!code.trim() || loadingCode}>
+            {loadingCode ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : '取り込む'}
+          </Button>
+        </div>
+        {codeMsg && (
+          <p className={`text-xs ${codeMsg.ok ? 'text-emerald-700' : 'text-red-600'}`}>{codeMsg.text}</p>
+        )}
+      </div>
 
       {open && (
         <div className="mt-3 space-y-3">
