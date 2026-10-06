@@ -20,7 +20,7 @@ export const KOKORO_CHECK_PAGE = '/kokoro-check.html';
  */
 export const KOKORO_GAS_URL =
   'https://script.google.com/macros/s/'
-  + 'AKfycbzr1joB0aj9Fr3Ex8XdQTm50eH0KIZa4jq4NMMQ33ZwkqGqDcZFkxC20XI8ihtZViV5/exec';
+  + 'AKfycbz-J8hifwVtfeJPDq7VFSKZyRuj4sMMhoNCEUCmirynR5mpTZF4sDpksKGHD6c1TWAX/exec';
 
 /** 結果を預かっているサーバー（受検コードで取り出す） */
 const INTAKE_BACKEND: string =
