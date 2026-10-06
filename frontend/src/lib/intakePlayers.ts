@@ -136,3 +136,14 @@ export function currentUploadPlayer(): string {
 export function clearUploadPlayer(): void {
   try { sessionStorage.removeItem(CURRENT_KEY); } catch { /* 同上 */ }
 }
+
+/**
+ * 選手の選択を外す。その人の心・体もこの端末から消す
+ * （外したあとの分析に、その人の結果が混ざらないため）。
+ */
+export function unselectUploadPlayer(): void {
+  clearUploadPlayer();
+  clearMental12();
+  clearKokoro52();
+  clearFitness();
+}
