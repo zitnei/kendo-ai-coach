@@ -14,13 +14,12 @@ const KEY = 'kendo_kokoro52';
 export const KOKORO_CHECK_PAGE = '/kokoro-check.html';
 
 /**
- * GAS（Google Apps Script）で動いている同じ52問のページ。
- * こちらで答えると、記録用スプレッドシートと剣道AIコーチのサーバーに保存され、
- * 画面に「受検コード」が出る。そのコードをアプリに入れると結果を取り込める。
+ * 記録に残る52問のページ。GAS と同じページをアプリの場所に置いたもの（frontend/public/kokoro.html）。
+ * GAS のURLは Google に2つ以上ログインしていると開けないため、こちらを使う。
+ * 送ると剣道AIコーチのサーバーに残り（選手管理に名前で出る）、記録用スプレッドシートにも1行書かれる。
+ * 元のGAS: https://script.google.com/macros/s/AKfycbz-J8hifwVtfeJPDq7VFSKZyRuj4sMMhoNCEUCmirynR5mpTZF4sDpksKGHD6c1TWAX/exec
  */
-export const KOKORO_GAS_URL =
-  'https://script.google.com/macros/s/'
-  + 'AKfycbz-J8hifwVtfeJPDq7VFSKZyRuj4sMMhoNCEUCmirynR5mpTZF4sDpksKGHD6c1TWAX/exec';
+export const KOKORO_GAS_URL = '/kokoro.html';
 
 /** 結果を預かっているサーバー（受検コードで取り出す） */
 const INTAKE_BACKEND: string =
