@@ -105,8 +105,11 @@ export interface Mental12Answer {
   lie?: number;                       // dipca52 のとき、Lie Scale の素点（4〜20）
 }
 
-/** 52問の検査ページ（frontend/public/mental-check.html）。アプリと同じ場所に置いてある。 */
-export const MENTAL_CHECK_PAGE = '/mental-check.html';
+/**
+ * 【引退】市販の検査（DIPCA.3）の52問ページ。著作権の心配があるため 2026-10-06 に取り下げた。
+ * いまは独自の「心の自己チェック（52問・6領域）」＝ public/kokoro-check.html を使う（lib/kokoro52.ts）。
+ */
+export const MENTAL_CHECK_PAGE = '/kokoro-check.html';
 
 /**
  * 別のタブで回答が保存されたら知らせる。
