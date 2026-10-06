@@ -11,6 +11,7 @@ import { groupMental12, type Mental12Item } from './matchAnalysis';
 import { ITEM_DEFS, formatRecord, type FitnessResult } from './fitnessTest';
 import { BAND_TEXT, GRADE_LABEL, compareToNational, surveyGradeForAge } from './fitnessAverage';
 import type { ShinGiTai } from './coachAssessment';
+import { kokoro52Facts, type Kokoro52Answer } from './kokoro52';
 
 // AIコメントはVPS（常時起動のサーバー）が作る。APIキーはそこにだけ置く。
 const COMMENT_BACKEND: string =
@@ -53,6 +54,8 @@ function compact<T>(obj: unknown): Partial<Record<CommentKey, T>> {
 
 export interface FactsInput {
   name?: string;
+  /** 心の自己チェック（52問・6領域）。あれば心の事実はこちらを使う */
+  kokoro52?: Kokoro52Answer | null;
   age?: number | null;
   mental12?: Mental12Item[] | null;
   mentalMethod?: 'dipca52' | 'simple12';
@@ -132,7 +135,7 @@ export function buildFacts(input: FactsInput) {
   const sgt = input.shinGiTai;
   return {
     // 選手の名前は送らない（外部のAIに個人を特定できる情報を渡さないため）
-    心: mentalFacts(input),
+    心: input.kokoro52 ? kokoro52Facts(input.kokoro52) : mentalFacts(input),
     技: input.giScore == null ? '未入力（骨格分析の点数なし）' : {
       骨格分析の点: Math.round(input.giScore),
       満点: 100,

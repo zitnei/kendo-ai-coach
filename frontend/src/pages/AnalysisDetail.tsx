@@ -11,6 +11,7 @@ import StrengthsWeaknesses from '@/components/kendo/StrengthsWeaknesses';
 import ShinGiTaiSection from '@/components/kendo/ShinGiTaiSection';
 import Mental12Section from '@/components/kendo/Mental12Section';
 import DipcaResultSection from '@/components/kendo/DipcaResultSection';
+import Kokoro52Section from '@/components/kendo/Kokoro52Section';
 import FitnessResultSection from '@/components/kendo/FitnessResultSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
 import { getAnalysis, getAnalysisVideoUrl, getAnalysisSkeleton } from '@/lib/store';
@@ -262,6 +263,9 @@ export default function AnalysisDetail() {
               {/* 心 */}
               <section className="space-y-3">
                 <SectionHeading kanji="心" title="メンタル" note="心理的競技能力診断検査" />
+                {scoreDetails?.kokoro52 && (
+                  <Kokoro52Section data={scoreDetails.kokoro52} />
+                )}
                 {scoreDetails?.mental12Answers && (
                   <DipcaResultSection answers={scoreDetails.mental12Answers} name={scoreDetails.mental12Name} />
                 )}

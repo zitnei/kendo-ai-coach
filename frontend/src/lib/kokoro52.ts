@@ -1,0 +1,91 @@
+// 心の自己チェック（52問・6領域）をこの端末に覚えておく部分。
+//
+// 質問・領域・めやすは、剣道AIコーチが独自に作ったもの（市販の検査は使っていない）。
+// 入力ページは frontend/public/kokoro-check.html（別タブで開き、送ると下のキーに保存される）。
+//
+// 点の決まり:
+//   1問 1〜5点。領域の点は「問数〜問数×5」。
+//   百分率 = （領域の点 − 問数）÷（問数×4）× 100 … 全部1で0％、全部5で100％。
+//   合計の百分率を、心技体の「心」の点（0〜100）として使う。
+
+const KEY = 'kendo_kokoro52';
+
+/** 入力ページ（アプリと同じ場所に置いてある） */
+export const KOKORO_CHECK_PAGE = '/kokoro-check.html';
+
+export interface Kokoro52Area {
+  key: string;
+  name: string;
+  score: number;      // 領域の点（問数〜問数×5）
+  max: number;        // 満点（問数×5）
+  pct: number;        // 0〜100 に直した値
+  level: string;      // このシートのめやす
+}
+
+export interface Kokoro52Answer {
+  method: 'kokoro52';
+  name: string;
+  total: number;      // 合計（52〜260）
+  maxTotal: number;   // 260
+  pct: number;        // 0〜100
+  areas: Kokoro52Area[];
+  answers?: number[]; // 52問の答え（1〜5）
+  note?: string;
+  at?: string;
+}
+
+function isAnswer(x: unknown): x is Kokoro52Answer {
+  const a = x as Kokoro52Answer;
+  return !!a && typeof a === 'object' && Array.isArray(a.areas) && typeof a.pct === 'number';
+}
+
+export function loadKokoro52(): Kokoro52Answer | null {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw);
+    return isAnswer(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearKokoro52(): void {
+  try {
+    localStorage.removeItem(KEY);
+  } catch { /* 消せなくても画面は動く */ }
+}
+
+/** 別タブで答えて保存されたら教える（同じ端末の別タブからの storage イベント） */
+export function onKokoro52Saved(fn: (a: Kokoro52Answer) => void): () => void {
+  const h = (e: StorageEvent) => {
+    if (e.key !== KEY || !e.newValue) return;
+    try {
+      const v = JSON.parse(e.newValue);
+      if (isAnswer(v)) fn(v);
+    } catch { /* 壊れた値は無視する */ }
+  };
+  window.addEventListener('storage', h);
+  return () => window.removeEventListener('storage', h);
+}
+
+/** いちばん高い領域・低い領域（百分率で比べる） */
+export function highLow(a: Kokoro52Answer): { high: Kokoro52Area | null; low: Kokoro52Area | null } {
+  const sorted = [...a.areas].sort((x, y) => y.pct - x.pct);
+  return { high: sorted[0] ?? null, low: sorted[sorted.length - 1] ?? null };
+}
+
+/** AIに渡す「事実」。名前は入れない（アプリ全体の決まり） */
+export function kokoro52Facts(a: Kokoro52Answer) {
+  const { high, low } = highLow(a);
+  return {
+    検査: '剣道AIコーチ 心の自己チェック（52問・6領域）',
+    合計点: a.total,
+    満点: a.maxTotal,
+    合計の百分率: a.pct,
+    因子: a.areas.map((x) => ({ 領域: x.name, 点: x.score, 満点: x.max, 百分率: x.pct, めやす: x.level })),
+    いちばん高い因子: high ? { 因子: high.name, 点: high.score, 満点: high.max, 百分率: high.pct } : null,
+    いちばん低い因子: low ? { 因子: low.name, 点: low.score, 満点: low.max, 百分率: low.pct } : null,
+    注意: '全国平均や合格の基準はない。点はこのシートの中だけの目安（1問1〜5点、合計52〜260点、百分率は0〜100）',
+  };
+}
