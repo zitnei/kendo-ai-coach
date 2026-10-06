@@ -12,11 +12,16 @@ import io
 import os
 import re
 
+from hosted_send import shim
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 TEMPLATE = os.path.join(HERE, "mind52", "template.html")
 STYLE = os.path.join(HERE, "shared", "style.css")
 OUT_WEB = os.path.join(ROOT, "frontend", "public", "kokoro-check.html")
+# アプリと同じ場所に置く版（Googleに複数ログインしていても開ける）。送り先は n8n、記録は GAS の doPost
+OUT_HOSTED = os.path.join(ROOT, "frontend", "public", "kokoro.html")
+GAS_URL = "https://script.google.com/macros/s/AKfycbz-J8hifwVtfeJPDq7VFSKZyRuj4sMMhoNCEUCmirynR5mpTZF4sDpksKGHD6c1TWAX/exec"
 OUT_GAS = os.path.join(HERE, "kokoro52", "index.html")
 
 GAS_SEND = '''  // ここから GAS 版。結果を送り、受検コードとAIコメントを受け取って表示する
@@ -44,7 +49,7 @@ GAS_SEND = '''  // ここから GAS 版。結果を送り、受検コードとAI
 GAS_RESULTBOX = '''<div id="gasResult" style="display:none;margin-top:12px">
         <p style="margin:0 0 6px">受検コード：<b id="gasCode" style="font-size:1.4em;letter-spacing:.08em"></b></p>
         <p style="margin:0 0 10px;font-size:.9em;color:#555">
-          このコードを剣道AIコーチのアップロード画面に入れると、この結果がそのまま入ります。
+          この結果は、剣道AIコーチの「選手管理」に名前で自動的に出ます（コードは控えです）。
         </p>
         <div id="gasComments"></div>
       </div>'''
@@ -81,14 +86,14 @@ window.showResult = function(res){
 '''
 
 
-def build(template: str, *, gas: bool) -> str:
+def build(template: str, *, gas: bool, hosted: bool = False) -> str:
     css = io.open(STYLE, encoding="utf-8").read()
     html = template.replace("<!--__STYLE__-->", "<style>\n" + css + "</style>")
     if gas:
         html = re.sub(r"  /\*__SEND_START__\*/.*?  /\*__SEND_END__\*/\n", GAS_SEND, html, flags=re.S)
         html = html.replace("<!--__RESULTBOX__-->", GAS_RESULTBOX)
         html = html.replace("<!--__FOOTNOTE__-->", GAS_FOOTNOTE)
-        html = html.replace("/*__EXTRA__*/", GAS_EXTRA)
+        html = html.replace("/*__EXTRA__*/", GAS_EXTRA + (shim('mental', GAS_URL) if hosted else ""))
     else:
         html = html.replace("  /*__SEND_START__*/\n", "").replace("  /*__SEND_END__*/\n", "")
         html = html.replace("<!--__RESULTBOX__-->", "")
@@ -102,9 +107,9 @@ def build(template: str, *, gas: bool) -> str:
 
 def main() -> None:
     template = io.open(TEMPLATE, encoding="utf-8").read()
-    for path, gas in ((OUT_WEB, False), (OUT_GAS, True)):
+    for path, gas, hosted in ((OUT_WEB, False, False), (OUT_GAS, True, False), (OUT_HOSTED, True, True)):
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        html = build(template, gas=gas)
+        html = build(template, gas=gas, hosted=hosted)
         io.open(path, "w", encoding="utf-8", newline="\n").write(html)
         print("作りました:", path, "({}行, {}KB)".format(len(html.splitlines()), round(len(html.encode()) / 1024)))
 

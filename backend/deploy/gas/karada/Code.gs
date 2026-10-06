@@ -46,6 +46,32 @@ function submit(rec, facts) {
   }
 }
 
+/**
+ * アプリに置いた同じページ（kendo-ai-coach.vercel.app/karada.html）から呼ばれる。
+ * そのページは Google に複数ログインしていても開けるよう、結果を n8n に直接送っている。
+ * ここには受検コードだけが届くので、サーバーから本物の結果を取り出してスプレッドシートに1行書く
+ * （外から適当な中身を書き込まれないため、届いた中身は使わない）。
+ */
+function doPost(e) {
+  try {
+    var b = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    var code = String(b.code || '').toUpperCase();
+    if (!/^[0-9A-Z]{6,8}$/.test(code)) return ContentService.createTextOutput('ng');
+    var cache = CacheService.getScriptCache();
+    if (cache.get('done:' + code)) return ContentService.createTextOutput('ok');   // 同じコードは1回だけ
+    var base = prop_('N8N_URL', DEFAULT_N8N_URL).replace(/\/webhook\/.*$/, '');
+    var res = UrlFetchApp.fetch(base + '/intake/' + code, { muteHttpExceptions: true });
+    if (res.getResponseCode() !== 200) return ContentService.createTextOutput('ng');
+    var part = (JSON.parse(res.getContentText() || '{}') || {})['fitness'];
+    if (!part || !part.data) return ContentService.createTextOutput('ng');
+    saveToSheet_(part.data, code, part.comments || {});
+    cache.put('done:' + code, '1', 21600);
+    return ContentService.createTextOutput('ok');
+  } catch (err) {
+    return ContentService.createTextOutput('ng');
+  }
+}
+
 /** n8n を1回呼ぶ。中で AIコメント → 本体に保存 → 受検コード まで行われる。 */
 function callN8n_(rec, facts) {
   var url = prop_('N8N_URL', DEFAULT_N8N_URL);

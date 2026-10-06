@@ -95,12 +95,12 @@ export function clearFitness(): void {
 // ---- GAS（体の記録シート）との連携 ------------------------------------------
 
 /**
- * GAS で動いている「新体力テスト 記録シート」。ログインなしで開ける。
- * こちらで送ると、記録用スプレッドシートと剣道AIコーチのサーバーに残り、受検コードが出る。
+ * 「新体力テスト 記録シート」。GAS と同じページをアプリの場所に置いたもの（frontend/public/karada.html）。
+ * GAS のURLは Google に2つ以上ログインしていると開けないため、こちらを使う。
+ * 送ると剣道AIコーチのサーバーに残り（選手管理に名前で出る）、記録用スプレッドシートにも1行書かれる。
+ * 元のGAS: https://script.google.com/macros/s/AKfycbxlWQI11ix7f-RrPbLP0GsF2arTxUzBR9eoYjSFRz5oOmB2-NSrwfJoWcCue2mXSMAi/exec
  */
-export const FITNESS_GAS_URL =
-  'https://script.google.com/macros/s/'
-  + 'AKfycbxlWQI11ix7f-RrPbLP0GsF2arTxUzBR9eoYjSFRz5oOmB2-NSrwfJoWcCue2mXSMAi/exec';
+export const FITNESS_GAS_URL = '/karada.html';
 
 /** GASから届いた1件（記録シートが送る形） */
 interface GasFitnessRec {
