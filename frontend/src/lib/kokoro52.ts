@@ -10,8 +10,61 @@
 
 const KEY = 'kendo_kokoro52';
 
-/** 入力ページ（アプリと同じ場所に置いてある） */
+/** 入力ページ（アプリと同じ場所に置いてある。この端末にだけ保存される） */
 export const KOKORO_CHECK_PAGE = '/kokoro-check.html';
+
+/**
+ * GAS（Google Apps Script）で動いている同じ52問のページ。
+ * こちらで答えると、記録用スプレッドシートと剣道AIコーチのサーバーに保存され、
+ * 画面に「受検コード」が出る。そのコードをアプリに入れると結果を取り込める。
+ */
+export const KOKORO_GAS_URL =
+  'https://script.google.com/a/macros/be-colorful.school/s/'
+  + 'AKfycbzr1joB0aj9Fr3Ex8XdQTm50eH0KIZa4jq4NMMQ33ZwkqGqDcZFkxC20XI8ihtZViV5/exec';
+
+/** 結果を預かっているサーバー（受検コードで取り出す） */
+const INTAKE_BACKEND: string =
+  (import.meta as any).env?.VITE_COMMENT_BACKEND
+  || (import.meta as any).env?.VITE_POSE_BACKEND
+  || 'https://133-18-141-81.sslip.io';
+
+export interface IntakeResult {
+  code: string;
+  mental: Kokoro52Answer | null;
+  /** サーバーで作られたAIコメント（心・技・体・総合）。あれば画面に出せる */
+  comments: Record<string, string> | null;
+  fitness: unknown | null;
+}
+
+/** 受検コードで、GASから送られた結果を取り出す */
+export async function fetchByCode(code: string): Promise<IntakeResult> {
+  const c = code.trim().toUpperCase();
+  if (!/^[0-9A-Z]{4,12}$/.test(c)) throw new Error('受検コードは英数字です。画面に出たとおりに入れてください。');
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const res = await fetch(`${INTAKE_BACKEND}/intake/${encodeURIComponent(c)}`, { signal: ctl.signal });
+    if (res.status === 404) throw new Error('その受検コードの結果が見つかりませんでした。コードをお確かめください。');
+    if (!res.ok) throw new Error(`サーバーから取り出せませんでした（${res.status}）。`);
+    const body = await res.json();
+    const m = body?.mental?.data ?? null;
+    return {
+      code: body?.code || c,
+      mental: isAnswer(m) ? m : null,
+      comments: body?.mental?.comments ?? null,
+      fitness: body?.fitness?.data ?? null,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 取り込んだ回答を、この端末にも覚えておく（次の分析で使う） */
+export function saveKokoro52(a: Kokoro52Answer): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(a));
+  } catch { /* 保存できなくても、その場の分析には使える */ }
+}
 
 export interface Kokoro52Area {
   key: string;

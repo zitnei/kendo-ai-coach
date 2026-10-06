@@ -22,7 +22,8 @@ import {
 import type { Mental12Answer } from '@/lib/mental12';
 
 import {
-  loadKokoro52, clearKokoro52, onKokoro52Saved, KOKORO_CHECK_PAGE, highLow,
+  loadKokoro52, clearKokoro52, saveKokoro52, onKokoro52Saved,
+  KOKORO_CHECK_PAGE, KOKORO_GAS_URL, fetchByCode,
   type Kokoro52Answer,
 } from '@/lib/kokoro52';
 
@@ -35,6 +36,8 @@ export default function MentalCheckCard({ onChange, onKokoro }: {
   const { toast } = useToast();
   const [answer, setAnswer] = useState<Mental12Answer | null>(() => loadMental12());
   const [kokoro, setKokoro] = useState<Kokoro52Answer | null>(() => loadKokoro52());
+  const [code, setCode] = useState('');
+  const [loadingCode, setLoadingCode] = useState(false);
   const [formUrl, setFormUrl] = useState(() => loadFormUrl());
   const [editUrl, setEditUrl] = useState(false);
   const [manual, setManual] = useState(false);
@@ -80,6 +83,41 @@ export default function MentalCheckCard({ onChange, onKokoro }: {
     });
     onKokoroRef.current?.(a);
   }), []);
+
+  /** GASのページで答えたあと、受検コードで結果を取り込む */
+  const importByCode = async () => {
+    setLoadingCode(true);
+    try {
+      const r = await fetchByCode(code);
+      if (!r.mental) throw new Error('そのコードには、心の回答が入っていませんでした。');
+      saveKokoro52(r.mental);
+      setKokoro(r.mental);
+      onKokoro?.(r.mental);
+      setCode('');
+      toast({
+        title: `${r.mental.name} の回答を取り込みました`,
+        description: `合計 ${r.mental.total} 点（0〜100に直すと ${r.mental.pct}）`,
+      });
+    } catch (e: any) {
+      toast({
+        title: '取り込めませんでした',
+        description: e?.message || '通信の状態をご確認ください。',
+        variant: 'destructive',
+      });
+    }
+    setLoadingCode(false);
+  };
+
+  const openGasPage = () => {
+    const w = window.open(KOKORO_GAS_URL, 'kendo-kokoro-gas');
+    if (!w) {
+      toast({
+        title: '別のタブを開けませんでした',
+        description: 'ブラウザがポップアップを止めています。許可してから、もう一度押してください。',
+        variant: 'destructive',
+      });
+    }
+  };
 
   const openCheckPage = () => {
     // 同じタブで開くと追加した動画が消えるので、必ず別のタブで開く
@@ -176,8 +214,24 @@ export default function MentalCheckCard({ onChange, onKokoro }: {
         Googleフォームと「その場で答える」は1項目1問の簡易版です。
       </p>
 
-      <Button size="sm" className="gap-1 w-full mb-2" onClick={openCheckPage}>
-        <ClipboardList className="h-3.5 w-3.5" />心の自己チェック（52問・6領域）を開く
+      <Button size="sm" className="gap-1 w-full mb-2" onClick={openGasPage}>
+        <ExternalLink className="h-3.5 w-3.5" />心の自己チェック（52問）を開く — 記録に残る
+      </Button>
+
+      <div className="flex gap-2 mb-2">
+        <Input
+          value={code}
+          onChange={(e) => setCode(e.target.value.toUpperCase())}
+          onKeyDown={(e) => { if (e.key === 'Enter' && code.trim()) importByCode(); }}
+          placeholder="受検コード（例：4PNSRE）"
+          className="h-8 text-xs" />
+        <Button size="sm" onClick={importByCode} disabled={!code.trim() || loadingCode}>
+          {loadingCode ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : '取り込む'}
+        </Button>
+      </div>
+
+      <Button variant="outline" size="sm" className="gap-1 w-full mb-2" onClick={openCheckPage}>
+        <ClipboardList className="h-3.5 w-3.5" />この端末だけで答える（記録に残さない）
       </Button>
 
       {kokoro && (
