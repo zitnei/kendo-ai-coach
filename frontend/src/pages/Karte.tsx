@@ -169,10 +169,6 @@ export default function Karte() {
                     ) : <p className="text-stone-500">記録がありません。</p>}
                   </CoachPart>
                 </CoachBox>
-                {/* 分析詳細と同じ「パーソナライズ練習メニュー」（重点改善エリア・ドリル・週間スケジュール・アドバイス） */}
-                {latest.analysis.practice_menu && (
-                  <div className="mt-3"><PracticeMenuSection menu={latest.analysis.practice_menu} /></div>
-                )}
               </>
             ) : (
               <Empty text="この期間の骨格分析はありません。期間を広げてください。">
@@ -199,6 +195,18 @@ export default function Karte() {
               </>
             )}
           </section>
+          )}
+
+          {/* 分析詳細と同じ「パーソナライズ練習メニュー」。心・技・体の3つがそろったときだけ出す */}
+          {sgt.counted === 3 && latest?.analysis.practice_menu ? (
+            <section>
+              <PracticeMenuSection menu={latest.analysis.practice_menu} />
+            </section>
+          ) : sgt.counted > 0 && (
+            <p className="text-xs text-stone-500 print:hidden">
+              パーソナライズ練習メニューは、心・技・体の3つがそろうと出ます
+              （いまは {sgt.categories.filter((c) => c.score != null).map((c) => c.kanji).join('・')}）。
+            </p>
           )}
 
           {sgt.counted === 0 && data.techniques.length === 0 && (
