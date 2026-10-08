@@ -56,7 +56,8 @@ export function combineShinGiTai(args: {
 
   const categories: CategoryScore[] = [
     { key: 'shin', kanji: '心', label: 'メンタル', score: shin,
-      basis: shin == null ? '心理的競技能力診断検査が未回答'
+      basis: shin == null ? '心の自己チェックが未回答'
+        : args.mentalMethod === 'kokoro52' ? '心の自己チェック（52問・6領域）'
         : args.mentalMethod === 'dipca52' ? '心理的競技能力診断検査（52問）' : 'メンタルチェック（12問の簡易版）' },
     { key: 'gi', kanji: '技', label: '技術', score: gi,
       basis: gi == null ? '骨格分析ができなかった' : '骨格分析（動画）' },

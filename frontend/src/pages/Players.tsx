@@ -7,7 +7,7 @@ import {
   fetchIntakePlayers, registerMissingPlayers, findIntake, prepareUploadFor,
   hideIntakeName, unhideIntakeName, type IntakePlayer,
 } from '@/lib/intakePlayers';
-import { User, Plus, Trash2, Loader2, Pencil, X, Check, Ruler, Weight, Calendar, Upload } from 'lucide-react';
+import { User, Plus, Trash2, Loader2, Pencil, X, Check, Ruler, Weight, Calendar, Upload, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -247,9 +247,15 @@ export default function Players() {
                 <p className="text-xs text-stone-400 mt-2 text-center">BMI: {p.bmi}</p>
               )}
               <IntakeBadges ip={findIntake(intake, p.name)} />
-              <Button size="sm" className="w-full mt-3 gap-1.5" onClick={() => openUpload(p)}>
-                <Upload className="h-4 w-4" /> アップロード（骨格分析）
-              </Button>
+              <div className="grid grid-cols-2 gap-2 mt-3">
+                <Button size="sm" className="gap-1.5" onClick={() => openUpload(p)}>
+                  <Upload className="h-4 w-4" /> アップロード（骨格分析）
+                </Button>
+                <Button size="sm" variant="outline" className="gap-1.5"
+                  onClick={() => window.open(`/karte?name=${encodeURIComponent(String(p.name || ''))}`, '_blank')}>
+                  <FileText className="h-4 w-4" /> 心技体の結果
+                </Button>
+              </div>
               {(p.strengths || p.weaknesses) && (
                 <div className="mt-2 pt-2 border-t border-stone-50 space-y-1">
                   {p.strengths && <p className="text-xs text-emerald-600">強み: {p.strengths}</p>}
