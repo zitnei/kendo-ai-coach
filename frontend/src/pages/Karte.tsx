@@ -23,6 +23,9 @@ import {
 } from '@/lib/karteData';
 import { buildFacts, fetchAiCommentsCached, type AiCommentResult } from '@/lib/aiComment';
 import { overallComment } from '@/lib/coachAssessment';
+import { techniqueFacts, withElements } from '@/lib/techniqueFacts';
+import MatchAnalysisSection from '@/components/kendo/MatchAnalysisSection';
+import PlayerCountsSection from '@/components/kendo/PlayerCountsSection';
 import { prepareUploadFor, nameKey } from '@/lib/intakePlayers';
 
 
@@ -57,9 +60,10 @@ export default function Karte() {
   const latest = techs[0] ?? null;
   const sgt = useMemo(() => (data ? karteShinGiTai(data, latest) : null), [data, latest]);
 
-  // AIの文章（技の分析・総合）。同じ中身なら2回目からは端末に保存したものを使う
+  // AIの文章（技の分析・総合）。同じ中身なら2回目からは端末に保存したものを使う。
+  // 技の分析は骨格分析があれば書く（総合はサーバー側で、2分野以上そろったときだけ書かれる）
   useEffect(() => {
-    if (!data || !sgt || sgt.counted < 2) { setAi(null); return; }
+    if (!data || !sgt || (sgt.counted < 2 && !latest)) { setAi(null); return; }
     const facts = buildFacts({
       kokoro52: data.kokoro,
       giScore: latest?.giScore ?? null,
@@ -67,6 +71,7 @@ export default function Karte() {
         ...latest.weakItems.slice(0, 3).map((i) => `低い項目: ${i.name} ${i.score}点`),
         ...latest.weakItems.slice(-3).reverse().map((i) => `高い項目: ${i.name} ${i.score}点`),
       ] : [],
+      giDetail: latest ? techniqueFacts(latest.analysis) : null,
       fitness: data.fitness,
       shinGiTai: sgt,
     });
@@ -155,10 +160,14 @@ export default function Karte() {
                 <div className="grid grid-cols-3 gap-2">
                   {techs.slice(0, 3).map((t) => <VideoTile key={t.analysis.id} row={t} />)}
                 </div>
-                <CoachBox note={`${fmtDate(latest.date)} の分析より。` + (aiTech ? '「分析」はAIが書いています。' : '')}>
+                <CoachBox note={`${fmtDate(latest.date)} の分析より。`
+                  + (aiTech ? '「分析」はAIが、骨格の点・八段のお手本との比較・古文書・試合分析（動画からの推定）を読んで書いています。AIが動画そのものを見たのではありません。' : '')}>
                   <CoachPart title="分析">
-                    <p className="whitespace-pre-line">{aiTech || latest.overallText || `技の点は ${latest.giScore ?? '—'} 点です。`}</p>
+                    {aiLoading && !aiTech
+                      ? <p className="text-stone-500 flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> AIが分析を書いています</p>
+                      : <p className="whitespace-pre-line">{aiTech || latest.overallText || `技の点は ${latest.giScore ?? '—'} 点です。`}</p>}
                   </CoachPart>
+                  <TechSources analysis={latest.analysis} />
                   <CoachPart title="課題">
                     {latest.weakItems.length ? (
                       <ul className="space-y-0.5">
@@ -169,6 +178,8 @@ export default function Karte() {
                     ) : <p className="text-stone-500">記録がありません。</p>}
                   </CoachPart>
                 </CoachBox>
+                {/* 試合分析・選手別カウント（分析詳細と同じ。4つの争いは骨格の点から出す） */}
+                <TechMatch analysis={latest.analysis} />
               </>
             ) : (
               <Empty text="この期間の骨格分析はありません。期間を広げてください。">
@@ -276,6 +287,53 @@ function Empty({ text, children }: { text: string; children?: React.ReactNode })
     <div className="rounded-xl border border-dashed border-stone-300 bg-white p-4 text-sm text-stone-500 flex flex-wrap items-center gap-3">
       <span>{text}</span>
       {children}
+    </div>
+  );
+}
+
+function parseSd(a: { score_details?: unknown }): any {
+  try { return typeof a.score_details === 'string' ? JSON.parse(a.score_details) : (a.score_details || null); } catch { return null; }
+}
+
+/** AIが読んだもの（八段のお手本との比較・古文書）を、AIコーチの枠の中に短く出す */
+function TechSources({ analysis }: { analysis: { score_details?: unknown } }) {
+  const sd = parseSd(analysis);
+  const tc = sd?.templateComparison;
+  const t = sd?.teaching;
+  if (!tc && !t?.text) return null;
+  return (
+    <CoachPart title="八段のお手本・古文書">
+      {tc?.overall != null && (
+        <p>
+          八段のお手本との一致度 <b>{tc.overall}</b>
+          <span className="text-xs text-stone-500">
+            （構え {tc.poses?.kamae ?? '—'}・振りかぶり {tc.poses?.furikaburi ?? '—'}・打突 {tc.poses?.uchi ?? '—'}）
+            {[tc.source?.technique, tc.source?.master].filter(Boolean).join(' ')}
+          </span>
+        </p>
+      )}
+      {t?.text && (
+        <p className="mt-1">
+          「{t.text}」<span className="text-xs text-stone-500">（{t.source}）</span>
+          {t.modern && <span className="block text-xs text-stone-600">{t.modern}</span>}
+        </p>
+      )}
+    </CoachPart>
+  );
+}
+
+/** 試合分析（打突・技の種類・3分類・好機・5つの力・4つの争い）と選手別カウント */
+function TechMatch({ analysis }: { analysis: { score_details?: unknown } }) {
+  const sd = parseSd(analysis);
+  if (!sd?.matchAnalysis && !sd?.playerCounts) return null;
+  return (
+    <div className="mt-3 space-y-3">
+      <MatchAnalysisSection match={withElements(sd.matchAnalysis, sd)}
+        playerLabel={sd.playerB ? '選手①（左）' : undefined} />
+      {sd.playerB?.matchAnalysis && (
+        <MatchAnalysisSection match={withElements(sd.playerB.matchAnalysis, sd.playerB)} playerLabel="選手②（右）" />
+      )}
+      <PlayerCountsSection playerCounts={sd.playerCounts} />
     </div>
   );
 }
