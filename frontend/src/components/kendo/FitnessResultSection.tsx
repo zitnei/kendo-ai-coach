@@ -20,7 +20,8 @@ const GRADE_COLOR: Record<string, string> = {
 };
 
 export default function FitnessResultSection(
-  { fitness, measuredOn }: { fitness?: FitnessResult | null; measuredOn?: string },
+  { fitness, measuredOn, aiComment }:
+  { fitness?: FitnessResult | null; measuredOn?: string; aiComment?: string | null },
 ) {
   if (!fitness) {
     return (
@@ -36,7 +37,8 @@ export default function FitnessResultSection(
     );
   }
 
-  const comment = fitnessComment(fitness);
+  // AIの文章があればそれを、無ければアプリの決まった文章（必ず出る）
+  const comment = aiComment || fitnessComment(fitness);
   // 全国平均と比べられるのは、調査の対象学年（小5・中2）に当たる年齢のときだけ
   const grade = surveyGradeForAge(fitness.age);
   const sexLabel = fitness.sex === 'male' ? '男子' : '女子';
@@ -166,6 +168,12 @@ export default function FitnessResultSection(
                 <Activity className="h-3.5 w-3.5" /> AIコーチ（体力）
               </p>
               <p className="text-sm text-stone-700 leading-relaxed whitespace-pre-wrap">{comment}</p>
+              {aiComment && (
+                <p className="text-[10px] text-stone-400 mt-2">
+                  ※ この文章はAIが書いています。記録・得点・全国平均は上の表のとおりで、
+                  それ以外の数字や事実が入っていた場合は表示しない仕組みです。
+                </p>
+              )}
             </div>
           )}
 
