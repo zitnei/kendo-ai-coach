@@ -188,6 +188,8 @@ export default function VideoUpload() {
             matchAnalysis: resultB.score_details.matchAnalysis,
           };
         }
+        // 選手管理から来たときは選手名を残す（心技体の結果ページで、この選手の分析として並べるため）
+        if (playerName) result.score_details.playerName = playerName;
         // 心（メンタル）を添える → lib/analysisMental.ts
         attachMental(result.score_details, mentalNow);
         // 心の自己チェック（52問・6領域）があれば、それも添える

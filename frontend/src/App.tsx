@@ -26,6 +26,7 @@ import ByAge from '@/pages/ByAge';
 // 「成長推移」ページは「分析一覧」に統合済み（/progress は互換のためリダイレクト）
 import Chat from '@/pages/Chat';
 import Admin from '@/pages/Admin';
+import Karte from '@/pages/Karte';
 
 // 最初の画面は使い方ガイド（public/guide.html）。/ にアクセスしたらガイドへ。
 const GuideRedirect = () => {
@@ -73,6 +74,8 @@ const AuthenticatedApp = () => {
           <Route path="/chat" element={<Chat />} />
           <Route path="/admin" element={<Admin />} />
       </Route>
+      {/* 選手1人の心技体の結果。アプリのメニューを出さない別の画面（印刷・共有用） */}
+      <Route path="/karte" element={<Karte />} />
       <Route path="*" element={<PageNotFound />} />
     </Routes>
   );
