@@ -46,7 +46,7 @@ GAS_SEND = '''  // ここから GAS 版。結果を送り、受検コードとAI
         return;
       }
       say("送りました（" + name + "・合計 " + r.total + " 点／" + (r.grade||"—") + "）。", true);
-      showResult(res);
+      showResult(res, name);
     })
     .withFailureHandler(function(err){
       btn.disabled = false;
@@ -68,27 +68,17 @@ GAS_FOOTNOTE = ("送信すると、記録と結果は記録用のスプレッド
 WEB_FOOTNOTE = "記録はこの端末のブラウザにだけ保存され、サーバーには送られません。"
 
 GAS_EXTRA = '''
-/* ---------- GAS 版: 受検コードとAIコメントを出す ---------- */
-window.showResult = function(res){
+/* ---------- 送ったあと: AIのコメントはここには出さず、「心技体の結果」ページに出す ---------- */
+window.showResult = function(res, name){
   var box = document.getElementById("gasResult");
   document.getElementById("gasCode").textContent = res.code || "";
-  var labels = {fitness:"体（体力）", mental:"心（メンタル）", technique:"技（骨格）", overall:"総合"};
-  var order = ["fitness", "technique", "mental", "overall"];
-  var html = "";
-  for(var i=0;i<order.length;i++){
-    var k = order[i], t = res.comments && res.comments[k];
-    if(!t) continue;
-    html += '<div style="background:#eef2f8;border:1px solid #d3dbe8;border-radius:10px;padding:10px 12px;margin-bottom:8px">'
-          + '<p style="margin:0 0 4px;font-weight:700;color:#22406e">AIコーチ（' + labels[k] + '）</p>'
-          + '<p style="margin:0;line-height:1.7">' + esc(t) + '</p></div>';
-  }
-  if(html){
-    html += '<p style="margin:4px 0 0;font-size:.8em;color:#777">'
-          + '※ この文章はAIが書いています。点数は上の採点表のとおりで、それ以外の数字や事実が入っていた場合は表示しない仕組みです。</p>';
-  }else{
-    html = '<p style="color:#777">AIのコメントは今回作れませんでした（時間をおくと出ることがあります）。採点表・図1・図2はそのままご覧いただけます。</p>';
-  }
-  document.getElementById("gasComments").innerHTML = html;
+  var url = "https://kendo-ai-coach.vercel.app/karte?name=" + encodeURIComponent(name || "");
+  document.getElementById("gasComments").innerHTML =
+      '<p style="margin:0 0 10px;line-height:1.7">AIコーチのコメントは、剣道AIコーチの「心技体の結果」に出ます。'
+    + '心と体の両方を送ると、総合のコメントも出ます。</p>'
+    + '<a href="' + url + '" target="_blank" rel="noopener" '
+    + 'style="display:inline-block;background:#22406e;color:#fff;text-decoration:none;'
+    + 'padding:12px 22px;border-radius:10px;font-weight:700">心技体の結果を見る</a>';
   box.style.display = "block";
   box.scrollIntoView({behavior:"smooth", block:"start"});
 };

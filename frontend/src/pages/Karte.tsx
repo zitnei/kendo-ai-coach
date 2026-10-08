@@ -59,7 +59,7 @@ export default function Karte() {
 
   // AIの文章（技の分析・総合）。同じ中身なら2回目からは端末に保存したものを使う
   useEffect(() => {
-    if (!data || !sgt || sgt.counted === 0) { setAi(null); return; }
+    if (!data || !sgt || sgt.counted < 2) { setAi(null); return; }
     const facts = buildFacts({
       kokoro52: data.kokoro,
       giScore: latest?.giScore ?? null,
@@ -126,11 +126,12 @@ export default function Karte() {
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-6 min-w-0">
-          {/* 心 */}
+          {/* 心（送ったときだけ出す） */}
+          {data.kokoro && (
           <section>
             <SectionHead kanji="心" title="心の自己チェック"
               right={data.kokoroAt ? `${fmtDate(data.kokoroAt * 1000)} 回答` : null} />
-            {data.kokoro ? (
+            {data.kokoro && (
               <>
                 <Kokoro52Section data={kokoroForSection(data.kokoro)} />
                 <CoachBox note={data.kokoroComment ? 'この文章はAIが書いています。点数は上の表のとおりです。' : undefined}>
@@ -139,14 +140,12 @@ export default function Karte() {
                   </p>
                 </CoachBox>
               </>
-            ) : (
-              <Empty text="まだ回答がありません。">
-                <a href="/kokoro.html" target="_blank" rel="noreferrer" className="text-brand-600 underline">心の自己チェック（52問）を開く</a>
-              </Empty>
             )}
           </section>
+          )}
 
-          {/* 技 */}
+          {/* 技（この選手の骨格分析があるときだけ出す） */}
+          {data.techniques.length > 0 && (
           <section>
             <SectionHead kanji="技" title="骨格分析（動画）"
               right={techs.length ? `期間内 ${techs.length}件` : null} />
@@ -176,57 +175,69 @@ export default function Karte() {
                 )}
               </>
             ) : (
-              <Empty text={data.techniques.length ? 'この期間の骨格分析はありません。期間を広げてください。' : 'この選手の骨格分析はまだありません。'}>
+              <Empty text="この期間の骨格分析はありません。期間を広げてください。">
                 <Button size="sm" variant="outline" className="gap-1.5 print:hidden" onClick={openUpload}>
                   <Upload className="h-4 w-4" /> この選手で動画をアップロード
                 </Button>
               </Empty>
             )}
           </section>
+          )}
 
-          {/* 体 */}
+          {/* 体（送ったときだけ出す） */}
+          {data.fitness && (
           <section>
             <SectionHead kanji="体" title="スポーツ体力テスト（新体力テスト）"
               right={data.fitnessAt ? `${fmtDate(data.fitnessAt * 1000)} 記録` : null} />
             <BandTabs band={data.fitness?.band ?? null} />
-            {data.fitness ? (
+            {data.fitness && (
               <>
                 <FitnessResultSection fitness={data.fitness} aiComment={data.fitnessComment} />
                 {!data.fitnessComment && (
                   <p className="text-[11px] text-stone-400 mt-1">この記録のときのAIコメントは無いため、アプリの決まった文章を出しています。</p>
                 )}
               </>
-            ) : (
-              <Empty text="まだ記録がありません。">
-                <a href="/karada.html" target="_blank" rel="noreferrer" className="text-brand-600 underline">新体力テストの記録シートを開く</a>
-              </Empty>
             )}
           </section>
+          )}
+
+          {sgt.counted === 0 && data.techniques.length === 0 && (
+            <Empty text="まだ結果がありません。心の自己チェックか新体力テストを送ると、ここに出ます。" />
+          )}
         </div>
 
         {/* 右: 総合評価 */}
         <aside className="lg:sticky lg:top-4 self-start rounded-2xl border-2 border-stone-800 p-4">
           <h2 className="text-center text-lg font-bold font-heading tracking-[0.3em] border-b-2 border-stone-800 pb-2 mb-4">総合評価</h2>
-          <div className="grid grid-cols-3 gap-2 text-center mb-3">
-            {sgt.categories.map((c) => (
-              <div key={c.key} className="rounded-lg bg-stone-50 border border-stone-200 py-2">
+          <div className="flex gap-2 text-center mb-3">
+            {sgt.categories.filter((c) => c.score != null).map((c) => (
+              <div key={c.key} className="flex-1 rounded-lg bg-stone-50 border border-stone-200 py-2">
                 <p className="text-lg font-bold font-heading">{c.kanji}</p>
-                <p className="text-xl font-bold text-stone-900">{c.score ?? '—'}</p>
+                <p className="text-xl font-bold text-stone-900">{c.score}</p>
               </div>
             ))}
           </div>
-          <p className="text-center text-sm text-stone-600 mb-4">
-            総合 <b className="text-3xl text-stone-900">{sgt.total ?? '—'}</b>
-            {sgt.total != null && <span className="text-xs text-stone-400"> / 100</span>}
-          </p>
-          {sgt.missing.length > 0 && (
-            <p className="text-[11px] text-amber-700 mb-3">{sgt.missing.join('・')} は未入力のため、入っている分野だけで出しています。</p>
+          {sgt.counted >= 2 ? (
+            <>
+              <p className="text-center text-sm text-stone-600 mb-4">
+                総合 <b className="text-3xl text-stone-900">{sgt.total}</b>
+                <span className="text-xs text-stone-400"> / 100</span>
+              </p>
+              {sgt.missing.length > 0 && (
+                <p className="text-[11px] text-stone-500 mb-3">送られた {sgt.categories.filter((c) => c.score != null).map((c) => c.kanji).join('・')} から出しています。</p>
+              )}
+              <CoachBox note={aiOverall ? 'この文章はAIが書いています（点数は上のとおり）。' : aiLoading ? undefined : 'AIの文章が作れなかったため、アプリの決まった文章を出しています。'}>
+                {aiLoading && !aiOverall
+                  ? <p className="text-sm text-stone-500 flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> AIがコメントを書いています（10〜30秒）</p>
+                  : <p className="text-sm text-stone-800 leading-relaxed whitespace-pre-line">{aiOverall || fixedOverall}</p>}
+              </CoachBox>
+            </>
+          ) : (
+            <p className="text-sm text-stone-500 leading-relaxed">
+              総合評価は、心と体（または技）の2つ以上の結果がそろうと出ます。
+              {sgt.counted === 1 ? 'いまは1つだけ送られています。' : ''}
+            </p>
           )}
-          <CoachBox note={aiOverall ? 'この文章はAIが書いています（点数は上のとおり）。' : aiLoading ? undefined : 'AIの文章が作れなかったため、アプリの決まった文章を出しています。'}>
-            {aiLoading && !aiOverall
-              ? <p className="text-sm text-stone-500 flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> AIがコメントを書いています（10〜30秒）</p>
-              : <p className="text-sm text-stone-800 leading-relaxed whitespace-pre-line">{aiOverall || fixedOverall}</p>}
-          </CoachBox>
         </aside>
       </div>
     </Page>
