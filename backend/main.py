@@ -455,6 +455,10 @@ def _prune_intake() -> None:
         limit = time.time() - INTAKE_KEEP_DAYS * 86400
         for name in os.listdir(INTAKE_DIR):
             p = os.path.join(INTAKE_DIR, name)
+            # DEMO で始まるのはサンプル選手（「（例）」）の記録。見本として残すので消さない
+            # （本物のコードには O が入らないので、DEMO… と重なることはない）
+            if name.startswith("DEMO"):
+                continue
             if name.endswith(".json") and os.path.getmtime(p) < limit:
                 os.remove(p)
     except Exception:

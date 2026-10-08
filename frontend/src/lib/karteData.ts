@@ -13,6 +13,7 @@ import { highLow, type Kokoro52Answer } from './kokoro52';
 import { entryFromGas, evaluateEntry } from './fitnessStore';
 import type { FitnessResult } from './fitnessTest';
 import { combineShinGiTai, type ShinGiTai } from './coachAssessment';
+import { DEMO_ANALYSES } from './demoSeed';
 
 export interface GiItem { name: string; score: number }
 
@@ -86,7 +87,9 @@ export async function loadKarte(name: string): Promise<KarteData> {
   const ip = findIntake(intakeAll, name);
   const m = ip?.mental?.data;
   const fEntry = ip?.fitness?.data ? entryFromGas(ip.fitness.data) : null;
-  const techniques = analyses
+  // サンプル選手（「（例）」）の分析は、実データがあって一覧に出ないときでも並べる（デモで心技体を全部見せるため）
+  const demo = (DEMO_ANALYSES as unknown as Analysis[]).filter((d) => !analyses.some((a) => a.id === d.id));
+  const techniques = [...analyses, ...demo]
     .filter((a) => a.status === 'completed' && isPlayersAnalysis(a, name))
     .map(toTechniqueRow)
     .sort((x, y) => new Date(y.date).getTime() - new Date(x.date).getTime());
