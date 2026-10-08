@@ -14,6 +14,7 @@ import DipcaResultSection from '@/components/kendo/DipcaResultSection';
 import Kokoro52Section from '@/components/kendo/Kokoro52Section';
 import FitnessResultSection from '@/components/kendo/FitnessResultSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
+import { withElements } from '@/lib/techniqueFacts';
 import { getAnalysis, getAnalysisVideoUrl, getAnalysisSkeleton } from '@/lib/store';
 import { mentalComment, type ShinGiTai } from '@/lib/coachAssessment';
 import { buildFacts, fetchAiCommentsCached, pickComment, type AiCommentResult } from '@/lib/aiComment';
@@ -397,10 +398,10 @@ export default function AnalysisDetail() {
 
       {/* 試合分析（打突回数・技種推定・3分類・好機・5つの力）。相手が写っていれば選手ごとに出す */}
       <MatchAnalysisSection
-        match={scoreDetails?.matchAnalysis}
+        match={withElements(scoreDetails?.matchAnalysis, scoreDetails)}
         playerLabel={scoreDetails?.playerB ? '選手①（左）' : undefined} />
       {scoreDetails?.playerB?.matchAnalysis && (
-        <MatchAnalysisSection match={scoreDetails.playerB.matchAnalysis} playerLabel="選手②（右）" />
+        <MatchAnalysisSection match={withElements(scoreDetails.playerB.matchAnalysis, scoreDetails.playerB)} playerLabel="選手②（右）" />
       )}
 
       {/* 選手別カウント（左＝選手①/右＝選手②） */}

@@ -526,7 +526,7 @@ def generate(facts: dict) -> dict:
 # 決まり（事実だけを使う等）と検査・AIの切り替えはここで必ず通すので、指示文をどう直しても外れない。
 
 SECTION_LABEL = {"fitness": "体（新体力テスト）", "technique": "技（動画の骨格分析）",
-                 "mental": "心（心理的競技能力診断検査）", "overall": "総合（心技体をまとめて）"}
+                 "mental": "心（心の自己チェック）", "overall": "総合（心技体をまとめて）"}
 NO_INPUT_TEXT = "まだ入力がないので、入れるとここも見られるようになります。"
 MAX_INSTRUCTION = 2000
 _SECTION_PROMPT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "section_rules.txt")
@@ -586,7 +586,10 @@ def generate_section(section: str, instruction: str, facts: dict) -> dict:
     instruction = (instruction or "").strip()[:MAX_INSTRUCTION]
     with open(_SECTION_PROMPT_PATH, encoding="utf-8") as f:
         rules = f.read()
+    # 技は、骨格の点・八段のお手本との比較・古文書・試合分析をまとめて書くので少し長くてよい
+    length = "200〜320字" if section == "technique" else "120〜200字"
     prompt = (rules.replace("{section}", SECTION_LABEL[section])
+                   .replace("{length}", length)
                    .replace("{instruction}", instruction or "（特になし）")
                    .replace("{facts}", json.dumps(facts, ensure_ascii=False, indent=1)))
     allowed = allowed_numbers(facts)

@@ -61,6 +61,8 @@ export interface FactsInput {
   mentalMethod?: 'dipca52' | 'simple12';
   giScore?: number | null;
   giNotes?: string[];
+  /** 技の詳しい事実（八段のお手本との比較・古文書・試合分析）。lib/techniqueFacts.ts で作る */
+  giDetail?: Record<string, unknown> | null;
   fitness?: FitnessResult | null;
   shinGiTai?: ShinGiTai | null;
 }
@@ -140,6 +142,7 @@ export function buildFacts(input: FactsInput) {
       骨格分析の点: Math.round(input.giScore),
       満点: 100,
       気づいた点: (input.giNotes || []).slice(0, 6),
+      ...(input.giDetail || {}),
     },
     体: fitnessFacts(input.fitness),
     総合: sgt ? {
