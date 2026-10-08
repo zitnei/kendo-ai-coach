@@ -11,6 +11,7 @@ GPUが使えない場合は自動的にCPUで動作する。
 """
 import os
 import json
+import re
 import tempfile
 import time
 import uuid
@@ -484,7 +485,9 @@ def intake_save(request: Request, payload: dict = Body(...)):
     os.makedirs(INTAKE_DIR, exist_ok=True)
     _prune_intake()
     code = str(payload.get("code") or "").strip().upper()
-    if not (code and len(code) in (6, 8) and all(c in _CODE_CHARS for c in code)):
+    # DEMO… はアプリの「デモを作る」から（サンプル選手の記録。_prune_intake で消さない）
+    is_demo = re.fullmatch(r"DEMO[0-9A-Z]{4,16}", code or "") is not None
+    if not is_demo and not (code and len(code) in (6, 8) and all(c in _CODE_CHARS for c in code)):
         code = _new_code()
 
     # 同じコードに心と体の両方を入れられる（同じ人の2つの検査を1つにまとめるため）

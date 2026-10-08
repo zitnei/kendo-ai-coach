@@ -40,7 +40,7 @@ const DRILL_BANK = {
 };
 
 // カテゴリ別の項目スコアから、本物の分析結果と同じ形の分析オブジェクトを組み立てる。
-function buildDemo({ id, date, title, ageCategory, technique, gi, tai, shin, player = '' }) {
+export function buildDemo({ id, date, title, ageCategory, technique, gi, tai, shin, player = '' }) {
   const giItems = [
     { name: '構え', score: gi[0] },
     { name: '打突フォーム', score: gi[1] },
