@@ -40,7 +40,7 @@ const DRILL_BANK = {
 };
 
 // カテゴリ別の項目スコアから、本物の分析結果と同じ形の分析オブジェクトを組み立てる。
-function buildDemo({ id, date, title, ageCategory, technique, gi, tai, shin }) {
+function buildDemo({ id, date, title, ageCategory, technique, gi, tai, shin, player = '' }) {
   const giItems = [
     { name: '構え', score: gi[0] },
     { name: '打突フォーム', score: gi[1] },
@@ -70,6 +70,8 @@ function buildDemo({ id, date, title, ageCategory, technique, gi, tai, shin }) {
       { name: '体（フィジカル）', key: 'tai', score: taiScore, items: withComment(taiItems) },
     ],
   };
+  // どの選手の分析か（「心技体の結果」ページで、この選手の技として並べるため）
+  if (player) scoreDetails.playerName = player;
   // 弱点に合わせて剣豪の教えを自動選定（本編と同じロジック）
   scoreDetails.teaching = pickTeaching(scoreDetails);
 
@@ -160,27 +162,27 @@ export const DEMO_PLAYERS = [
 export const DEMO_ANALYSES = [
   buildDemo({
     id: 'demo_an_sato_1', date: '2026-05-25T10:00:00.000Z',
-    title: '【例】佐藤花子・面の稽古', ageCategory: 'child', technique: 'men',
+    title: '【例】佐藤花子・面の稽古', ageCategory: 'child', technique: 'men', player: '佐藤 花子（例）',
     gi: [60, 58, 56, 62], tai: [58, 60, 56], shin: [55, 55, 58],
   }),
   buildDemo({
     id: 'demo_an_yamada_1', date: '2026-06-02T10:00:00.000Z',
-    title: '【例】山田太郎・面の打ち込み①', ageCategory: 'adult', technique: 'men',
+    title: '【例】山田太郎・面の打ち込み①', ageCategory: 'adult', technique: 'men', player: '山田 太郎（例）',
     gi: [70, 68, 66, 72], tai: [70, 68, 72], shin: [66, 66, 70],
   }),
   buildDemo({
     id: 'demo_an_yamada_2', date: '2026-06-12T10:00:00.000Z',
-    title: '【例】山田太郎・面の打ち込み②', ageCategory: 'adult', technique: 'men',
+    title: '【例】山田太郎・面の打ち込み②', ageCategory: 'adult', technique: 'men', player: '山田 太郎（例）',
     gi: [74, 72, 70, 76], tai: [74, 72, 76], shin: [70, 70, 72],
   }),
   buildDemo({
     id: 'demo_an_yamada_3', date: '2026-06-22T10:00:00.000Z',
-    title: '【例】山田太郎・小手の稽古', ageCategory: 'adult', technique: 'kote',
+    title: '【例】山田太郎・小手の稽古', ageCategory: 'adult', technique: 'kote', player: '山田 太郎（例）',
     gi: [78, 76, 74, 80], tai: [78, 76, 80], shin: [72, 72, 74],
   }),
   buildDemo({
     id: 'demo_an_yamada_4', date: '2026-06-30T10:00:00.000Z',
-    title: '【例】山田太郎・面の打ち込み③', ageCategory: 'adult', technique: 'men',
+    title: '【例】山田太郎・面の打ち込み③', ageCategory: 'adult', technique: 'men', player: '山田 太郎（例）',
     gi: [82, 80, 78, 84], tai: [80, 78, 82], shin: [72, 70, 74],
   }),
 ];

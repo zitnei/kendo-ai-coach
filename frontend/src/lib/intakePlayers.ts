@@ -8,7 +8,6 @@
 // 受検コードは使わない（2026-10-06 ユーザーの判断で、一覧に鍵もかけていない）。
 import type { Player } from './types';
 import { savePlayer } from './store';
-import { isDemoId } from './demoSeed';
 import { saveKokoro52, clearKokoro52, type Kokoro52Answer } from './kokoro52';
 import { entryFromGas, saveFitness, clearFitness } from './fitnessStore';
 import { clearMental12 } from './mental12';
@@ -87,7 +86,8 @@ export function unhideIntakeName(name: unknown): void {
  * 年齢・性別は体の記録にあれば入れる（心の52問には無い）。
  */
 export async function registerMissingPlayers(players: Player[], intake: IntakePlayer[]): Promise<number> {
-  const have = new Set(players.filter((p) => !isDemoId(p.id)).map((p) => nameKey(p.name)));
+  // サンプル選手（「（例）」）が一覧に出ているときは、同じ名前をもう1人作らない
+  const have = new Set(players.map((p) => nameKey(p.name)));
   const hidden = new Set(loadHidden());
   let added = 0;
   for (const ip of intake) {
