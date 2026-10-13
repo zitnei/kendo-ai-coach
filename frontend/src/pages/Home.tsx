@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3, Users, Scroll, Quote, MessageCircle, Lightbulb, ExternalLink } from 'lucide-react';
 import logo from '@/assets/logo1.png';
+import kendokaLeft from '@/assets/kendoka-left.webp';
+import kendokaRight from '@/assets/kendoka-right.webp';
 import { KENGO_TEACHINGS } from '@/lib/kengoData';
 import { TRIVIA } from '@/lib/kendoTrivia';
 
@@ -55,8 +57,14 @@ export default function Home() {
     <div className="flex flex-col" style={{ minHeight: 'calc(100vh - 120px)' }}>
       {/* Hero — compact */}
       <div className="flex-1 flex flex-col items-center justify-center text-center py-6 sm:py-8 gap-5 md:gap-6">
-        {/* ロゴとキャッチコピーを、金の縁の額にまとめる */}
-        <section className="relative w-full max-w-md sm:max-w-2xl md:max-w-3xl overflow-hidden rounded-2xl border border-[#c9a24a]/70 bg-gradient-to-br from-[#fffdf7] via-[#fbf3df] to-[#f1e1bb] px-4 py-7 sm:px-10 sm:py-9 shadow-[0_14px_36px_-16px_rgba(110,80,20,0.55)]">
+        {/* ロゴとキャッチコピーを、金の縁の額にまとめる。
+            広い画面では、額の左右の空いたところに剣士を向かい合わせに置く（竹刀の先は額の後ろに隠れる） */}
+        <div className="relative w-full flex justify-center">
+        <img src={kendokaLeft} alt="" aria-hidden
+          className="pointer-events-none select-none hidden 2xl:block absolute left-0 bottom-0 z-0 h-[360px] min-[1800px]:h-[420px] w-auto drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
+        <img src={kendokaRight} alt="" aria-hidden
+          className="pointer-events-none select-none hidden 2xl:block absolute right-0 bottom-0 z-0 h-[360px] min-[1800px]:h-[420px] w-auto drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
+        <section className="relative z-10 w-full max-w-md sm:max-w-2xl md:max-w-3xl overflow-hidden rounded-2xl border border-[#c9a24a]/70 bg-gradient-to-br from-[#fffdf7] via-[#fbf3df] to-[#f1e1bb] px-4 py-7 sm:px-10 sm:py-9 shadow-[0_14px_36px_-16px_rgba(110,80,20,0.55)]">
           {/* 内側の細い金の線と、上の金の帯（飾り） */}
           <span aria-hidden className="pointer-events-none absolute inset-2 rounded-xl border border-[#c9a24a]/35" />
           <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-[#c9a24a] to-transparent" />
@@ -98,6 +106,7 @@ export default function Home() {
             </p>
           </div>
         </section>
+        </div>
 
         {/* Action buttons — main focus（PCはホバーでひし形に変化。スマホは2列で見やすく） */}
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4 md:gap-5 w-full max-w-md sm:max-w-2xl md:max-w-3xl">
