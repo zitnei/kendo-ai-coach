@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { base44 } from '@/api/base44Client';
-import { Upload, Video, Loader2, Presentation, ScrollText } from 'lucide-react';
+import { Upload, Video, Loader2, Presentation, ScrollText, School } from 'lucide-react';
+import SchoolVideos from '@/components/kendo/SchoolVideos';
+import { SCHOOL_VIDEO_COUNT } from '@/lib/schoolVideos';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -317,10 +319,11 @@ export default function ReferenceVideos() {
   const eventTabs = EVENT_GROUPS.filter(n => (groupedVideos[n] || []).length > 0);
   const videoCount = masterNames.reduce((s, n) => s + (groupedVideos[n] || []).length, 0);
 
-  // いちばん上の切り替え: 動画 / スライド資料 / 剣豪・古文書
-  const [section, setSection] = useState<'video' | 'slides' | 'kengo'>('video');
+  // いちばん上の切り替え: 動画 / 強豪校・監督 / スライド資料 / 剣豪・古文書
+  const [section, setSection] = useState<'video' | 'school' | 'slides' | 'kengo'>('video');
   const SECTIONS = [
     { key: 'video' as const, label: 'お手本動画', short: '動画', count: videoCount, Icon: Video },
+    { key: 'school' as const, label: '強豪校・監督', short: '強豪校', count: SCHOOL_VIDEO_COUNT, Icon: School },
     { key: 'slides' as const, label: 'スライド資料', short: 'スライド', count: slideItems.length, Icon: Presentation },
     { key: 'kengo' as const, label: '剣豪・古文書', short: '古文書', count: KENGO.length, Icon: ScrollText },
   ];
@@ -480,7 +483,7 @@ export default function ReferenceVideos() {
       }
 
       {/* いちばん上の切り替え: 動画 / スライド資料 / 剣豪・古文書（同じ見た目のボタンに混ぜない） */}
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+      <div className="grid grid-cols-4 gap-2 sm:gap-3">
         {SECTIONS.map(({ key, label, short, count, Icon }) => (
           <button
             key={key}
@@ -571,6 +574,8 @@ export default function ReferenceVideos() {
           </section>
         </>
       )}
+
+      {section === 'school' && <SchoolVideos />}
 
       {section === 'slides' && (
         <section>
