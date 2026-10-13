@@ -54,40 +54,53 @@ export default function Home() {
   return (
     <div className="flex flex-col" style={{ minHeight: 'calc(100vh - 120px)' }}>
       {/* Hero — compact */}
-      <div className="flex-1 flex flex-col items-center justify-center text-center py-8 gap-4 sm:gap-5 md:gap-0 md:py-8">
-        <div className="inline-flex items-center gap-2 border border-brand-300/70 text-brand-700 text-xs font-medium tracking-[0.18em] py-1 rounded-full px-4 bg-brand-50/40">
-          <span className="w-1.5 h-1.5 rounded-full bg-brand-500 animate-pulse" />
-          AI剣道フォーム分析
-        </div>
-        <h1 className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
-          <img src={logo} alt="剣道AIコーチ" className="h-16 sm:h-20 w-auto" />
-          <span className="font-display text-3xl sm:text-4xl font-bold tracking-wide text-stone-800">
-            剣道AIコーチ
-            <span className="ml-2 text-sm sm:text-base font-normal text-brand-600/70 align-middle">ver1.0901</span>
-          </span>
-        </h1>
-        <span className="block h-px w-12 bg-brand-400/70 md:mb-4" />
-        {/* キャッチコピー: 何ができるかを一目で */}
-        <p className="font-display text-2xl sm:text-3xl font-bold text-stone-800 leading-snug">
-          {/* 変なところで折り返さないよう、まとまりごとに区切る */}
-          <span className="inline-block whitespace-nowrap">撮るだけで、</span>
-          <span className="inline-block whitespace-nowrap">剣道の<span className="text-brand-700">「心・技・体」</span></span>
-          <span className="inline-block whitespace-nowrap">が見える。</span>
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full max-w-md sm:max-w-2xl md:max-w-3xl">
-          {PILLARS.map((p) => (
-            <div key={p.kanji} className="flex items-center gap-2.5 rounded-lg bg-white/70 border border-stone-200 px-3 py-2 text-left">
-              <span className="h-8 w-8 shrink-0 rounded-full border-2 border-stone-800 flex items-center justify-center font-display font-bold text-stone-900">{p.kanji}</span>
-              <span className="text-xs text-stone-600 leading-snug">{p.text}</span>
+      <div className="flex-1 flex flex-col items-center justify-center text-center py-6 sm:py-8 gap-5 md:gap-6">
+        {/* ロゴとキャッチコピーを、金の縁の額にまとめる */}
+        <section className="relative w-full max-w-md sm:max-w-2xl md:max-w-3xl overflow-hidden rounded-2xl border border-[#c9a24a]/70 bg-gradient-to-br from-[#fffdf7] via-[#fbf3df] to-[#f1e1bb] px-4 py-7 sm:px-10 sm:py-9 shadow-[0_14px_36px_-16px_rgba(110,80,20,0.55)]">
+          {/* 内側の細い金の線と、上の金の帯（飾り） */}
+          <span aria-hidden className="pointer-events-none absolute inset-2 rounded-xl border border-[#c9a24a]/35" />
+          <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-[#c9a24a] to-transparent" />
+          <span aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-[#e9c87a]/25 blur-2xl" />
+          <span aria-hidden className="pointer-events-none absolute -left-20 -bottom-20 h-56 w-56 rounded-full bg-[#c9a24a]/15 blur-2xl" />
+
+          <div className="relative flex flex-col items-center gap-3 sm:gap-4">
+            <div className="inline-flex items-center gap-2 border border-[#c9a24a]/60 text-[#8a6418] text-[11px] sm:text-xs font-semibold tracking-[0.22em] py-1 rounded-full px-4 bg-white/70">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#c9a24a] animate-pulse" />
+              AI剣道フォーム分析
             </div>
-          ))}
-        </div>
-        <p className="text-sm text-stone-600 max-w-xl mx-auto md:mb-6">
-          そのうえで<b className="text-stone-800">AIコーチ</b>が、あなただけのアドバイスと練習メニューを出します。
-        </p>
+            <img src={logo} alt="剣道コミュニティ 彩士館" className="h-20 sm:h-28 w-auto drop-shadow-[0_4px_10px_rgba(110,80,20,0.25)]" />
+            <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-[0.12em] text-stone-900">
+              剣道AIコーチ
+              <span className="ml-2 text-xs sm:text-sm font-normal tracking-normal text-[#a07a2a] align-middle">ver1.0901</span>
+            </h1>
+            {/* 金の飾り線 */}
+            <div aria-hidden className="flex items-center gap-2 text-[#c9a24a]">
+              <span className="h-px w-10 sm:w-16 bg-gradient-to-r from-transparent to-[#c9a24a]" />
+              <span className="text-[10px]">◆</span>
+              <span className="h-px w-10 sm:w-16 bg-gradient-to-l from-transparent to-[#c9a24a]" />
+            </div>
+            {/* キャッチコピー: 何ができるかを一目で（変なところで折り返さないよう、まとまりごとに区切る） */}
+            <p className="font-display text-[26px] sm:text-4xl font-bold text-stone-900 leading-snug">
+              <span className="inline-block whitespace-nowrap">撮るだけで、</span>
+              <span className="inline-block whitespace-nowrap">剣道の<span className="bg-gradient-to-b from-[#d4a63c] to-[#8a6418] bg-clip-text text-transparent">「心・技・体」</span></span>
+              <span className="inline-block whitespace-nowrap">が見える。</span>
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full mt-1">
+              {PILLARS.map((p) => (
+                <div key={p.kanji} className="flex items-center gap-2.5 rounded-lg bg-white/80 border border-[#e2cf9f] px-3 py-2 text-left">
+                  <span className="h-9 w-9 shrink-0 rounded-full bg-gradient-to-br from-[#1a2c47] to-[#0f1b30] text-[#e9c87a] flex items-center justify-center font-display font-bold">{p.kanji}</span>
+                  <span className="text-xs text-stone-700 leading-snug">{p.text}</span>
+                </div>
+              ))}
+            </div>
+            <p className="text-sm text-stone-700">
+              そのうえで<b className="text-stone-900">AIコーチ</b>が、あなただけのアドバイスと練習メニューを出します。
+            </p>
+          </div>
+        </section>
 
         {/* Action buttons — main focus（PCはホバーでひし形に変化。スマホは2列で見やすく） */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4 md:gap-5 w-full max-w-md sm:max-w-2xl md:max-w-3xl md:mb-6">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4 md:gap-5 w-full max-w-md sm:max-w-2xl md:max-w-3xl">
           {ACTIONS.map((action) => {
             const Icon = action.icon;
             return (
@@ -111,7 +124,7 @@ export default function Home() {
           href="https://saishikan.com/"
           target="_blank"
           rel="noopener noreferrer"
-          className="group w-full max-w-md sm:max-w-2xl md:max-w-3xl flex items-center gap-3 sm:gap-4 rounded-xl border border-[#ddd2bf] bg-white/80 px-4 py-3 text-left shadow-sm transition-all hover:bg-white hover:border-brand-400 hover:shadow md:mb-6"
+          className="group w-full max-w-md sm:max-w-2xl md:max-w-3xl flex items-center gap-3 sm:gap-4 rounded-xl border border-[#ddd2bf] bg-white/80 px-4 py-3 text-left shadow-sm transition-all hover:bg-white hover:border-brand-400 hover:shadow"
         >
           <img src={logo} alt="彩士館" className="h-10 sm:h-12 w-auto shrink-0" />
           <span className="flex-1 min-w-0">

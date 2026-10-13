@@ -1,7 +1,8 @@
 import React from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
-import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding } from 'lucide-react';
+import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, Palette } from 'lucide-react';
+import { useTheme } from '@/lib/theme';
 import { Button } from '@/components/ui/button';
 import logo from '@/assets/logo1.png';
 
@@ -20,15 +21,17 @@ const NAV_ITEMS = [
 
 export default function AppLayout() {
   const location = useLocation();
+  // 背景を金色にする／元に戻す（全ページ共通。この端末に覚えておく）
+  const [theme, toggleTheme] = useTheme();
 
   const handleLogout = () => {
     base44.auth.logout('/login');
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-[#f7f2e8] via-[#f4efe4] to-[#efe6d4]">
+    <div className="app-bg min-h-screen bg-gradient-to-b from-[#f7f2e8] via-[#f4efe4] to-[#efe6d4]">
       {/* Top bar */}
-      <header className="sticky top-0 z-50 bg-[#f6f1e7]/85 backdrop-blur-lg border-b border-[#e3dac7]">
+      <header className="app-header sticky top-0 z-50 bg-[#f6f1e7]/85 backdrop-blur-lg border-b border-[#e3dac7]">
         <div className="flex items-center justify-between h-14 px-3 sm:px-6">
           <Link to="/home" className="flex items-center gap-2 min-w-0">
             <img src={logo} alt="剣道AIコーチ" className="h-8 sm:h-9 w-auto shrink-0" />
@@ -38,9 +41,24 @@ export default function AppLayout() {
             </span>
           </Link>
 
-          <Button variant="ghost" size="sm" onClick={handleLogout} className="text-stone-400 hover:text-stone-600 shrink-0">
-            <LogOut className="h-4 w-4" />
-          </Button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              onClick={toggleTheme}
+              title={theme === 'gold' ? '元の色に戻す' : '背景を金色にする'}
+              aria-pressed={theme === 'gold'}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 sm:px-3 py-1 text-xs font-semibold transition-colors ${
+                theme === 'gold'
+                  ? 'bg-white/80 border-[#a07a2a] text-[#7a5512] hover:bg-white'
+                  : 'bg-gradient-to-r from-[#e9c87a] to-[#c9a24a] border-[#b8902f] text-white shadow-sm hover:brightness-105'}`}
+            >
+              <Palette className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{theme === 'gold' ? '元の色に戻す' : '金色にする'}</span>
+              <span className="sm:hidden">{theme === 'gold' ? '戻す' : '金色'}</span>
+            </button>
+            <Button variant="ghost" size="sm" onClick={handleLogout} className="text-stone-400 hover:text-stone-600 shrink-0">
+              <LogOut className="h-4 w-4" />
+            </Button>
+          </div>
         </div>
       </header>
 
