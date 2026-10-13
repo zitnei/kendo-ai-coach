@@ -66,7 +66,7 @@ export default function Home() {
           className="pointer-events-none select-none hidden 2xl:block absolute right-[calc(100%-60px)] bottom-0 z-0 h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
         <img src={kendokaRight} alt="" aria-hidden
           className="pointer-events-none select-none hidden 2xl:block absolute left-[calc(100%-60px)] bottom-0 z-0 h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
-        <section className="relative z-10 w-full max-w-md sm:max-w-2xl md:max-w-3xl overflow-hidden rounded-2xl border border-[#c9a24a]/70 bg-gradient-to-br from-white/45 via-white/30 to-white/25 px-4 py-7 sm:px-10 sm:py-9 shadow-[0_14px_36px_-16px_rgba(110,80,20,0.55)]">
+        <section className="hero-panel relative z-10 w-full max-w-md sm:max-w-2xl md:max-w-3xl overflow-hidden rounded-2xl border border-[#c9a24a]/70 bg-gradient-to-br from-white/45 via-white/30 to-white/25 px-4 py-7 sm:px-10 sm:py-9 shadow-[0_14px_36px_-16px_rgba(110,80,20,0.55)]">
           {/* 内側の細い金の線と、上の金の帯（飾り） */}
           <span aria-hidden className="pointer-events-none absolute inset-2 rounded-xl border border-[#c9a24a]/35" />
           <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-[#c9a24a] to-transparent" />
