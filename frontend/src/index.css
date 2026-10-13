@@ -130,6 +130,11 @@ html[data-theme="gold"] .app-header {
 html[data-theme="gold"] .hero-panel .blur-2xl {
   display: none;
 }
+/* 半透明のまま白く見せる: 額の後ろに透ける金色の色味を抜いて、少し明るくする */
+html[data-theme="gold"] .hero-panel {
+  -webkit-backdrop-filter: saturate(0.15) brightness(1.3);
+  backdrop-filter: saturate(0.15) brightness(1.3);
+}
 @media print {
   html[data-theme="gold"] .app-bg { background: #fff !important; }
 }
