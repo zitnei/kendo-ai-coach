@@ -59,11 +59,13 @@ export default function Home() {
       <div className="flex-1 flex flex-col items-center justify-center text-center py-6 sm:py-8 gap-5 md:gap-6">
         {/* ロゴとキャッチコピーを、金の縁の額にまとめる。
             広い画面では、額の左右の空いたところに剣士を向かい合わせに置く（竹刀の先は額の後ろに隠れる） */}
-        <div className="relative w-full flex justify-center">
+        {/* 剣士は額のふちを基準に置く。竹刀の先は額のふちから少し（60px）入ったところで止まり、文字にかからない。
+            大きさは、画面の端からはみ出さないよう画面の幅に合わせて変える */}
+        <div className="relative w-full max-w-md sm:max-w-2xl md:max-w-3xl">
         <img src={kendokaLeft} alt="" aria-hidden
-          className="pointer-events-none select-none hidden 2xl:block absolute left-0 bottom-0 z-0 h-[360px] min-[1800px]:h-[420px] w-auto drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
+          className="pointer-events-none select-none hidden 2xl:block absolute right-[calc(100%-60px)] bottom-0 z-0 h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
         <img src={kendokaRight} alt="" aria-hidden
-          className="pointer-events-none select-none hidden 2xl:block absolute right-0 bottom-0 z-0 h-[360px] min-[1800px]:h-[420px] w-auto drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
+          className="pointer-events-none select-none hidden 2xl:block absolute left-[calc(100%-60px)] bottom-0 z-0 h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
         <section className="relative z-10 w-full max-w-md sm:max-w-2xl md:max-w-3xl overflow-hidden rounded-2xl border border-[#c9a24a]/70 bg-gradient-to-br from-white/45 via-white/30 to-white/25 px-4 py-7 sm:px-10 sm:py-9 shadow-[0_14px_36px_-16px_rgba(110,80,20,0.55)]">
           {/* 内側の細い金の線と、上の金の帯（飾り） */}
           <span aria-hidden className="pointer-events-none absolute inset-2 rounded-xl border border-[#c9a24a]/35" />
@@ -97,7 +99,7 @@ export default function Home() {
               {PILLARS.map((p) => (
                 <div key={p.kanji} className="flex items-center gap-2.5 rounded-lg bg-white/80 border border-[#e2cf9f] px-3 py-2 text-left">
                   <span className="h-9 w-9 shrink-0 rounded-full bg-gradient-to-br from-[#1a2c47] to-[#0f1b30] text-[#e9c87a] flex items-center justify-center font-display font-bold">{p.kanji}</span>
-                  <span className="text-xs text-stone-700 leading-snug">{p.text}</span>
+                  <span className="text-xs md:text-sm text-stone-700 leading-snug">{p.text}</span>
                 </div>
               ))}
             </div>
