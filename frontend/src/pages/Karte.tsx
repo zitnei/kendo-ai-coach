@@ -266,7 +266,7 @@ export default function Karte() {
 /** ページの外枠（アプリのメニューは出さない。印刷や共有しやすいように） */
 function Page({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-[#faf8f4] print:bg-white">
+    <div className="app-bg min-h-screen bg-[#faf8f4] print:bg-white">
       <div className="max-w-6xl mx-auto px-4 py-4 sm:py-6">
         <div className="flex items-center gap-2 mb-4 print:hidden">
           <Link to="/players" className="text-sm text-stone-500 hover:text-stone-800 flex items-center gap-1">

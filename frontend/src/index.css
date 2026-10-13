@@ -108,3 +108,23 @@
     @apply mx-auto mt-3 h-px w-12 bg-primary/60;
   }
 }
+/* ---- 金色のテーマ（ヘッダーのボタンで切り替え。lib/theme.ts） ----
+   背景だけを金色にする。カードや文字はそのままなので、読みやすさは変わらない。 */
+html[data-theme="gold"] body {
+  background: #e3c06a;
+}
+html[data-theme="gold"] .app-bg {
+  background-color: #e3c06a !important;
+  background-image:
+    radial-gradient(1200px 600px at 15% -10%, rgba(255, 246, 214, 0.75), transparent 60%),
+    radial-gradient(900px 500px at 110% 20%, rgba(255, 236, 170, 0.45), transparent 60%),
+    linear-gradient(165deg, #f4dc96 0%, #e6c46e 45%, #d2a548 100%) !important;
+  background-attachment: fixed;
+}
+html[data-theme="gold"] .app-header {
+  background-color: rgba(242, 216, 140, 0.9) !important;
+  border-color: #c9a24a !important;
+}
+@media print {
+  html[data-theme="gold"] .app-bg { background: #fff !important; }
+}
