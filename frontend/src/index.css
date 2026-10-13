@@ -125,13 +125,10 @@ html[data-theme="gold"] .app-header {
   background-color: rgba(242, 216, 140, 0.9) !important;
   border-color: #c9a24a !important;
 }
-/* 金色のときも、ホームのロゴの額はなるべく白く（金が透けて黄色くならないように） */
-html[data-theme="gold"] .hero-panel {
-  background-color: rgba(255, 255, 255, 0.9) !important;
-  background-image: none !important;
-}
+/* 金色のときのホームのロゴの額: 透け具合は元の色のときと同じ（白の半透明）。
+   額の中の金色のぼかし飾りだけ消して、なるべく白っぽく見せる */
 html[data-theme="gold"] .hero-panel .blur-2xl {
-  display: none;   /* 額の中の金色のぼかし飾りも消して、白く見せる */
+  display: none;
 }
 @media print {
   html[data-theme="gold"] .app-bg { background: #fff !important; }
