@@ -15,7 +15,9 @@ $ErrorActionPreference = 'Stop'
 $Backend = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $Stamp   = Get-Date -Format 'yyyyMMdd-HHmmss'
 $Remote  = '/root/kendo-ai-coach/backend'
-$Files   = @('main.py', 'tracking.py', 'shinai_detect.py')
+$Files   = @('main.py', 'tracking.py', 'shinai_detect.py', 'llm_comment.py', 'chat_ai.py')
+# 指示文（AIコーチのコメントの書き方）。文章の調子を変えるときはこのファイルを直す
+$PromptFiles = @('prompts/coach_comment.txt', 'prompts/section_rules.txt')
 $SshOpt  = @('-i', $Key, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ConnectionAttempts=3')
 
 function Say($m, $c = 'Cyan') { Write-Host ''; Write-Host "== $m" -ForegroundColor $c }
@@ -26,29 +28,41 @@ if (-not (Test-Path $Key)) { throw "鍵がありません: $Key" }
 $stage = Join-Path $env:TEMP "kendo-update-$Stamp"
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding $false
-foreach ($f in $Files) {
-  $text = [System.IO.File]::ReadAllText((Join-Path $Backend $f)) -replace "`r`n", "`n"
-  [System.IO.File]::WriteAllText((Join-Path $stage $f), $text, $utf8)
+$All  = $Files + $PromptFiles
+foreach ($f in $All) {
+  $src = Join-Path $Backend $f
+  if (-not (Test-Path $src)) { throw "送るファイルがありません: $src" }
+  $dst = Join-Path $stage ($f -replace '/', '\')
+  New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
+  $text = [System.IO.File]::ReadAllText($src) -replace "`r`n", "`n"
+  [System.IO.File]::WriteAllText($dst, $text, $utf8)
 }
 
 Say "1/3 送ります（$Ip : $Port）"
-& ssh.exe @SshOpt -p $Port "root@$Ip" "mkdir -p $Remote/_new-$Stamp"
+& ssh.exe @SshOpt -p $Port "root@$Ip" "mkdir -p $Remote/_new-$Stamp/prompts"
 if ($LASTEXITCODE -ne 0) { throw 'VPS に入れません。鍵と、KAGOYA のセキュリティ（2222番）をご確認ください' }
-& scp.exe @SshOpt -P $Port (Join-Path $stage 'main.py') (Join-Path $stage 'tracking.py') (Join-Path $stage 'shinai_detect.py') "root@${Ip}:$Remote/_new-$Stamp/"
+& scp.exe @SshOpt -P $Port ($Files | ForEach-Object { Join-Path $stage $_ }) "root@${Ip}:$Remote/_new-$Stamp/"
 if ($LASTEXITCODE -ne 0) { throw '送れませんでした（scp）' }
+& scp.exe @SshOpt -P $Port ($PromptFiles | ForEach-Object { Join-Path $stage ($_ -replace '/', '\') }) "root@${Ip}:$Remote/_new-$Stamp/prompts/"
+if ($LASTEXITCODE -ne 0) { throw '送れませんでした（scp: 指示文）' }
 
 Say '2/3 入れ替えて再起動します（起動しなければ元に戻します）'
+$FileList = $Files -join ' '
 $script = @"
 set -e
 cd $Remote
-mkdir -p _bak-$Stamp
-cp -p main.py tracking.py shinai_detect.py _bak-$Stamp/
-cp -p _new-$Stamp/main.py _new-$Stamp/tracking.py _new-$Stamp/shinai_detect.py ./
+mkdir -p _bak-$Stamp/prompts
+for f in $FileList; do if [ -f "`$f" ]; then cp -p "`$f" _bak-$Stamp/; fi; done
+if [ -d prompts ]; then cp -p prompts/* _bak-$Stamp/prompts/ 2>/dev/null || true; fi
+cp -p _new-$Stamp/*.py ./
+mkdir -p prompts
+cp -p _new-$Stamp/prompts/* prompts/
 systemctl restart kendo-backend
 for i in `$(seq 1 60); do curl -fsS -m 3 http://127.0.0.1:8000/health >/dev/null 2>&1 && { echo "起動OK: `$(curl -sS http://127.0.0.1:8000/health)"; exit 0; }; sleep 2; done
 echo 'X 起動しないので元に戻します'
 journalctl -u kendo-backend -n 20 --no-pager
-cp -p _bak-$Stamp/main.py _bak-$Stamp/tracking.py _bak-$Stamp/shinai_detect.py ./
+cp -p _bak-$Stamp/*.py ./
+cp -p _bak-$Stamp/prompts/* prompts/ 2>/dev/null || true
 systemctl restart kendo-backend
 exit 1
 "@
