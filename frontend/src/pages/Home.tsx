@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3, Users, Scroll, Quote, MessageCircle, Lightbulb } from 'lucide-react';
+import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3, Users, Scroll, Quote, MessageCircle, Lightbulb, ExternalLink } from 'lucide-react';
 import logo from '@/assets/logo1.png';
 import { KENGO_TEACHINGS } from '@/lib/kengoData';
 import { TRIVIA } from '@/lib/kendoTrivia';
@@ -85,6 +85,22 @@ export default function Home() {
 
           })}
         </div>
+
+        {/* 彩士館（剣道コミュニティ）の公式サイト。別のタブで開く */}
+        <a
+          href="https://saishikan.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="group w-full max-w-md sm:max-w-2xl md:max-w-3xl flex items-center gap-3 sm:gap-4 rounded-xl border border-[#ddd2bf] bg-white/80 px-4 py-3 text-left shadow-sm transition-all hover:bg-white hover:border-brand-400 hover:shadow md:mb-6"
+        >
+          <img src={logo} alt="彩士館" className="h-10 sm:h-12 w-auto shrink-0" />
+          <span className="flex-1 min-w-0">
+            <span className="block text-[11px] tracking-[0.18em] text-brand-600">剣道コミュニティ</span>
+            <span className="block font-display text-base sm:text-lg font-bold text-stone-800 leading-tight">彩士館 公式サイト</span>
+            <span className="block text-xs text-stone-400 truncate">saishikan.com</span>
+          </span>
+          <ExternalLink className="h-4 w-4 text-stone-400 group-hover:text-brand-600 shrink-0" />
+        </a>
 
         {/* Feature badges */}
         <div className="flex flex-wrap items-center justify-center gap-2">
