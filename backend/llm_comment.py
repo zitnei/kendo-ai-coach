@@ -38,6 +38,24 @@ SECTIONS = ("mental", "technique", "fitness", "overall")
 # 使うAIを、上から順に並べる。上限に当たった／失敗した／文章が検査を通らなかったときは、
 # 自動で次のAIに聞き直す。すべて無料枠で使える。
 #   例: KENDO_LLM_PROVIDERS="gemini,groq,cerebras,openrouter"
+# Google の AI（generativelanguage.googleapis.com）は IPv4 でつなぐ。
+# 2026-10-13、VPS から IPv6 で行くと「User location is not supported」（400）で断られ、
+# IPv4 では普通に答えた（同じキー・同じ中身で確認）。サーバー全体の設定は変えず、ここだけ IPv4 にする。
+import socket as _socket
+_orig_getaddrinfo = _socket.getaddrinfo
+
+
+def _getaddrinfo_v4_for_google(host, *args, **kwargs):
+    res = _orig_getaddrinfo(host, *args, **kwargs)
+    if isinstance(host, str) and host.endswith("googleapis.com"):
+        v4 = [r for r in res if r[0] == _socket.AF_INET]
+        if v4:
+            return v4
+    return res
+
+
+_socket.getaddrinfo = _getaddrinfo_v4_for_google
+
 # 鍵は、まとめて KENDO_LLM_KEY か、AIごとに KENDO_LLM_KEY_GEMINI などで指定する。
 _ORDER_RAW = os.environ.get("KENDO_LLM_PROVIDERS") or os.environ.get("KENDO_LLM_PROVIDER", "off")
 PROVIDERS = [p.strip().lower() for p in _ORDER_RAW.split(",") if p.strip()]

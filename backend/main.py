@@ -50,6 +50,7 @@ from rtmlib.tools.pose_estimation.post_processings import get_simcc_maximum
 from tracking import run_tracking, select_player_pair, emit_frames, score_track, missing_boxes
 import shinai_detect
 import llm_comment
+import chat_ai
 
 app = FastAPI(title="Kendo Pose Backend")
 # 骨格サーバーを使ってよいサイト。VPS で常時起動するときは公開アプリだけに絞る
@@ -625,6 +626,34 @@ def ai_section(request: Request, payload: dict = Body(...)):
     except Exception as e:      # ここで落ちても n8n の流れは止めない
         return {"ok": False, "section": payload.get("section"), "text": None,
                 "error": f"内部エラー（{type(e).__name__}）"}
+
+
+# --- AIチャット（アプリの「AIチャット」画面） -------------------------------------
+# 有料の Gemini で答える。1日の回数の上限は chat_ai.py（1台20回・1回線100回・全体500回が既定）。
+# device はアプリが端末ごとに作る目印（名前などは入っていない）。
+
+def _chat_device(payload_or_query) -> str:
+    d = str(payload_or_query or "").strip()
+    return d if re.fullmatch(r"[A-Za-z0-9_-]{8,64}", d) else ""
+
+
+@app.post("/chat")
+def chat_post(request: Request, payload: dict = Body(...)):
+    ip = _client_ip(request)
+    if _too_many(f"chat:{ip}", 60):
+        return {"ok": False, "error": "短い時間に送りすぎです。少し時間をおいてからお試しください。"}
+    device = _chat_device(payload.get("device")) or f"ip:{ip}"
+    try:
+        return chat_ai.chat(payload.get("messages"), device, ip)
+    except Exception as e:      # ここで落ちてもアプリの画面は止めない
+        return {"ok": False, "error": f"内部エラー（{type(e).__name__}）"}
+
+
+@app.get("/chat/remaining")
+def chat_remaining(request: Request, device: str = ""):
+    ip = _client_ip(request)
+    d = _chat_device(device) or f"ip:{ip}"
+    return {"ok": True, "remaining": chat_ai.remaining(d, ip), "limit": chat_ai.PER_DEVICE}
 
 
 @app.post("/comment")

@@ -1,19 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { Send, Sparkles, User, RotateCcw } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { askCoach, chatRemaining } from '@/lib/chatApi';
 
-// Base44 の InvokeLLM 経由でAIチャット。バックエンド関数は不要（クライアントから直接呼べる）。
-// モデルはここを変えるだけで切替可（gpt_5_mini / gemini_3_flash / gemini_3_1_pro / claude_opus_4_8 など）。
-const MODEL = 'gpt_5_mini';
-
-const SYSTEM_PROMPT = `あなたは剣道の熟練指導者「AIコーチ」です。剣道の技術（面・小手・胴・突き、構え、足さばき、間合い、攻め、残心）、稽古法、心構えやメンタル、試合・審判のルール、防具や竹刀の手入れ、体づくりや怪我予防、段位審査などについて、初心者から上級者までにわかりやすく助言します。
-
-守ること：
-- 日本語で、親しみやすく前向きな口調で、簡潔かつ具体的に答える。長くなりすぎない。
-- 実践しやすいアドバイスを心がけ、手順や練習メニューは箇条書きで示す。
-- 剣道から離れた一般的な話題にも簡潔に応じてよいが、基本は剣道のサポートが専門と心得る。
-- 健康・怪我・医療に関わる重大な判断は、無理をせず専門家（医師・指導者）への相談を促す。断定を避け、安全第一で助言する。`;
+// AIチャットは、剣道AIコーチのサーバー（VPS）の Gemini（有料キー）で答える → lib/chatApi.ts
+// 指示文（AIコーチの決まり）と1日の回数の上限は、サーバー側（backend/chat_ai.py）にある。
 
 const GREETING =
   'こんにちは！剣道AIコーチです。稽古の悩み、技のコツ、練習メニュー、ルールのことなど、何でも聞いてください。今日はどんなことを相談しますか？';
@@ -73,6 +64,9 @@ export default function Chat() {
   const [messages, setMessages] = useState<any[]>([{ role: 'assistant', content: GREETING }]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  // 今日あと何回聞けるか（サーバーが数える）
+  const [left, setLeft] = useState<{ remaining: number; limit: number } | null>(null);
+  useEffect(() => { chatRemaining().then(setLeft); }, []);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -80,21 +74,6 @@ export default function Chat() {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, loading]);
-
-  const buildPrompt = (msgs) => {
-    // 直近16メッセージのみ送る（トークン/コスト抑制）
-    const recent = msgs.slice(-16);
-    const convo = recent
-      .map((m) => (m.role === 'user' ? '生徒' : 'AIコーチ') + '：' + m.content)
-      .join('\n\n');
-    return `${SYSTEM_PROMPT}
-
-以下はこれまでの会話です。最後の「生徒」の発言に、AIコーチとして自然に続けて返答してください。返答本文だけを書いてください（「AIコーチ：」などの接頭辞は不要）。
-
-${convo}
-
-AIコーチ：`;
-  };
 
   const resetTextarea = () => {
     const el = taRef.current;
@@ -104,28 +83,19 @@ AIコーチ：`;
   const send = async (text?: any) => {
     const content = (text ?? input).trim();
     if (!content || loading) return;
+    if (left && left.remaining <= 0) return;
     const next = [...messages, { role: 'user', content }];
     setMessages(next);
     setInput('');
     resetTextarea();
     setLoading(true);
     try {
-      const reply: any = await base44.integrations.Core.InvokeLLM({
-        prompt: buildPrompt(next),
-        model: MODEL,
-      });
-      const replyText =
-        typeof reply === 'string' ? reply : reply?.text || reply?.content || JSON.stringify(reply);
-      setMessages((m) => [...m, { role: 'assistant', content: (replyText || '').trim() || '（応答が空でした）' }]);
-    } catch (err) {
-      setMessages((m) => [
-        ...m,
-        {
-          role: 'assistant',
-          error: true,
-          content: '⚠️ すみません、応答の生成に失敗しました。通信状況を確認し、少し時間をおいてもう一度お試しください。',
-        },
-      ]);
+      // 失敗した発言（error）はAIに送らない
+      const reply = await askCoach(next.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content })));
+      if (reply.remaining != null) setLeft({ remaining: reply.remaining, limit: reply.limit ?? left?.limit ?? 0 });
+      setMessages((m) => [...m, reply.ok
+        ? { role: 'assistant', content: (reply.text || '').trim() }
+        : { role: 'assistant', error: true, content: `⚠️ ${reply.error || '応答の生成に失敗しました。少し時間をおいてもう一度お試しください。'}` }]);
     } finally {
       setLoading(false);
     }
@@ -227,7 +197,7 @@ AIコーチ：`;
         />
         <button
           onClick={() => send()}
-          disabled={loading || !input.trim()}
+          disabled={loading || !input.trim() || (left != null && left.remaining <= 0)}
           className="h-[46px] w-[46px] shrink-0 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-sm hover:bg-brand-700 disabled:opacity-40 disabled:cursor-default transition-colors"
           title="送信"
         >
@@ -235,6 +205,13 @@ AIコーチ：`;
         </button>
       </div>
       <p className="text-[10px] text-stone-400 mt-1.5 text-center">
+        {left && (
+          <span className={`mr-2 font-semibold ${left.remaining <= 0 ? 'text-red-600' : 'text-stone-500'}`}>
+            {left.remaining <= 0
+              ? '今日の質問は上限に達しました（明日の0時すぎにまた使えます）'
+              : `今日あと ${left.remaining} 回（1日 ${left.limit} 回まで）`}
+          </span>
+        )}
         AIの回答は誤りを含む場合があります。重要な判断は指導者にご確認ください。
       </p>
     </div>
