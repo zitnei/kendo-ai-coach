@@ -23,10 +23,16 @@ const ACTIONS = [
 
 
 const FEATURES = [
-{ icon: Brain, label: '心技体25指標' },
-{ icon: Target, label: 'プロフィール連携' },
+{ icon: Target, label: '八段のお手本と比較' },
+{ icon: Brain, label: 'AIコーチのコメント' },
 { icon: BarChart3, label: '練習メニュー提案' },
-{ icon: Users, label: '選手別管理' }];
+{ icon: Users, label: '選手ごとに記録' }];
+
+// キャッチコピーの下に並べる「何が分かるか」。中身はアプリで実際にしていること
+const PILLARS = [
+{ kanji: '技', text: '稽古・試合の動画から骨格を読み取り、八段のお手本と比べる' },
+{ kanji: '心', text: '52問の自己チェックで、強みと伸びしろが分かる' },
+{ kanji: '体', text: '新体力テストの記録を、全国平均と比べる' }];
 
 // ホームでは剣豪の教えを毎回ランダムで3つ表示する（入る度に変わる）
 function pickRandomTeachings(all, n) {
@@ -61,9 +67,23 @@ export default function Home() {
           </span>
         </h1>
         <span className="block h-px w-12 bg-brand-400/70 md:mb-4" />
-        <p className="text-sm text-stone-500 max-w-md mx-auto">練習動画をアップロードするだけで、AIが心技体を多角的に分析。</p>
-        <p className="text-sm text-stone-500 max-w-md mx-auto md:mb-6">
-          選手のプロフィールを踏まえ、技術・体力・メンタル12項目を評価し、パーソナライズされた練習メニューを提案します。
+        {/* キャッチコピー: 何ができるかを一目で */}
+        <p className="font-display text-2xl sm:text-3xl font-bold text-stone-800 leading-snug">
+          {/* 変なところで折り返さないよう、まとまりごとに区切る */}
+          <span className="inline-block whitespace-nowrap">撮るだけで、</span>
+          <span className="inline-block whitespace-nowrap">剣道の<span className="text-brand-700">「心・技・体」</span></span>
+          <span className="inline-block whitespace-nowrap">が見える。</span>
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full max-w-md sm:max-w-2xl md:max-w-3xl">
+          {PILLARS.map((p) => (
+            <div key={p.kanji} className="flex items-center gap-2.5 rounded-lg bg-white/70 border border-stone-200 px-3 py-2 text-left">
+              <span className="h-8 w-8 shrink-0 rounded-full border-2 border-stone-800 flex items-center justify-center font-display font-bold text-stone-900">{p.kanji}</span>
+              <span className="text-xs text-stone-600 leading-snug">{p.text}</span>
+            </div>
+          ))}
+        </div>
+        <p className="text-sm text-stone-600 max-w-xl mx-auto md:mb-6">
+          そのうえで<b className="text-stone-800">AIコーチ</b>が、あなただけのアドバイスと練習メニューを出します。
         </p>
 
         {/* Action buttons — main focus（PCはホバーでひし形に変化。スマホは2列で見やすく） */}
