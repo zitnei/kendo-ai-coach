@@ -59,14 +59,17 @@ export default function Home() {
       <div className="flex-1 flex flex-col items-center justify-center text-center py-6 sm:py-8 gap-5 md:gap-6">
         {/* ロゴとキャッチコピーを、金の縁の額にまとめる。
             広い画面では、額の左右の空いたところに剣士を向かい合わせに置く（竹刀の先は額の後ろに隠れる） */}
-        {/* 剣士は額のふちを基準に置く。竹刀の先は額のふちから少し（60px）入ったところで止まり、文字にかからない。
+        {/* 剣士は画面に固定し、下にスクロールしても左右に残る（上下は画面の真ん中）。
+            横の位置は額のふちを基準にする: 内容の中心＝サイドバー(240px)の右の真ん中＝50%+120px、額の幅の半分＝384px。
+            左の剣士の右端＝中心−384+60、右の剣士の左端＝中心+384−60（竹刀の先が額のふちから60px入る）。
+            剣士は額のふちを基準に置く。竹刀の先は額のふちから少し（60px）入ったところで止まり、文字にかからない。
             剣士は額の手前に重ねる（額を白くしても竹刀がはっきり見えるように）。
             大きさは、画面の端からはみ出さないよう画面の幅に合わせて変える */}
         <div className="relative w-full max-w-md sm:max-w-2xl md:max-w-3xl">
         <img src={kendokaLeft} alt="" aria-hidden
-          className="pointer-events-none select-none hidden 2xl:block absolute right-[calc(100%-60px)] bottom-0 z-20 h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
+          className="pointer-events-none select-none hidden 2xl:block fixed right-[calc(50%+204px)] top-1/2 -translate-y-1/2 z-20 h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
         <img src={kendokaRight} alt="" aria-hidden
-          className="pointer-events-none select-none hidden 2xl:block absolute left-[calc(100%-60px)] bottom-0 z-20 h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
+          className="pointer-events-none select-none hidden 2xl:block fixed left-[calc(50%+444px)] top-1/2 -translate-y-1/2 z-20 h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
         <section className="hero-panel relative z-10 w-full max-w-md sm:max-w-2xl md:max-w-3xl overflow-hidden rounded-2xl border border-[#c9a24a]/70 bg-gradient-to-br from-white/45 via-white/30 to-white/25 px-4 py-7 sm:px-10 sm:py-9 shadow-[0_14px_36px_-16px_rgba(110,80,20,0.55)]">
           {/* 内側の細い金の線と、上の金の帯（飾り） */}
           <span aria-hidden className="pointer-events-none absolute inset-2 rounded-xl border border-[#c9a24a]/35" />
