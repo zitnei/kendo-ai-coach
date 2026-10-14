@@ -9,9 +9,9 @@ lightbox.option({
   albumLabel: '%1 / %2',        // 「1 / 2」
   wrapAround: true,             // 最後の次は最初へ
   fitImagesInViewport: true,    // 画面に収まる大きさで出す
-  resizeDuration: 350,
+  resizeDuration: 600,          // 枠もゆっくり広がる（絵の「にゅーっ」は index.css）
   fadeDuration: 300,
-  imageFadeDuration: 300,
+  imageFadeDuration: 0,         // 絵の出方は index.css のアニメーションに任せる
   // 絵の下の説明が長いとき（スマホ）、下まで読めるようにページを動かせるままにする
   disableScrolling: false,
   sanitizeTitle: false,         // 説明は HTML（アプリの固定の文だけを入れている）
