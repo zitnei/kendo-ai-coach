@@ -9,7 +9,7 @@
         "path": "kendo-comment",
         "responseMode": "responseNode",
         "options": {
-          "allowedOrigins": "https://kendo-ai-coach.vercel.app,https://ai-coack.saishikan.com,http://localhost:5173,http://127.0.0.1:5173"
+          "allowedOrigins": "https://kendo-ai-coach.vercel.app,https://ai-coach.saishikan.com,https://ai-coack.saishikan.com,http://localhost:5173,http://127.0.0.1:5173"
         }
       },
       "name": "受付（アプリから）",

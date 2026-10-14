@@ -2,7 +2,7 @@
 #
 #   1. このスクリプトを実行する（PowerShell で  .\build-xserver.ps1 ）
 #   2. デスクトップの kendo-ai-coach-xserver.zip を、エックスサーバーのファイルマネージャで
-#      ai-coack.saishikan.com/public_html に入れて「展開」する
+#      ai-coach.saishikan.com/public_html に入れて「展開」する
 #
 # 管理者ページのパスワードは Base44 側で確かめるので、ここでは何も設定しない。
 #

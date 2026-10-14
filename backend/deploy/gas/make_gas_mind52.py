@@ -65,7 +65,7 @@ window.showResult = function(res, name){
   document.getElementById("gasCode").textContent = res.code || "";
   // アプリと同じ場所に置いたページならその場所の結果ページへ。GAS で開いたときは本番のアプリへ
   var here = location.origin;
-  var app = /saishikan\.com$|vercel\.app$|localhost|127\.0\.0\.1/.test(location.hostname) ? here : "https://ai-coack.saishikan.com";
+  var app = /saishikan\\.com$|vercel\\.app$|localhost|127\\.0\\.0\\.1/.test(location.hostname) ? here : "https://ai-coach.saishikan.com";
   var url = app + "/karte?name=" + encodeURIComponent(name || "");
   document.getElementById("gasComments").innerHTML =
       '<p style="margin:0 0 10px;line-height:1.7">AIコーチのコメントは、剣道AIコーチの「心技体の結果」に出ます。'
