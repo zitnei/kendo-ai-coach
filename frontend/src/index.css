@@ -249,3 +249,11 @@ html[data-theme="black"] .hero-panel .blur-2xl { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .lightbox .lb-image { animation: none; }
 }
+
+/* ---- Lightbox2 の白い枠をなくす（絵だけを浮かせて出す）。Lightbox2 の設定の変数で切り替える ---- */
+:root {
+  --lb-image-border-width: 0px;
+  --lb-container-bg: transparent;
+  --lb-border-radius: 12px;
+}
+.lightbox .lb-image { box-shadow: 0 18px 50px -12px rgba(0, 0, 0, 0.6); }
