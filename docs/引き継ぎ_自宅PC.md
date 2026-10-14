@@ -30,7 +30,7 @@
 
 ## 4. いまの状態
 - **本番の画面**: https://kendo-ai-coach.vercel.app （GitHub の main と master に送ると更新）
-- **エックスサーバーへ移す途中**: https://ai-coach.saishikan.com （2026-10-14 に coack から coach に変更。ここに今ある別のサイト「Matrix Code Breaker」を消してよいかユーザーに確認中）
+- **エックスサーバーへ移す途中**: https://ai-coach.saishikan.com （2026-10-14 に coack から coach に変更。SSL は有効、public_html は空で準備済み。Matrix Code Breaker は別ドメイン secretrp.com のサイトで関係なし）
   - 済み: VPS 側でこのアドレスからの通信を許可、zip を作る `frontend/build-xserver.ps1`、`.htaccess`
   - 残り: zip をファイルマネージャで `public_html` に入れて展開 → SSL を ON → Base44 にアドレスを登録 → 全画面の確認 → しばらく並べて動かして Vercel を止める
   - 心・体の入力ページのURLを配っているなら、新しいアドレスで配り直す
