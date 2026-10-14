@@ -1,0 +1,28 @@
+# エックスサーバー（Apache）用の設定。Vercel の vercel.json と同じ動きにする。
+# ・/home や /players など、どのアドレスを直接開いても画面（index.html）を返す
+# ・使い方ガイドと index.html は毎回新しいものを読む（古い画面が残らないように）
+# ・assets/ の中は名前に番号が付いているので、長く覚えさせてよい
+
+RewriteEngine On
+RewriteBase /
+
+# https に寄せる
+RewriteCond %{HTTPS} off
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+# 本当にあるファイル・フォルダはそのまま返す
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# それ以外は画面（index.html）へ
+RewriteRule ^ /index.html [L]
+
+<IfModule mod_headers.c>
+  <FilesMatch "\.html$">
+    Header set Cache-Control "public, max-age=0, must-revalidate"
+  </FilesMatch>
+  <FilesMatch "^assets/">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+</IfModule>
