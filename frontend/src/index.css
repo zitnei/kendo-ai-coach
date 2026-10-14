@@ -135,7 +135,7 @@ html[data-theme="gold"] .hero-panel {
   -webkit-backdrop-filter: saturate(0.15) brightness(1.3);
   backdrop-filter: saturate(0.15) brightness(1.3);
 }
-/* ---- 黒のテーマ: 黒漆の地に金。中身は生成りの紙に載せて、どのページも文字が読めるようにする ---- */
+/* ---- 黒のテーマ: 黒漆の地に金。ページ全体を黒にする ---- */
 html[data-theme="black"] body {
   background: #121110;
 }
@@ -158,28 +158,21 @@ html[data-theme="black"] .app-header img {
   border-radius: 6px;
   padding: 2px 4px;
 }
-html[data-theme="black"] .app-content {
-  background: rgba(250, 246, 236, 0.97);
-  border: 1px solid rgba(201, 162, 74, 0.55);
-  border-radius: 18px;
-  box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.8);
-  margin-top: 16px;
-  margin-bottom: 16px;
-}
 
 /* ---- 加賀五彩のテーマ: 生成りの和紙に、臙脂・藍・黄土・草・古代紫 ---- */
 html[data-theme="kaga"] body {
   background: #f6efe2;
 }
 html[data-theme="kaga"] .app-bg {
-  background-color: #f6efe2 !important;
+  background-color: #efe3d6 !important;
   background-image:
-    radial-gradient(900px 560px at 0% 0%, rgba(158, 42, 43, 0.24), transparent 62%),
-    radial-gradient(900px 560px at 100% 0%, rgba(43, 75, 126, 0.24), transparent 62%),
-    radial-gradient(800px 520px at 50% 55%, rgba(192, 138, 43, 0.16), transparent 65%),
-    radial-gradient(900px 600px at 0% 100%, rgba(91, 122, 58, 0.26), transparent 62%),
-    radial-gradient(900px 600px at 100% 100%, rgba(108, 70, 117, 0.26), transparent 62%),
-    linear-gradient(180deg, #f8f2e7 0%, #f1e7d5 100%) !important;
+    linear-gradient(180deg, rgba(255, 252, 245, 0.12), rgba(255, 252, 245, 0.04)),
+    linear-gradient(120deg,
+      #e2aba5 0%,    /* 臙脂（淡） */
+      #b2c1df 25%,   /* 藍（淡） */
+      #e8cd8a 50%,   /* 黄土（淡） */
+      #bacd9f 75%,   /* 草（淡） */
+      #cdb2d5 100%   /* 古代紫（淡） */) !important;
   background-attachment: fixed;
 }
 /* ヘッダーの下に五色の帯 */
@@ -192,9 +185,41 @@ html[data-theme="kaga"] .app-header {
   background-repeat: no-repeat !important;
 }
 
+/* 黒のとき: 黒の地に直接のっている文字は明るくする */
+html[data-theme="black"] .app-content { color: #f1e7d2; }
+html[data-theme="black"] .app-content .text-stone-900 { color: #f8f0dd; }
+html[data-theme="black"] .app-content .text-stone-800 { color: #f1e7d2; }
+html[data-theme="black"] .app-content .text-stone-700 { color: #e4d8bf; }
+html[data-theme="black"] .app-content .text-stone-600 { color: #d4c7ab; }
+html[data-theme="black"] .app-content .text-stone-500 { color: #bfb194; }
+html[data-theme="black"] .app-content .text-stone-400 { color: #a99c80; }
+html[data-theme="black"] .app-content .text-brand-700,
+html[data-theme="black"] .app-content .text-brand-600 { color: #e9c87a; }
+/* 白いカード・明るい面は、元の濃い文字に戻す（色のついた文字や白い文字のボタンはそのまま） */
+html[data-theme="black"] .app-content :is([class*="bg-white"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-[#f"], [class*="bg-brand-50"], [class*="bg-amber-50"], [class*="bg-emerald-50"], [class*="bg-red-50"], [class*="bg-orange-50"], [class*="from-white"], [class*="from-[#f"], .hero-panel) { color: #292524; }
+html[data-theme="black"] .app-content :is([class*="bg-white"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-[#f"], [class*="bg-brand-50"], [class*="bg-amber-50"], [class*="bg-emerald-50"], [class*="bg-red-50"], [class*="bg-orange-50"], [class*="from-white"], [class*="from-[#f"], .hero-panel) .text-stone-900, html[data-theme="black"] .app-content :is([class*="bg-white"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-[#f"], [class*="bg-brand-50"], [class*="bg-amber-50"], [class*="bg-emerald-50"], [class*="bg-red-50"], [class*="bg-orange-50"], [class*="from-white"], [class*="from-[#f"], .hero-panel).text-stone-900 { color: #1c1917; }
+html[data-theme="black"] .app-content :is([class*="bg-white"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-[#f"], [class*="bg-brand-50"], [class*="bg-amber-50"], [class*="bg-emerald-50"], [class*="bg-red-50"], [class*="bg-orange-50"], [class*="from-white"], [class*="from-[#f"], .hero-panel) .text-stone-800, html[data-theme="black"] .app-content :is([class*="bg-white"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-[#f"], [class*="bg-brand-50"], [class*="bg-amber-50"], [class*="bg-emerald-50"], [class*="bg-red-50"], [class*="bg-orange-50"], [class*="from-white"], [class*="from-[#f"], .hero-panel).text-stone-800 { color: #292524; }
+html[data-theme="black"] .app-content :is([class*="bg-white"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-[#f"], [class*="bg-brand-50"], [class*="bg-amber-50"], [class*="bg-emerald-50"], [class*="bg-red-50"], [class*="bg-orange-50"], [class*="from-white"], [class*="from-[#f"], .hero-panel) .text-stone-700, html[data-theme="black"] .app-content :is([class*="bg-white"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-[#f"], [class*="bg-brand-50"], [class*="bg-amber-50"], [class*="bg-emerald-50"], [class*="bg-red-50"], [class*="bg-orange-50"], [class*="from-white"], [class*="from-[#f"], .hero-panel).text-stone-700 { color: #44403c; }
+html[data-theme="black"] .app-content :is([class*="bg-white"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-[#f"], [class*="bg-brand-50"], [class*="bg-amber-50"], [class*="bg-emerald-50"], [class*="bg-red-50"], [class*="bg-orange-50"], [class*="from-white"], [class*="from-[#f"], .hero-panel) .text-stone-600, html[data-theme="black"] .app-content :is([class*="bg-white"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-[#f"], [class*="bg-brand-50"], [class*="bg-amber-50"], [class*="bg-emerald-50"], [class*="bg-red-50"], [class*="bg-orange-50"], [class*="from-white"], [class*="from-[#f"], .hero-panel).text-stone-600 { color: #57534e; }
+html[data-theme="black"] .app-content :is([class*="bg-white"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-[#f"], [class*="bg-brand-50"], [class*="bg-amber-50"], [class*="bg-emerald-50"], [class*="bg-red-50"], [class*="bg-orange-50"], [class*="from-white"], [class*="from-[#f"], .hero-panel) .text-stone-500, html[data-theme="black"] .app-content :is([class*="bg-white"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-[#f"], [class*="bg-brand-50"], [class*="bg-amber-50"], [class*="bg-emerald-50"], [class*="bg-red-50"], [class*="bg-orange-50"], [class*="from-white"], [class*="from-[#f"], .hero-panel).text-stone-500 { color: #78716c; }
+html[data-theme="black"] .app-content :is([class*="bg-white"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-[#f"], [class*="bg-brand-50"], [class*="bg-amber-50"], [class*="bg-emerald-50"], [class*="bg-red-50"], [class*="bg-orange-50"], [class*="from-white"], [class*="from-[#f"], .hero-panel) .text-stone-400, html[data-theme="black"] .app-content :is([class*="bg-white"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-[#f"], [class*="bg-brand-50"], [class*="bg-amber-50"], [class*="bg-emerald-50"], [class*="bg-red-50"], [class*="bg-orange-50"], [class*="from-white"], [class*="from-[#f"], .hero-panel).text-stone-400 { color: #a8a29e; }
+html[data-theme="black"] .app-content :is([class*="bg-white"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-[#f"], [class*="bg-brand-50"], [class*="bg-amber-50"], [class*="bg-emerald-50"], [class*="bg-red-50"], [class*="bg-orange-50"], [class*="from-white"], [class*="from-[#f"], .hero-panel) .text-brand-700, html[data-theme="black"] .app-content :is([class*="bg-white"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-[#f"], [class*="bg-brand-50"], [class*="bg-amber-50"], [class*="bg-emerald-50"], [class*="bg-red-50"], [class*="bg-orange-50"], [class*="from-white"], [class*="from-[#f"], .hero-panel).text-brand-700 { color: #8a6330; }
+html[data-theme="black"] .app-content :is([class*="bg-white"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-[#f"], [class*="bg-brand-50"], [class*="bg-amber-50"], [class*="bg-emerald-50"], [class*="bg-red-50"], [class*="bg-orange-50"], [class*="from-white"], [class*="from-[#f"], .hero-panel) .text-brand-600, html[data-theme="black"] .app-content :is([class*="bg-white"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-[#f"], [class*="bg-brand-50"], [class*="bg-amber-50"], [class*="bg-emerald-50"], [class*="bg-red-50"], [class*="bg-orange-50"], [class*="from-white"], [class*="from-[#f"], .hero-panel).text-brand-600 { color: #a87c38; }
+
+/* 黒のとき: 半透明の明るい面は、黒が透けて灰色になり読みにくいので、不透明にする
+   （hover: などの付いた飾りは対象外。クラスの先頭か空白のあとに来るものだけ） */
+html[data-theme="black"] .app-content :is([class^="bg-white/"], [class*=" bg-white/"], [class^="bg-stone-50/"], [class*=" bg-stone-50/"], [class^="bg-brand-50/"], [class*=" bg-brand-50/"]) {
+  background-color: rgba(250, 246, 236, 0.96) !important;
+}
+/* ホームのロゴの額も、黒のときは白く（ほぼ不透明に） */
+html[data-theme="black"] .hero-panel {
+  background-color: rgba(252, 249, 242, 0.95) !important;
+  background-image: none !important;
+}
+html[data-theme="black"] .hero-panel .blur-2xl { display: none; }
+
 @media print {
   html[data-theme] .app-bg { background: #fff !important; }
-  html[data-theme="black"] .app-content { box-shadow: none; border: 0; }
 }
 
 /* ---- Lightbox2 の絵の下の説明（年代別剣道の1〜9。components/kendo/NinePanelImage.tsx） ---- */
