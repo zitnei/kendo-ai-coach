@@ -10,11 +10,12 @@ interface Props {
   level: TipLevel;
   eager?: boolean;
   onError?: () => void;
-  /** 「絵を大きく表示」を押したとき（ライトボックスで開く） */
-  onOpenFull?: () => void;
+  /** Lightbox2 のまとまりの名前（同じ名前の絵は左右の矢印で行き来できる）と、下に出す説明 */
+  album: string;
+  title: string;
 }
 
-export default function NinePanelImage({ file, alt, level, eager, onError, onOpenFull }: Props) {
+export default function NinePanelImage({ file, alt, level, eager, onError, album, title }: Props) {
   const src = `/illustrations/by-age/${file}`;
   const [open, setOpen] = useState<number | null>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
@@ -60,9 +61,10 @@ export default function NinePanelImage({ file, alt, level, eager, onError, onOpe
       </div>
       <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-stone-400">
         {has && <span>1〜9のマスを押すと、拡大して詳しく説明します</span>}
-        <button onClick={onOpenFull} className="ml-auto flex items-center gap-0.5 hover:text-brand-600">
+        {/* Lightbox2 で開く（lib/lightbox2.ts） */}
+        <a href={src} data-lightbox={album} data-title={title} className="ml-auto flex items-center gap-0.5 hover:text-brand-600">
           絵を大きく表示 <Maximize2 className="h-3 w-3" />
-        </button>
+        </a>
       </div>
 
       {open != null && (
