@@ -1,8 +1,11 @@
-// 「9つのこと」のイラスト。1〜9のマスを押すと、そのマスだけを大きくして、詳しい説明を出す。
-// マスの位置と説明は lib/byAgeTips.ts。
-import React, { useEffect, useState } from 'react';
-import { X, ChevronLeft, ChevronRight, CheckCircle2, Dumbbell, Maximize2 } from 'lucide-react';
-import { panelRect, TIPS, type TipLevel } from '@/lib/byAgeTips';
+// 「9つのこと」のイラスト。1〜9のマスを押すと、Lightbox2 でそのマスを拡大し、下に詳しい説明を出す。
+// ・拡大の絵は scripts/make_byage_panels.py で切り出したもの（public/illustrations/by-age/panels/）
+// ・マスの位置と説明は lib/byAgeTips.ts
+// ・同じイラストの1〜9は、Lightbox2 の左右の矢印で行き来できる
+import React from 'react';
+import { Maximize2 } from 'lucide-react';
+import lightbox from '@/lib/lightbox2';
+import { panelRect, TIPS, type Tip, type TipLevel } from '@/lib/byAgeTips';
 
 interface Props {
   file: string;
@@ -15,23 +18,26 @@ interface Props {
   title: string;
 }
 
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+/** Lightbox2 の絵の下に出す説明（HTML）。中身はこのアプリの固定の文だけ */
+function tipHtml(n: number, tip: Tip): string {
+  return `<div class="kd-tip">`
+    + `<p class="kd-tip-title"><span class="kd-tip-no">${n}</span>${esc(tip.title)}</p>`
+    + `<ul>${tip.points.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>`
+    + `<p class="kd-tip-practice"><b>稽古でやってみよう</b>${esc(tip.practice)}</p>`
+    + `</div>`;
+}
+
+// マスを開くときは、下の説明も画面に収まるよう、絵の高さを画面の半分ほどにする。
+// 絵の全体を開くときは、画面いっぱいまで使う（Lightbox2 の設定は開く直前に切り替える）
+const forPanel = () => lightbox.option({ maxHeight: Math.max(220, Math.round(window.innerHeight * 0.5)) });
+const forWhole = () => lightbox.option({ maxHeight: 100000 });
+
 export default function NinePanelImage({ file, alt, level, eager, onError, album, title }: Props) {
   const src = `/illustrations/by-age/${file}`;
-  const [open, setOpen] = useState<number | null>(null);
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const has = !!panelRect(file, 1);
-
-  // Esc で閉じる・←→ で前後のマス
-  useEffect(() => {
-    if (open == null) return;
-    const h = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(null);
-      if (e.key === 'ArrowRight') setOpen((n) => (n == null ? n : (n % 9) + 1));
-      if (e.key === 'ArrowLeft') setOpen((n) => (n == null ? n : ((n + 7) % 9) + 1));
-    };
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [open]);
+  const stem = file.replace(/\.webp$/, '');
 
   return (
     <div>
@@ -41,17 +47,20 @@ export default function NinePanelImage({ file, alt, level, eager, onError, album
           alt={alt}
           className="w-full rounded-xl border border-stone-100 bg-white object-contain"
           loading={eager ? 'eager' : 'lazy'}
-          onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
           onError={onError}
         />
-        {/* 9つのマスの上に、押せる透明のボタンを重ねる */}
+        {/* 9つのマスの上に、押せる透明のリンクを重ねる（Lightbox2 で開く） */}
         {has && Array.from({ length: 9 }, (_, i) => i + 1).map((n) => {
           const [l, t, w, h] = panelRect(file, n)!;
+          const tip = TIPS[level][n - 1];
           return (
-            <button
+            <a
               key={n}
-              onClick={() => setOpen(n)}
-              title={`${n}. ${TIPS[level][n - 1].title}（押すと拡大して説明）`}
+              href={`/illustrations/by-age/panels/${stem}-${n}.webp`}
+              data-lightbox={`panels-${stem}`}
+              data-title={tipHtml(n, tip)}
+              onClick={forPanel}
+              title={`${n}. ${tip.title}（押すと拡大して説明）`}
               aria-label={`${n}番を拡大して説明を見る`}
               className="absolute rounded-lg outline-none transition-all hover:bg-white/10 hover:ring-4 hover:ring-[#c9a24a]/80 focus-visible:ring-4 focus-visible:ring-[#c9a24a]"
               style={{ left: `${l * 100}%`, top: `${t * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }}
@@ -61,88 +70,10 @@ export default function NinePanelImage({ file, alt, level, eager, onError, album
       </div>
       <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-stone-400">
         {has && <span>1〜9のマスを押すと、拡大して詳しく説明します</span>}
-        {/* Lightbox2 で開く（lib/lightbox2.ts） */}
-        <a href={src} data-lightbox={album} data-title={title} className="ml-auto flex items-center gap-0.5 hover:text-brand-600">
+        {/* 絵の全体も Lightbox2 で開く（lib/lightbox2.ts） */}
+        <a href={src} data-lightbox={album} data-title={esc(title)} onClick={forWhole} className="ml-auto flex items-center gap-0.5 hover:text-brand-600">
           絵を大きく表示 <Maximize2 className="h-3 w-3" />
         </a>
-      </div>
-
-      {open != null && (
-        <PanelDialog
-          src={src} file={file} n={open} level={level} size={size}
-          onClose={() => setOpen(null)}
-          onMove={(d) => setOpen((n) => (n == null ? n : ((n - 1 + d + 9) % 9) + 1))}
-        />
-      )}
-    </div>
-  );
-}
-
-function PanelDialog({ src, file, n, level, size, onClose, onMove }: {
-  src: string; file: string; n: number; level: TipLevel; size: { w: number; h: number } | null;
-  onClose: () => void; onMove: (d: number) => void;
-}) {
-  const [l, t, w, h] = panelRect(file, n)!;
-  const tip = TIPS[level][n - 1];
-  const ratio = size ? (w * size.w) / (h * size.h) : w / h;
-  return (
-    <div className="anim-fade fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-3 sm:p-6" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="anim-funyu relative w-full max-w-3xl max-h-full overflow-y-auto rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <button onClick={onClose} aria-label="閉じる"
-          className="absolute right-2 top-2 z-10 rounded-full bg-white/90 p-1.5 text-stone-500 shadow hover:text-stone-800">
-          <X className="h-5 w-5" />
-        </button>
-
-        <div className="grid md:grid-cols-2">
-          {/* そのマスだけを拡大（絵の一部を切り出して表示） */}
-          <div className="bg-stone-50 p-3 flex items-center justify-center">
-            <div
-              key={n}
-              className="anim-funyu-small w-full rounded-xl border border-stone-200 bg-white"
-              style={{
-                aspectRatio: String(ratio),
-                backgroundImage: `url(${src})`,
-                backgroundSize: `${100 / w}% ${100 / h}%`,
-                backgroundPosition: `${(l / (1 - w)) * 100}% ${(t / (1 - h)) * 100}%`,
-                backgroundRepeat: 'no-repeat',
-              }}
-              role="img"
-              aria-label={`${n}. ${tip.title}`}
-            />
-          </div>
-
-          {/* 詳しい説明 */}
-          <div className="p-5">
-            <p className="flex items-center gap-2">
-              <span className="h-8 w-8 shrink-0 rounded-lg bg-gradient-to-br from-[#1a2c47] to-[#0f1b30] text-[#e9c87a] flex items-center justify-center font-bold">{n}</span>
-              <span className="font-display text-lg font-bold text-stone-900 leading-snug">{tip.title}</span>
-            </p>
-            <ul className="mt-4 space-y-2">
-              {tip.points.map((p) => (
-                <li key={p} className="flex gap-2 text-sm text-stone-700 leading-relaxed">
-                  <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0 text-brand-600" />{p}
-                </li>
-              ))}
-            </ul>
-            <div className="mt-4 rounded-xl bg-[#faf6ee] border border-[#eadfc6] p-3">
-              <p className="flex items-center gap-1.5 text-xs font-bold text-[#8a6418] mb-1">
-                <Dumbbell className="h-4 w-4" /> 稽古でやってみよう
-              </p>
-              <p className="text-sm text-stone-700 leading-relaxed">{tip.practice}</p>
-            </div>
-          </div>
-        </div>
-
-        {/* 前後のマスへ */}
-        <div className="flex items-center justify-between border-t border-stone-100 px-3 py-2">
-          <button onClick={() => onMove(-1)} className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-stone-600 hover:bg-stone-100">
-            <ChevronLeft className="h-4 w-4" /> {n === 1 ? 9 : n - 1}へ
-          </button>
-          <span className="text-xs text-stone-400">{n} / 9</span>
-          <button onClick={() => onMove(1)} className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-stone-600 hover:bg-stone-100">
-            {n === 9 ? 1 : n + 1}へ <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
       </div>
     </div>
   );

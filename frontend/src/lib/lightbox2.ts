@@ -12,7 +12,9 @@ lightbox.option({
   resizeDuration: 350,
   fadeDuration: 300,
   imageFadeDuration: 300,
-  disableScrolling: true,       // 開いている間は後ろのページを動かさない
+  // 絵の下の説明が長いとき（スマホ）、下まで読めるようにページを動かせるままにする
+  disableScrolling: false,
+  sanitizeTitle: false,         // 説明は HTML（アプリの固定の文だけを入れている）
 });
 
 export default lightbox;
