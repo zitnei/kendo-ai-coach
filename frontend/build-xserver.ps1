@@ -1,8 +1,10 @@
 ﻿# エックスサーバーにアップロードする画面のファイル一式を作り、デスクトップに zip で置く。
 #
 #   1. このスクリプトを実行する（PowerShell で  .\build-xserver.ps1 ）
-#   2. デスクトップの kendo-ai-coach-xserver.zip を、エックスサーバーのファイルマネージャで
-#      ai-coach.saishikan.com/public_html に入れて「展開」する
+#   2. デスクトップの「エックスサーバー用」フォルダの2つを、ファイルマネージャで
+#      ai-coach.saishikan.com/public_html にアップロードする
+#        app.zip   … アップロードして「展開」（public_html/app/ に入る）
+#        .htaccess … そのままアップロード（public_html の直下）
 #
 # 管理者ページのパスワードは Base44 側で確かめるので、ここでは何も設定しない。
 #
@@ -17,13 +19,8 @@ $env:VITE_BASE44_APP_ID = '6a3b43e5aa70599e88fb89d6'
 cmd /c "npm run build 2>&1"
 if ($LASTEXITCODE -ne 0) { throw 'ビルドに失敗しました' }
 
-if (Test-Path 'dist\presets') { Remove-Item -Recurse -Force 'dist\presets' }
-if (-not (Test-Path 'dist\.htaccess')) { throw 'dist\.htaccess がありません' }
-
-$zip = Join-Path ([Environment]::GetFolderPath('Desktop')) 'kendo-ai-coach-xserver.zip'
-if (Test-Path $zip) { Remove-Item -Force $zip }
-# .htaccess（名前が . で始まる）も確実に入れるため、フォルダの中身を1つずつ渡す
-$items = Get-ChildItem -Force 'dist' | ForEach-Object { $_.FullName }
-Compress-Archive -Path $items -DestinationPath $zip
-$mb = [math]::Round((Get-Item $zip).Length / 1MB, 1)
-Write-Host "作りました: $zip （$mb MB）" -ForegroundColor Green
+# zip は Python で作る（区切りを必ず「/」にするため。Compress-Archive は「\」になることがある）
+# デスクトップの「エックスサーバー用」に app.zip と .htaccess ができる → scripts/make_xserver_upload.py
+$env:PYTHONIOENCODING = 'utf-8'
+py scripts/make_xserver_upload.py
+if ($LASTEXITCODE -ne 0) { throw 'アップロード用のファイルを作れませんでした' }
