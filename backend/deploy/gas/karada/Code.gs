@@ -47,7 +47,7 @@ function submit(rec, facts) {
 }
 
 /**
- * アプリに置いた同じページ（kendo-ai-coach.vercel.app/karada.html）から呼ばれる。
+ * アプリに置いた同じページ（ai-coack.saishikan.com/karada.html）から呼ばれる。
  * そのページは Google に複数ログインしていても開けるよう、結果を n8n に直接送っている。
  * ここには受検コードだけが届くので、サーバーから本物の結果を取り出してスプレッドシートに1行書く
  * （外から適当な中身を書き込まれないため、届いた中身は使わない）。

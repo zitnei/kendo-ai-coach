@@ -17,7 +17,7 @@ WEBHOOK = "受付（アプリから）"
 PROMPTS = "指示文（ここを直す）"
 SECTION_API = "http://127.0.0.1:8000/ai/section"
 INTAKE_API = "http://127.0.0.1:8000/intake"
-ALLOWED_ORIGINS = "https://kendo-ai-coach.vercel.app,http://localhost:5173,http://127.0.0.1:5173"
+ALLOWED_ORIGINS = "https://kendo-ai-coach.vercel.app,https://ai-coack.saishikan.com,http://localhost:5173,http://127.0.0.1:5173"
 
 # 最初の指示文（あとで n8n の画面から直せる）
 DEFAULT_PROMPTS = {
