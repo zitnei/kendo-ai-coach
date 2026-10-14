@@ -16,34 +16,21 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DIST = os.path.normpath(os.path.join(HERE, "..", "dist"))
 OUT = os.path.join(os.path.expanduser("~"), "Desktop", "エックスサーバー用")
 
-# public_html/.htaccess … https に寄せ、すべてを app/ の中へ
-ROOT_HTACCESS = """# 剣道AIコーチ（public_html の直下に置く）。アプリ本体は app/ フォルダの中にある。
+# public_html/.htaccess … https に寄せ、すべてを app/ の中へ（app/ の中には .htaccess を置かない）。
+# 2026-10-14、2段（直下と app/）の書き換えはエックスサーバーで何度も回って 500（AH00124）になったので、
+# 直下の1つだけにして、何回目の書き換えかを REDIRECT_STATUS で見て、多くても2回で必ず止まるようにした
+#   1回目: どのアドレスも app/ の中へ
+#   2回目: app/ の中に本当のファイルが無ければ画面（app/index.html）へ
+ROOT_HTACCESS = """DirectoryIndex index.html
 RewriteEngine On
-
-# https に寄せる
 RewriteCond %{HTTPS} off
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
-
-# どのアドレスで来ても、app/ の中を見る（アドレスに /app は付かない）
-RewriteCond %{REQUEST_URI} !^/app/
-RewriteRule ^(.*)$ /app/$1 [L]
-"""
-
-# public_html/app/.htaccess … 本当にあるファイルはそのまま、それ以外は画面（index.html）
-APP_HTACCESS = """# 剣道AIコーチ（public_html/app/ の中）。Vercel の vercel.json と同じ動き。
-RewriteEngine On
-RewriteBase /app/
-
-RewriteCond %{REQUEST_FILENAME} -f [OR]
-RewriteCond %{REQUEST_FILENAME} -d
-RewriteRule ^ - [L]
-RewriteRule ^ /app/index.html [L]
-
-<IfModule mod_headers.c>
-  <FilesMatch "\\.html$">
-    Header set Cache-Control "public, max-age=0, must-revalidate"
-  </FilesMatch>
-</IfModule>
+RewriteCond %{ENV:REDIRECT_STATUS} ^$
+RewriteRule ^(.*)$ app/$1 [L]
+RewriteCond %{ENV:REDIRECT_STATUS} ^200$
+RewriteCond %{ENV:REDIRECT_REDIRECT_STATUS} ^$
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ app/index.html [L]
 """
 
 
@@ -60,13 +47,11 @@ def main() -> None:
                 continue
             for f in files:
                 if rel_root == "." and f in (".htaccess", "_redirects"):
-                    continue                              # app 用の .htaccess を下で入れる
+                    continue                              # app/ の中には .htaccess を置かない
                 full = os.path.join(root, f)
                 arc = f if rel_root == "." else rel_root.replace(os.sep, "/") + "/" + f
                 z.write(full, arc)
                 n += 1
-        z.writestr(".htaccess", APP_HTACCESS)
-        n += 1
     with open(os.path.join(OUT, ".htaccess"), "w", encoding="utf-8", newline="\n") as fh:
         fh.write(ROOT_HTACCESS)
     # 念のため、zip の中に「\\」が入っていないことを確かめる（Windows の zipfile は読むときに直してしまうので生の名前で見る）
