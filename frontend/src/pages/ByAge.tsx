@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import { PersonStanding, Image as ImageIcon, ExternalLink } from 'lucide-react';
 import { AGE_GROUPS, BY_AGE_SOURCES, type AgeGroup } from '@/lib/kendoByAge';
+import NinePanelImage from '@/components/kendo/NinePanelImage';
+import { levelFor } from '@/lib/byAgeTips';
 
 function Illustrations({ group }: { group: AgeGroup }) {
   const [broken, setBroken] = useState<Record<string, boolean>>({});
@@ -18,24 +20,17 @@ function Illustrations({ group }: { group: AgeGroup }) {
   return (
     // 2枚以上あるときは、PCでは横に2つ並べる（スマホは縦のまま）
     <div className={shown.length > 1 ? 'grid gap-3 md:grid-cols-2' : 'space-y-3'}>
-      {shown.map((f, i) => {
-        const src = `/illustrations/by-age/${f}`;
-        return (
-          // 文字の多い絵なので、押すと原寸で開いて読めるようにする
-          <a key={f} href={src} target="_blank" rel="noreferrer" className="block group">
-            <img
-              src={src}
-              alt={`${group.title}の剣道（イラスト${shown.length > 1 ? ` ${i + 1}` : ''}）`}
-              className="w-full rounded-xl border border-stone-100 bg-white object-contain group-hover:opacity-90 transition-opacity"
-              loading={i === 0 ? 'eager' : 'lazy'}
-              onError={() => setBroken((b) => ({ ...b, [f]: true }))}
-            />
-            <span className="mt-1 flex items-center justify-end gap-0.5 text-[11px] text-stone-400 group-hover:text-brand-600">
-              押すと大きく表示 <ExternalLink className="h-3 w-3" />
-            </span>
-          </a>
-        );
-      })}
+      {/* 1〜9のマスを押すと、そのマスを拡大して詳しく説明する → components/kendo/NinePanelImage.tsx */}
+      {shown.map((f, i) => (
+        <NinePanelImage
+          key={f}
+          file={f}
+          alt={`${group.title}の剣道（イラスト${shown.length > 1 ? ` ${i + 1}` : ''}）`}
+          level={levelFor(group.key)}
+          eager={i === 0}
+          onError={() => setBroken((b) => ({ ...b, [f]: true }))}
+        />
+      ))}
     </div>
   );
 }
