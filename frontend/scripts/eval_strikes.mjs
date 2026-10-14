@@ -45,27 +45,28 @@ if (!r.seenTotal) console.log('！ 見た範囲が記録されていません。
 
 const times = (list) => list.slice(0, 12).map((m) => m.t.toFixed(1) + '秒').join(' / ') + (list.length > 12 ? ' …' : '');
 
-for (const p of r.players) {
-  console.log(`=== 選手${p.playerIdx + 1} ===`);
-  console.log(`  人が付けた印        ${p.truth.length} 本`);
-  console.log(`  検出（見た範囲内）  ${p.detected.length} 本  （見ていない所にさらに ${p.outside} 本）`);
-  console.log(`  一致                ${p.hits.length} 本`);
-  console.log(`  見逃し              ${p.missed.length} 本` + (p.missed.length ? `  ${times(p.missed)}` : ''));
-  console.log(`  誤検出              ${p.extra.length} 本` + (p.extra.length ? `  ${times(p.extra)}` : ''));
+// 印は「画面の左右」で付けているので、左右ごとに数える（evaluate が bySide で返す）
+for (const [sd, name] of [['L', '画面の左の選手'], ['R', '画面の右の選手']]) {
+  const p = r.bySide[sd];
+  console.log(`=== ${name} ===`);
+  console.log(`  人が付けた印        ${p.truth} 本`);
+  console.log(`  検出（見た範囲内）  ${p.detected} 本`);
+  console.log(`  一致 ${p.hit} / 見逃し ${p.missed} / 誤検出 ${p.extra}`);
   console.log(`  取りこぼしの無さ    ${pct(p.recall)}  （印のうち検出できた割合）`);
-  console.log(`  出したものの正しさ  ${pct(p.precision)}  （検出のうち本当に打突だった割合）`);
-  const md = median(p.hits.map((h) => h.dt));
-  console.log(`  時刻のずれ          ${md == null ? '—' : '中央 ' + md.toFixed(2) + '秒'}\n`);
+  console.log(`  出したものの正しさ  ${pct(p.precision)}  （検出のうち本当に打突だった割合）\n`);
+}
+if (r.unknownSide) console.log(`（相手が写っておらず左右を決められない検出 ${r.unknownSide} 本は、左右どちらの印とも突き合わせています）\n`);
+if (r.missedList.length) console.log(`見逃し: ${times(r.missedList)}`);
+if (r.extraList.length) console.log(`誤検出: ${times(r.extraList)}\n`);
 
-  if (LIST) {
-    const tag = new Map(p.hits.map((h) => [h.d, h.dt]));
-    for (const d of p.all) {
-      const state = !p.inReviewed(d.t) ? '見ていない範囲'
-        : tag.has(d) ? `○ 一致 (ずれ${tag.get(d).toFixed(2)}秒)` : '× 誤検出';
-      console.log(`    ${d.t.toFixed(1)}秒  ${state}  部位=${d.tech ?? '不明'} 分類=${d.cat} 好機=${d.chance ?? '—'}`);
-    }
-    console.log('');
+if (LIST) {
+  const tag = new Map(r.hits.map((h) => [h.d, h.dt]));
+  for (const d of r.all) {
+    const state = !r.inReviewed(d.t) ? '見ていない範囲'
+      : tag.has(d) ? `○ 一致 (ずれ${tag.get(d).toFixed(2)}秒)` : '× 誤検出';
+    console.log(`    ${d.t.toFixed(1)}秒  ${d.side ?? '?'}  ${state}  部位=${d.tech ?? '不明'} 分類=${d.cat} 好機=${d.chance ?? '—'}`);
   }
+  console.log('');
 }
 
 console.log('=== 2人あわせて ===');
