@@ -4,18 +4,13 @@ import React, { useState } from 'react';
 import { PersonStanding, Image as ImageIcon, ExternalLink } from 'lucide-react';
 import { AGE_GROUPS, BY_AGE_SOURCES, type AgeGroup } from '@/lib/kendoByAge';
 import NinePanelImage from '@/components/kendo/NinePanelImage';
-// 絵の全体はライトボックスで開く（拡大・ピンチ・スワイプで前後の絵）
-import Lightbox from 'yet-another-react-lightbox';
-import Zoom from 'yet-another-react-lightbox/plugins/zoom';
-import Counter from 'yet-another-react-lightbox/plugins/counter';
-import 'yet-another-react-lightbox/styles.css';
-import 'yet-another-react-lightbox/plugins/counter.css';
+// 絵の全体は Lightbox2 で開く（同じ年代の絵は左右の矢印で行き来できる）
+import '@/lib/lightbox2';
 import { levelFor } from '@/lib/byAgeTips';
 
 function Illustrations({ group }: { group: AgeGroup }) {
   const [broken, setBroken] = useState<Record<string, boolean>>({});
   const shown = group.images.filter((f) => !broken[f]);
-  const [full, setFull] = useState(-1);
   if (!shown.length) {
     return (
       <div className="w-full aspect-[4/3] rounded-xl border-2 border-dashed border-[#ddd2bf] bg-[#faf6ee] flex flex-col items-center justify-center text-stone-400">
@@ -36,20 +31,10 @@ function Illustrations({ group }: { group: AgeGroup }) {
           level={levelFor(group.key)}
           eager={i === 0}
           onError={() => setBroken((b) => ({ ...b, [f]: true }))}
-          onOpenFull={() => setFull(i)}
+          album={`by-age-${group.key}`}
+          title={`${group.title}の剣道（イラスト ${i + 1}）`}
         />
       ))}
-      <Lightbox
-        open={full >= 0}
-        index={Math.max(0, full)}
-        close={() => setFull(-1)}
-        slides={shown.map((f, i) => ({ src: `/illustrations/by-age/${f}`, alt: `${group.title}の剣道（イラスト ${i + 1}）` }))}
-        plugins={[Zoom, Counter]}
-        zoom={{ maxZoomPixelRatio: 3, scrollToZoom: true }}
-        carousel={{ finite: shown.length < 2 }}
-        render={shown.length < 2 ? { buttonPrev: () => null, buttonNext: () => null } : undefined}
-        labels={{ Previous: '前の絵', Next: '次の絵', Close: '閉じる', 'Zoom in': '拡大', 'Zoom out': '縮小' }}
-      />
     </div>
   );
 }
