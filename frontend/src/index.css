@@ -235,3 +235,17 @@ html[data-theme="black"] .hero-panel .blur-2xl { display: none; }
 .kd-tip li { margin: 2px 0; }
 .kd-tip-practice { margin: 0; padding: 8px 10px; border-radius: 8px; background: rgba(201, 162, 74, 0.18); border: 1px solid rgba(201, 162, 74, 0.45); }
 .kd-tip-practice b { display: block; font-size: 12px; color: #e9c87a; margin-bottom: 2px; }
+
+/* ---- Lightbox2 の絵が「にゅーっ」と徐々に大きくなって出る（開いたときも、左右で次の絵に移ったときも） ---- */
+@keyframes nyu-zoom {
+  0%   { opacity: 0; transform: scale(0.15); }
+  25%  { opacity: 1; }
+  100% { opacity: 1; transform: scale(1); }
+}
+.lightbox .lb-image {
+  animation: nyu-zoom 0.75s cubic-bezier(0.22, 0.9, 0.3, 1) both;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lightbox .lb-image { animation: none; }
+}
