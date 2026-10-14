@@ -197,26 +197,16 @@ html[data-theme="kaga"] .app-header {
   html[data-theme="black"] .app-content { box-shadow: none; border: 0; }
 }
 
-/* ---- 「ふにゅ」と弾んで出てくるアニメーション（年代別剣道の拡大の窓など） ---- */
-@keyframes funyu-in {
-  0%   { opacity: 0; transform: scale(0.55, 0.55); }
-  38%  { opacity: 1; transform: scale(1.08, 0.92); }
-  58%  { transform: scale(0.95, 1.06); }
-  76%  { transform: scale(1.03, 0.98); }
-  90%  { transform: scale(0.99, 1.01); }
-  100% { transform: scale(1, 1); }
+/* ---- Lightbox2 の絵の下の説明（年代別剣道の1〜9。components/kendo/NinePanelImage.tsx） ---- */
+.lb-data .lb-caption { font-weight: normal; line-height: 1.6; font-size: 14px; }
+.lb-data .lb-details { width: 88%; }
+.kd-tip { padding: 6px 2px 2px; color: #f5f0e6; }
+.kd-tip-title { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 700; margin: 0 0 6px; color: #fff; }
+.kd-tip-no {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 26px; height: 26px; border-radius: 7px; background: #c9a24a; color: #1a1408; font-size: 14px;
 }
-@keyframes funyu-small {
-  0%   { transform: scale(0.92, 0.92); }
-  45%  { transform: scale(1.04, 0.96); }
-  70%  { transform: scale(0.98, 1.02); }
-  100% { transform: scale(1, 1); }
-}
-@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
-.anim-funyu { animation: funyu-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both; transform-origin: center; }
-.anim-funyu-small { animation: funyu-small 0.45s ease-out both; transform-origin: center; }
-.anim-fade { animation: fade-in 0.2s ease-out both; }
-/* 動きを減らす設定の人には動かさない */
-@media (prefers-reduced-motion: reduce) {
-  .anim-funyu, .anim-funyu-small, .anim-fade { animation: none; }
-}
+.kd-tip ul { margin: 0 0 8px; padding-left: 1.2em; list-style: disc; }
+.kd-tip li { margin: 2px 0; }
+.kd-tip-practice { margin: 0; padding: 8px 10px; border-radius: 8px; background: rgba(201, 162, 74, 0.18); border: 1px solid rgba(201, 162, 74, 0.45); }
+.kd-tip-practice b { display: block; font-size: 12px; color: #e9c87a; margin-bottom: 2px; }
