@@ -27,6 +27,10 @@ import ByAge from '@/pages/ByAge';
 import Chat from '@/pages/Chat';
 import Admin from '@/pages/Admin';
 import Karte from '@/pages/Karte';
+import Label from '@/pages/Label';
+import LabelStrikes from '@/pages/LabelStrikes';
+import LabelTracking from '@/pages/LabelTracking';
+import LabelCheck from '@/pages/LabelCheck';
 
 // 最初の画面は使い方ガイド（public/guide.html）。/ にアクセスしたらガイドへ。
 const GuideRedirect = () => {
@@ -76,6 +80,12 @@ const AuthenticatedApp = () => {
       </Route>
       {/* 選手1人の心技体の結果。アプリのメニューを出さない別の画面（印刷・共有用） */}
       <Route path="/karte" element={<Karte />} />
+      {/* 正解データ作り（印付け）。大学生のPCでも使えるよう、ログイン不要・メニューなし。
+          動画と骨格はその人のPCの中で開くだけで、サーバーには送らない */}
+      <Route path="/label" element={<Label />} />
+      <Route path="/label/strikes" element={<LabelStrikes />} />
+      <Route path="/label/tracking" element={<LabelTracking />} />
+      <Route path="/label/check" element={<LabelCheck />} />
       <Route path="*" element={<PageNotFound />} />
     </Routes>
   );
