@@ -225,16 +225,16 @@ html[data-theme="black"] .hero-panel .blur-2xl { display: none; }
 /* ---- Lightbox2 の絵の下の説明（年代別剣道の1〜9。components/kendo/NinePanelImage.tsx） ---- */
 .lb-data .lb-caption { font-weight: normal; line-height: 1.6; font-size: 14px; }
 .lb-data .lb-details { width: 88%; }
-.kd-tip { padding: 6px 2px 2px; color: #f5f0e6; }
-.kd-tip-title { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 700; margin: 0 0 6px; color: #fff; }
+.kd-tip { margin-top: 6px; padding: 12px 14px; color: #292524; background: #fff; border-radius: 12px; box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.5); }
+.kd-tip-title { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 700; margin: 0 0 6px; color: #1c1917; }
 .kd-tip-no {
   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
-  width: 26px; height: 26px; border-radius: 7px; background: #c9a24a; color: #1a1408; font-size: 14px;
+  width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg, #1a2c47, #0f1b30); color: #e9c87a; font-size: 14px;
 }
 .kd-tip ul { margin: 0 0 8px; padding-left: 1.2em; list-style: disc; }
 .kd-tip li { margin: 2px 0; }
-.kd-tip-practice { margin: 0; padding: 8px 10px; border-radius: 8px; background: rgba(201, 162, 74, 0.18); border: 1px solid rgba(201, 162, 74, 0.45); }
-.kd-tip-practice b { display: block; font-size: 12px; color: #e9c87a; margin-bottom: 2px; }
+.kd-tip-practice { margin: 0; padding: 8px 10px; border-radius: 8px; background: #faf6ee; border: 1px solid #eadfc6; }
+.kd-tip-practice b { display: block; font-size: 12px; color: #8a6418; margin-bottom: 2px; }
 
 /* ---- Lightbox2 の絵が「にゅーっ」と徐々に大きくなって出る（開いたときも、左右で次の絵に移ったときも） ---- */
 @keyframes nyu-zoom {
