@@ -267,7 +267,7 @@ export default function Karte() {
 function Page({ children }: { children: React.ReactNode }) {
   return (
     <div className="app-bg min-h-screen bg-[#faf8f4] print:bg-white">
-      <div className="max-w-6xl mx-auto px-4 py-4 sm:py-6">
+      <div className="app-content max-w-6xl mx-auto px-4 py-4 sm:py-6">
         <div className="flex items-center gap-2 mb-4 print:hidden">
           <Link to="/players" className="text-sm text-stone-500 hover:text-stone-800 flex items-center gap-1">
             <ArrowLeft className="h-4 w-4" /> 選手管理
