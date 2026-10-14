@@ -82,8 +82,8 @@ function PanelDialog({ src, file, n, level, size, onClose, onMove }: {
   const tip = TIPS[level][n - 1];
   const ratio = size ? (w * size.w) / (h * size.h) : w / h;
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-3 sm:p-6" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="relative w-full max-w-3xl max-h-full overflow-y-auto rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="anim-fade fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-3 sm:p-6" onClick={onClose} role="dialog" aria-modal="true">
+      <div className="anim-funyu relative w-full max-w-3xl max-h-full overflow-y-auto rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <button onClick={onClose} aria-label="閉じる"
           className="absolute right-2 top-2 z-10 rounded-full bg-white/90 p-1.5 text-stone-500 shadow hover:text-stone-800">
           <X className="h-5 w-5" />
@@ -93,7 +93,8 @@ function PanelDialog({ src, file, n, level, size, onClose, onMove }: {
           {/* そのマスだけを拡大（絵の一部を切り出して表示） */}
           <div className="bg-stone-50 p-3 flex items-center justify-center">
             <div
-              className="w-full rounded-xl border border-stone-200 bg-white"
+              key={n}
+              className="anim-funyu-small w-full rounded-xl border border-stone-200 bg-white"
               style={{
                 aspectRatio: String(ratio),
                 backgroundImage: `url(${src})`,
