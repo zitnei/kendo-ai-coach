@@ -104,14 +104,16 @@ export default function MatchAnalysisSection({ match, playerLabel }: { match?: M
         <p className="text-xs font-semibold text-stone-600 mb-2">4つの争い（中心・距離・タイミング・心）</p>
         <div className="space-y-2">
           {ELEMENT.map((e) => {
-            const v = Number.isFinite((el as any)[e.key]?.score) ? (el as any)[e.key].score : 0;
+            // 距離は点数の欄が無いので、間合の安定度を出す。相手が写っていないと測れないので「—」（0点と誤解させない）
+            const raw = e.key === 'distance' ? el.distance?.stabilityScore : (el as any)[e.key]?.score;
+            const v = Number.isFinite(raw) ? raw : null;
             return (
               <div key={e.key} className="flex items-center gap-2">
                 <span className="text-xs text-stone-600 w-20 shrink-0">{e.label}</span>
                 <div className="flex-1 bg-stone-100 rounded-full h-2.5">
-                  <div className={`h-2.5 rounded-full transition-all duration-700 ${e.color}`} style={{ width: `${v}%` }} />
+                  <div className={`h-2.5 rounded-full transition-all duration-700 ${e.color}`} style={{ width: `${v ?? 0}%` }} />
                 </div>
-                <span className="text-sm font-bold text-stone-800 w-9 text-right">{v}</span>
+                <span className="text-sm font-bold text-stone-800 w-9 text-right">{v ?? '—'}</span>
               </div>
             );
           })}
