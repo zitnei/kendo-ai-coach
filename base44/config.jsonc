@@ -1,9 +1,9 @@
 {
   "name": "untitled",
   "site": {
-    "installCommand": "npm --prefix frontend install",
-    "buildCommand": "npm --prefix frontend run build",
-    "serveCommand": "npm --prefix frontend run dev",
+    "installCommand": "npm --prefix frontend install --no-audit --no-fund",
+    "buildCommand": "npm --prefix frontend install --no-audit --no-fund && npm --prefix frontend run build",
+    "serveCommand": "npm --prefix frontend install --no-audit --no-fund && npm --prefix frontend run dev",
     "outputDirectory": "./frontend/dist"
   }
 }
