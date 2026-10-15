@@ -1,0 +1,52 @@
+- generic [ref=e2]:
+  - heading "🪰 スーパー・ハエ取り マルチ対戦" [level=1] [ref=e3]
+  - generic [ref=e4]: みんなで同じフィールドのハエを取り合う、20人までのリアルタイム早取り対戦
+  - link "← ソロプレイに戻る" [ref=e6] [cursor=pointer]:
+    - /url: index.html
+  - button "🔊 サウンド設定 ▾" [ref=e9] [cursor=pointer]
+  - generic [ref=e10]:
+    - generic [ref=e11]:
+      - generic [ref=e12]:
+        - heading "🏠 部屋を作る" [level=2] [ref=e13]
+        - generic [ref=e14]:
+          - generic [ref=e15] [cursor=pointer]:
+            - generic [ref=e16]: 🪰
+            - generic [ref=e17]: フィールド協力
+            - generic [ref=e18]: みんなでハエを手分けして討伐。スコアアタック
+          - generic [ref=e19] [cursor=pointer]:
+            - generic [ref=e20]: 👑
+            - generic [ref=e21]: レイドボス
+            - generic [ref=e22]: HP300のボスの部位を破壊して撃破を狙う
+          - generic [ref=e23] [cursor=pointer]:
+            - generic [ref=e24]: 🧠
+            - generic [ref=e25]: FLY CHAOS PARTY
+            - generic [ref=e26]: 今やることが1つだけ表示される、変化とごほうび重視モード
+          - generic [ref=e27] [cursor=pointer]:
+            - generic [ref=e28]: 🦟
+            - generic [ref=e29]: 巨大ハエ襲来レイド
+            - generic [ref=e30]: HP1000・5分限定。20人以下でも遊べる大型レイド
+          - generic [ref=e31] [cursor=pointer]:
+            - generic [ref=e32]: ⚔️
+            - generic [ref=e33]: チーム対戦
+            - generic [ref=e34]: 1v1〜5v5、赤vs青でスコアを競う対戦モード
+          - generic [ref=e35] [cursor=pointer]:
+            - generic [ref=e36]: 🪲
+            - generic [ref=e37]: 人間狩りモード
+            - generic [ref=e38]: 少人数が自分でハエになって逃走！残りは人間側でハエを追いかけて捕獲
+          - generic [ref=e39] [cursor=pointer]:
+            - generic [ref=e40]: 🌙
+            - generic [ref=e41]: FLY NIGHT
+            - generic [ref=e42]: 3分間スコアアタック。PERFECT・コンボ倍率・KING FLY・ハエ・ハンターNPC・ラスト30秒FLY RUSH
+        - textbox "あなたの名前" [ref=e43]
+        - button "部屋を作成" [ref=e44] [cursor=pointer]
+      - generic [ref=e45]:
+        - heading "🔑 部屋に入る" [level=2] [ref=e46]
+        - textbox "あなたの名前" [ref=e47]
+        - button "⚡ 今すぐ参加する（部屋コード不要）" [ref=e48] [cursor=pointer]
+        - generic [ref=e50]: ─ または部屋コードを指定 ─
+        - 'textbox "部屋コード (例: AB12CD)" [ref=e51]'
+        - textbox "あなたの名前" [ref=e52]
+        - button "参加する" [ref=e53] [cursor=pointer]
+    - generic [ref=e54]:
+      - heading "📡 中継中のソロプレイ" [level=3] [ref=e55]
+      - generic [ref=e56]: 今は誰も中継していません。ソロプレイ画面で「中継開始」を押すとここに表示されます。
