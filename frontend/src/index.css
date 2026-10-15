@@ -257,3 +257,5 @@ html[data-theme="black"] .hero-panel .blur-2xl { display: none; }
   --lb-border-radius: 12px;
 }
 .lightbox .lb-image { box-shadow: 0 18px 50px -12px rgba(0, 0, 0, 0.6); }
+/* 絵の影が下の説明（白いカード）の上にかからないよう、説明を絵より手前に出す */
+.lightbox .lb-dataContainer { position: relative; z-index: 2; }
