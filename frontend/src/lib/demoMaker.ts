@@ -126,7 +126,7 @@ function makeTechnique(name: string, age: number) {
   const d = buildDemo({
     id: 'tmp', date: new Date().toISOString(),
     title: `${name}｜サンプルの稽古`, ageCategory: age <= 12 ? 'child' : 'adult',
-    technique: pick(['men', 'kote', 'do']), gi: r(4), tai: r(3), shin: r(3), player: name,
+    technique: pick(['men', 'kote', 'do']), gi: r(6), tai: r(5), shin: r(4), player: name,
   });
   const { id: _id, demo: _demo, created_date: _c, ...rest } = d as any;
   return { ...rest, performed_date: new Date().toISOString() };
