@@ -482,26 +482,30 @@ export default function ReferenceVideos() {
       </section>
       }
 
-      {/* いちばん上の切り替え: 動画 / スライド資料 / 剣豪・古文書（同じ見た目のボタンに混ぜない） */}
-      <div className="grid grid-cols-4 gap-2 sm:gap-3">
+      {/* いちばん上の切り替え: 動画 / 強豪校・監督 / スライド資料 / 剣豪・古文書。
+          フォルダの見出し（タブ）にして、選んだタブと下の中身がひと続きに見えるようにする */}
+      <div>
+      <div role="tablist" className="relative z-10 flex items-end gap-1 sm:gap-1.5 pl-2 -mb-px">
         {SECTIONS.map(({ key, label, short, count, Icon }) => (
           <button
             key={key}
+            role="tab"
             onClick={() => setSection(key)}
-            aria-pressed={section === key}
-            className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 rounded-xl border-2 px-2 py-2.5 sm:py-3 text-sm font-bold transition-all active:translate-y-px ${
+            aria-selected={section === key}
+            className={`flex-1 sm:flex-none flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 rounded-t-xl border border-b-0 px-2 sm:px-5 text-sm font-bold transition-colors ${
               section === key
-                ? 'bg-stone-900 border-stone-900 text-white shadow'
-                : 'bg-white border-[#ddd2bf] text-stone-700 hover:border-brand-400 hover:text-brand-700'}`}>
+                ? 'bg-white border-[#ddd2bf] text-stone-900 py-3 sm:py-3.5'
+                : 'bg-[#f1ebe0] border-[#e6dccb] text-stone-500 py-2 sm:py-2.5 hover:text-brand-700 hover:bg-[#f6f1e8]'}`}>
             <Icon className="h-5 w-5" />
             {/* スマホでは短い名前にして、途中で折り返さないようにする */}
             <span className="whitespace-nowrap sm:hidden">{short}</span>
             <span className="whitespace-nowrap hidden sm:inline">{label}</span>
-            <span className={`text-xs font-semibold ${section === key ? 'text-stone-300' : 'text-stone-400'}`}>{count}</span>
+            <span className={`text-xs font-semibold ${section === key ? 'text-brand-600' : 'text-stone-400'}`}>{count}</span>
           </button>
         ))}
       </div>
 
+      <div role="tabpanel" className="rounded-2xl rounded-tl-none sm:rounded-tl-2xl border border-[#ddd2bf] bg-white p-3 sm:p-5 space-y-5">
       {section === 'video' && (
         <>
           {/* 先生 と 大会・審査 を分けて並べる */}
@@ -604,6 +608,8 @@ export default function ReferenceVideos() {
           <KengoGrid items={KENGO} />
         </section>
       )}
+      </div>
+      </div>
 
       <SlideDeckViewer deck={viewerDeck} onClose={() => setViewerDeck(null)} />
     </div>);
