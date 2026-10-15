@@ -17,20 +17,19 @@ DIST = os.path.normpath(os.path.join(HERE, "..", "dist"))
 OUT = os.path.join(os.path.expanduser("~"), "Desktop", "エックスサーバー用")
 
 # public_html/.htaccess … https に寄せ、すべてを app/ の中へ（app/ の中には .htaccess を置かない）。
-# 2026-10-14、2段（直下と app/）の書き換えはエックスサーバーで何度も回って 500（AH00124）になったので、
-# 直下の1つだけにして、何回目の書き換えかを REDIRECT_STATUS で見て、多くても2回で必ず止まるようにした
-#   1回目: どのアドレスも app/ の中へ
-#   2回目: app/ の中に本当のファイルが無ければ画面（app/index.html）へ
+# 1回目: app/ 以外のアドレスを app/ の中へ。2回目: app/ の中に本当のファイルが無ければ画面（app/index.html）へ。
+# 3回目は本当にあるファイルなので止まる。
+# 2026-10-14〜15 の 500（AH00124）は、ai-coach.saishikan.com の本当の箱（saishikan.com/public_html/ai-coach）に
+# この .htaccess が無く、親の WordPress の書き換えが回っていたのが原因だった
 ROOT_HTACCESS = """DirectoryIndex index.html
 RewriteEngine On
 RewriteCond %{HTTPS} off
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
-RewriteCond %{ENV:REDIRECT_STATUS} ^$
+RewriteCond %{REQUEST_URI} !^/app/
 RewriteRule ^(.*)$ app/$1 [L]
-RewriteCond %{ENV:REDIRECT_STATUS} ^200$
-RewriteCond %{ENV:REDIRECT_REDIRECT_STATUS} ^$
 RewriteCond %{REQUEST_FILENAME} !-f
-RewriteRule ^ app/index.html [L]
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^app/ app/index.html [L]
 """
 
 
