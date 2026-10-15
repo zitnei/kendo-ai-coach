@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from 'react';
 import { ClipboardList, MessageSquare, Send, Trash2, ChevronDown, ChevronRight, Plus, Loader2 } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
-import { useAuth } from '@/lib/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -30,19 +29,6 @@ const fmt = (iso: string) => {
 };
 
 export default function Proposals() {
-  const { user } = useAuth() as any;
-  // 社内向けのページ。管理者でない人がアドレスを直接開いたときは中身を出さない
-  if (user && user.role !== 'admin') {
-    return (
-      <div className="max-w-4xl mx-auto text-center py-16 text-stone-500 text-sm">
-        このページは管理者だけが使えます。
-      </div>
-    );
-  }
-  return <ProposalsBody />;
-}
-
-function ProposalsBody() {
   const { toast } = useToast();
   const [items, setItems] = useState<Proposal[]>([]);
   const [loading, setLoading] = useState(true);
@@ -95,7 +81,7 @@ function ProposalsBody() {
       {!loading && storageMode() === 'local' && (
         <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
           いまは提案とコメントが<b>この端末のブラウザにだけ</b>保存されます（ほかの端末からは見えません）。
-          管理者としてログインし、サーバーに提案の保存場所ができると、社長と同じものを見られます。
+          ログインすると、みんなと同じ提案を見てコメントできます。
         </p>
       )}
 

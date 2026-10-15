@@ -1,7 +1,7 @@
 // 提案（社長への提案と、それへのコメント）の保存・読み出し。
 //
-// 保存先は Base44 の Proposal（base44/entities/Proposal.jsonc）。管理者（admin）だけが読み書きでき、
-// 社長と同じものを見て、コメントし合える。
+// 保存先は Base44 の Proposal（base44/entities/Proposal.jsonc）。ログインしている人なら誰でも読み書きでき、
+// 社長と同じものを見て、コメントし合える（提案を消せるのは出した本人だけ）。
 // まだ Base44 に Proposal が無いとき（entities push 前）や、ログインしていないときは、
 // この端末のブラウザに保存する（storageMode() が 'local' になり、画面に注意を出す）。
 
@@ -71,7 +71,7 @@ export async function listProposals(): Promise<Proposal[]> {
       mode = 'server';
       return rows.map(normalize);
     } catch (e) {
-      // Proposal がまだ無い（404）・管理者でない（403）など。端末保存に切り替える
+      // Proposal がまだ無い（404）など。端末保存に切り替える
       console.warn('提案をサーバーから読めませんでした。この端末に保存します:', e);
     }
   }
