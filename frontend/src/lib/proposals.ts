@@ -1,8 +1,12 @@
 // 提案（社長への提案と、それへのコメント）の保存・読み出し。
 //
-// いまは試作なので、この端末のブラウザにだけ保存する（サーバーには送らない・本番には出していない）。
-// 社長が自分の端末からコメントできるようにするには、保存先を共有の場所（Base44 のエンティティなど）に
-// 替える必要がある。そのときは、この中の read / write だけを差し替えればよい（画面はこの関数だけを使う）。
+// 保存先は Base44 の Proposal（base44/entities/Proposal.jsonc）。管理者（admin）だけが読み書きでき、
+// 社長と同じものを見て、コメントし合える。
+// まだ Base44 に Proposal が無いとき（entities push 前）や、ログインしていないときは、
+// この端末のブラウザに保存する（storageMode() が 'local' になり、画面に注意を出す）。
+
+import { base44 } from '@/api/base44Client';
+import { isAuthed } from './authState';
 
 export type ProposalStatus = 'open' | 'reviewing' | 'adopted' | 'declined';
 
@@ -26,17 +30,16 @@ export interface Proposal {
   body: string;
   author: string;
   status: ProposalStatus;
-  created_at: string;
-  updated_at: string;
+  created_date: string;
   comments: ProposalComment[];
 }
 
 const KEY = 'kendo_proposals_v1';
-
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const now = () => new Date().toISOString();
 
-function read(): Proposal[] {
+// ---- この端末に保存（Base44 が使えないとき） ----
+function readLocal(): Proposal[] {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) || '[]');
     return Array.isArray(v) ? v : [];
@@ -44,44 +47,58 @@ function read(): Proposal[] {
     return [];
   }
 }
-
-function write(all: Proposal[]): void {
+function writeLocal(all: Proposal[]): void {
   localStorage.setItem(KEY, JSON.stringify(all));
 }
 
+// ---- どちらに保存するか ----
+let mode: 'server' | 'local' | null = null;
+export const storageMode = () => mode ?? 'local';
+
+const entity = () => (base44 as any).entities?.Proposal;
+
+const normalize = (r: any): Proposal => ({
+  id: r.id, title: r.title || '', body: r.body || '', author: r.author || '',
+  status: r.status || 'open', created_date: r.created_date || r.created_at || now(),
+  comments: Array.isArray(r.comments) ? r.comments : [],
+});
+
 /** 新しい順 */
-export function listProposals(): Proposal[] {
-  return read().sort((a, b) => b.created_at.localeCompare(a.created_at));
+export async function listProposals(): Promise<Proposal[]> {
+  if (isAuthed() && entity()) {
+    try {
+      const rows = await entity().list('-created_date', 200);
+      mode = 'server';
+      return rows.map(normalize);
+    } catch (e) {
+      // Proposal がまだ無い（404）・管理者でない（403）など。端末保存に切り替える
+      console.warn('提案をサーバーから読めませんでした。この端末に保存します:', e);
+    }
+  }
+  mode = 'local';
+  return readLocal().map(normalize).sort((a, b) => b.created_date.localeCompare(a.created_date));
 }
 
-export function createProposal(p: { title: string; body: string; author: string }): Proposal {
-  const item: Proposal = {
-    id: newId(), title: p.title.trim(), body: p.body.trim(), author: p.author.trim(),
-    status: 'open', created_at: now(), updated_at: now(), comments: [],
-  };
-  write([item, ...read()]);
-  return item;
+export async function createProposal(p: { title: string; body: string; author: string }): Promise<void> {
+  const data = { title: p.title.trim(), body: p.body.trim(), author: p.author.trim(), status: 'open' as const, comments: [] };
+  if (mode === 'server') { await entity().create(data); return; }
+  writeLocal([{ ...data, id: newId(), created_date: now() }, ...readLocal()]);
 }
 
-function patch(id: string, f: (p: Proposal) => Proposal): void {
-  write(read().map((p) => (p.id === id ? { ...f(p), updated_at: now() } : p)));
+async function patch(p: Proposal, change: Partial<Proposal>): Promise<void> {
+  if (mode === 'server') { await entity().update(p.id, change); return; }
+  writeLocal(readLocal().map((x) => (x.id === p.id ? { ...x, ...change } : x)));
 }
 
-export function setProposalStatus(id: string, status: ProposalStatus): void {
-  patch(id, (p) => ({ ...p, status }));
-}
+export const setProposalStatus = (p: Proposal, status: ProposalStatus) => patch(p, { status });
 
-export function addComment(id: string, c: { author: string; body: string }): void {
-  patch(id, (p) => ({
-    ...p,
-    comments: [...p.comments, { id: newId(), author: c.author.trim(), body: c.body.trim(), at: now() }],
-  }));
-}
+export const addComment = (p: Proposal, c: { author: string; body: string }) =>
+  patch(p, { comments: [...p.comments, { id: newId(), author: c.author.trim(), body: c.body.trim(), at: now() }] });
 
-export function deleteComment(id: string, commentId: string): void {
-  patch(id, (p) => ({ ...p, comments: p.comments.filter((c) => c.id !== commentId) }));
-}
+export const deleteComment = (p: Proposal, commentId: string) =>
+  patch(p, { comments: p.comments.filter((c) => c.id !== commentId) });
 
-export function deleteProposal(id: string): void {
-  write(read().filter((p) => p.id !== id));
+export async function deleteProposal(p: Proposal): Promise<void> {
+  if (mode === 'server') { await entity().delete(p.id); return; }
+  writeLocal(readLocal().filter((x) => x.id !== p.id));
 }

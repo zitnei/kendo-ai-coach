@@ -1,0 +1,54 @@
+{
+  "name": "Proposal",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "提案の題名"
+    },
+    "body": {
+      "type": "string",
+      "description": "提案の内容"
+    },
+    "author": {
+      "type": "string",
+      "description": "提案者の名前（画面に出す名前）"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "open",
+        "reviewing",
+        "adopted",
+        "declined"
+      ],
+      "default": "open",
+      "description": "状態（提案中/検討中/採用/見送り）"
+    },
+    "comments": {
+      "type": "array",
+      "description": "コメント（古い順）",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "author": { "type": "string" },
+          "body": { "type": "string" },
+          "at": { "type": "string", "description": "書いた日時（ISO）" }
+        }
+      }
+    }
+  },
+  "required": [
+    "title",
+    "body"
+  ],
+  // 社内の提案なので、管理者（role が admin の人）だけが読み書きできる。
+  // 選手や一般の利用者には見えない。社長にも Base44 の管理画面で admin を付ける
+  "rls": {
+    "create": { "user_condition": { "role": "admin" } },
+    "read": { "user_condition": { "role": "admin" } },
+    "update": { "user_condition": { "role": "admin" } },
+    "delete": { "user_condition": { "role": "admin" } }
+  }
+}

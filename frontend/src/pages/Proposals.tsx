@@ -1,13 +1,14 @@
 // 提案: 社長への提案を書き、社長（ほかの人も）がコメントを付けられるページ。
-// 保存の仕組みは lib/proposals.ts（いまは試作で、この端末にだけ保存）。
-import React, { useState } from 'react';
-import { ClipboardList, MessageSquare, Send, Trash2, ChevronDown, ChevronRight, Plus } from 'lucide-react';
+// 保存の仕組みは lib/proposals.ts（Base44 の Proposal。使えないときはこの端末に保存）。
+import React, { useEffect, useState } from 'react';
+import { ClipboardList, MessageSquare, Send, Trash2, ChevronDown, ChevronRight, Plus, Loader2 } from 'lucide-react';
+import { useToast } from '@/components/ui/use-toast';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
   listProposals, createProposal, setProposalStatus, addComment, deleteComment, deleteProposal,
-  STATUS_LABEL, type Proposal, type ProposalStatus,
+  STATUS_LABEL, storageMode, type Proposal, type ProposalStatus,
 } from '@/lib/proposals';
 
 const STATUS_STYLE: Record<ProposalStatus, string> = {
@@ -28,21 +29,35 @@ const fmt = (iso: string) => {
 };
 
 export default function Proposals() {
-  const [items, setItems] = useState<Proposal[]>(() => listProposals());
+  const { toast } = useToast();
+  const [items, setItems] = useState<Proposal[]>([]);
+  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<ProposalStatus | 'all'>('all');
   const [formOpen, setFormOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [name, setName] = useState(savedName);
 
-  const reload = () => setItems(listProposals());
+  const reload = async () => {
+    try { setItems(await listProposals()); } finally { setLoading(false); }
+  };
+  useEffect(() => { reload(); }, []);
+
+  // 保存・削除などをして読み直す。失敗したら知らせる
+  const run = async (f: () => Promise<void>) => {
+    try { await f(); } catch (e: any) {
+      toast({ title: '保存できませんでした', description: String(e?.message || e), variant: 'destructive' });
+    }
+    await reload();
+  };
 
   const submit = () => {
     if (!title.trim() || !body.trim()) return;
     saveName(name);
-    createProposal({ title, body, author: name || '名前なし' });
-    setTitle(''); setBody(''); setFormOpen(false);
-    reload();
+    run(async () => {
+      await createProposal({ title, body, author: name || '名前なし' });
+      setTitle(''); setBody(''); setFormOpen(false);
+    });
   };
 
   const shown = filter === 'all' ? items : items.filter((p) => p.status === filter);
@@ -63,9 +78,12 @@ export default function Proposals() {
         </Button>
       </div>
 
-      <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-        試作版です。提案とコメントは<b>この端末のブラウザにだけ</b>保存されます（ほかの端末からは見えません）。
-      </p>
+      {!loading && storageMode() === 'local' && (
+        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          いまは提案とコメントが<b>この端末のブラウザにだけ</b>保存されます（ほかの端末からは見えません）。
+          管理者としてログインし、サーバーに提案の保存場所ができると、社長と同じものを見られます。
+        </p>
+      )}
 
       {formOpen && (
         <section className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 space-y-3 shadow-sm">
@@ -98,7 +116,9 @@ export default function Proposals() {
         </div>
       )}
 
-      {shown.length === 0 ? (
+      {loading ? (
+        <div className="flex justify-center py-14"><Loader2 className="h-6 w-6 animate-spin text-stone-300" /></div>
+      ) : shown.length === 0 ? (
         <div className="text-center py-14 bg-white rounded-2xl border border-stone-100">
           <ClipboardList className="h-10 w-10 text-stone-200 mx-auto mb-3" />
           <p className="text-stone-400 text-sm">
@@ -108,7 +128,7 @@ export default function Proposals() {
       ) : (
         <div className="space-y-4">
           {shown.map((p) => (
-            <ProposalCard key={p.id} p={p} name={name} onChange={reload}
+            <ProposalCard key={p.id} p={p} name={name} run={run}
               onName={(n) => { setName(n); saveName(n); }} />
           ))}
         </div>
@@ -117,18 +137,18 @@ export default function Proposals() {
   );
 }
 
-function ProposalCard({ p, name, onName, onChange }: {
-  p: Proposal; name: string; onName: (n: string) => void; onChange: () => void;
+function ProposalCard({ p, name, onName, run }: {
+  p: Proposal; name: string; onName: (n: string) => void; run: (f: () => Promise<void>) => Promise<void>;
 }) {
   const [open, setOpen] = useState(p.comments.length > 0);
   const [text, setText] = useState('');
 
   const send = () => {
     if (!text.trim()) return;
-    addComment(p.id, { author: name || '名前なし', body: text });
+    const body = text;
     setText('');
     setOpen(true);
-    onChange();
+    run(() => addComment(p, { author: name || '名前なし', body }));
   };
 
   return (
@@ -138,7 +158,7 @@ function ProposalCard({ p, name, onName, onChange }: {
           <h2 className="flex-1 font-display text-lg font-bold text-stone-900 leading-snug">{p.title}</h2>
           <select
             value={p.status}
-            onChange={(e) => { setProposalStatus(p.id, e.target.value as ProposalStatus); onChange(); }}
+            onChange={(e) => run(() => setProposalStatus(p, e.target.value as ProposalStatus))}
             aria-label="状態"
             className={`shrink-0 text-xs font-bold rounded-full border px-2.5 py-1 cursor-pointer ${STATUS_STYLE[p.status]}`}>
             {(Object.keys(STATUS_LABEL) as ProposalStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
@@ -146,10 +166,10 @@ function ProposalCard({ p, name, onName, onChange }: {
         </div>
         <p className="text-sm text-stone-700 leading-relaxed whitespace-pre-wrap">{p.body}</p>
         <div className="flex items-center gap-3 mt-3 text-xs text-stone-400">
-          <span>{p.author}・{fmt(p.created_at)}</span>
+          <span>{p.author}・{fmt(p.created_date)}</span>
           <div className="flex-1" />
           <button
-            onClick={() => { if (window.confirm(`「${p.title}」を削除しますか？コメントも消えます。`)) { deleteProposal(p.id); onChange(); } }}
+            onClick={() => { if (window.confirm(`「${p.title}」を削除しますか？コメントも消えます。`)) run(() => deleteProposal(p)); }}
             className="inline-flex items-center gap-1 hover:text-red-600">
             <Trash2 className="h-3.5 w-3.5" /> 削除
           </button>
@@ -169,7 +189,7 @@ function ProposalCard({ p, name, onName, onChange }: {
                   <span className="font-bold text-stone-700">{c.author}</span>
                   <span>{fmt(c.at)}</span>
                   <div className="flex-1" />
-                  <button onClick={() => { deleteComment(p.id, c.id); onChange(); }} aria-label="コメントを削除" className="hover:text-red-600">
+                  <button onClick={() => run(() => deleteComment(p, c.id))} aria-label="コメントを削除" className="hover:text-red-600">
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
