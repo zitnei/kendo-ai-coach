@@ -5,6 +5,7 @@ import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, 
 import ThemePicker from '@/components/kendo/ThemePicker';
 import { useTheme } from '@/lib/theme';
 import { Button } from '@/components/ui/button';
+import { useAuth } from '@/lib/AuthContext';
 import logo from '@/assets/logo1.png';
 
 const NAV_ITEMS = [
@@ -18,11 +19,14 @@ const NAV_ITEMS = [
   // 名前が長いので、区切りのよい所で2行にする
   { path: '/by-age', label: 'イラストでわかる年代別剣道', lines: ['イラストでわかる', '年代別剣道'], icon: PersonStanding },
   { path: '/trivia', label: '豆知識', icon: Lightbulb },
-  { path: '/proposals', label: '提案', icon: ClipboardList },
+  // 社内向け。管理者（admin）にだけ出す
+  { path: '/proposals', label: '提案', icon: ClipboardList, adminOnly: true },
 ];
 
 export default function AppLayout() {
   const location = useLocation();
+  const { user } = useAuth() as any;
+  const isAdmin = user?.role === 'admin';
   // デザイン（元の色・金・黒・加賀五彩）。全ページ共通。この端末に覚えておく
   const [theme, setTheme] = useTheme();
 
@@ -55,7 +59,7 @@ export default function AppLayout() {
       {/* 左サイドバー — 常に表示。スマホはアイコンのみの細い列、PCはラベル付きの幅広 */}
       <aside className="fixed left-0 top-14 bottom-0 z-40 w-14 md:w-60 flex flex-col px-1.5 md:px-3 pt-3 md:pt-4 pb-4 bg-[#2b2926]/95 backdrop-blur-md border-r border-black/30 shadow-lg shadow-black/20">
         <nav className="flex-1 space-y-2">
-          {NAV_ITEMS.map(item => {
+          {NAV_ITEMS.filter((item: any) => !item.adminOnly || isAdmin).map(item => {
             const Icon = item.icon;
             const active = location.pathname === item.path;
             return (
