@@ -1,7 +1,7 @@
 import React from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
-import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding } from 'lucide-react';
+import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, ClipboardList } from 'lucide-react';
 import ThemePicker from '@/components/kendo/ThemePicker';
 import { useTheme } from '@/lib/theme';
 import { Button } from '@/components/ui/button';
@@ -18,6 +18,7 @@ const NAV_ITEMS = [
   // 名前が長いので、区切りのよい所で2行にする
   { path: '/by-age', label: 'イラストでわかる年代別剣道', lines: ['イラストでわかる', '年代別剣道'], icon: PersonStanding },
   { path: '/trivia', label: '豆知識', icon: Lightbulb },
+  { path: '/proposals', label: '提案', icon: ClipboardList },
 ];
 
 export default function AppLayout() {

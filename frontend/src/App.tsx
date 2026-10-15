@@ -27,6 +27,7 @@ import ByAge from '@/pages/ByAge';
 import Chat from '@/pages/Chat';
 import Admin from '@/pages/Admin';
 import Karte from '@/pages/Karte';
+import Proposals from '@/pages/Proposals';
 
 // 最初の画面は使い方ガイド（public/guide.html）。/ にアクセスしたらガイドへ。
 const GuideRedirect = () => {
@@ -70,6 +71,7 @@ const AuthenticatedApp = () => {
           <Route path="/progress" element={<Navigate to="/analyses" replace />} />
           <Route path="/kengo" element={<Kengo />} />
           <Route path="/trivia" element={<Trivia />} />
+          <Route path="/proposals" element={<Proposals />} />
           <Route path="/by-age" element={<ByAge />} />
           <Route path="/chat" element={<Chat />} />
           <Route path="/admin" element={<Admin />} />
