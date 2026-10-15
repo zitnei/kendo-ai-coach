@@ -43,12 +43,12 @@
     "title",
     "body"
   ],
-  // 社内の提案なので、管理者（role が admin の人）だけが読み書きできる。
-  // 選手や一般の利用者には見えない。社長にも Base44 の管理画面で admin を付ける
+  // ログインしている人なら誰でも、提案を読む・出す・コメントする・状態を変えることができる。
+  // 提案そのものを消せるのは、出した本人だけ
   "rls": {
-    "create": { "user_condition": { "role": "admin" } },
-    "read": { "user_condition": { "role": "admin" } },
-    "update": { "user_condition": { "role": "admin" } },
-    "delete": { "user_condition": { "role": "admin" } }
+    "create": true,
+    "read": true,
+    "update": true,
+    "delete": { "created_by": "{{user.email}}" }
   }
 }
