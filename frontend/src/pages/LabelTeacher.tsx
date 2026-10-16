@@ -14,6 +14,7 @@ import {
   type StrikeLabels, type StrikeMark, type Side, type DetailField,
 } from '@/lib/labeling';
 import { DEMO_WINDOWS, TEACHER_VIDEO, VERDICT_LABEL, fmtTime, type DemoWindow, type WindowVerdict } from '@/lib/teacherDemo';
+import { TEACHER_TRANSCRIPT } from '@/lib/teacherTranscript';
 
 const EMPTY_SKEL = { frames: [], pose_fps: POSE_FPS };
 type Src = { videoName: string; videoUrl: string; labeler: string };
@@ -71,8 +72,28 @@ function TeacherChecker({ src }: { src: Src }) {
   const [storageOk, setStorageOk] = useState(true);
   const player = useRef<PoseVideoHandle>(null);
   const added = useRef<StrikeMark[]>([]);
+  const [now, setNow] = useState(0);
+  const [allText, setAllText] = useState(false);
+  const curLine = useRef<HTMLLIElement | null>(null);
+  const listRef = useRef<HTMLUListElement | null>(null);
 
   useEffect(() => { setStorageOk(saveDraft(draftKey(src), data)); }, [src, data]);
+
+  // 話している内容を再生に合わせて出すため、いまの時刻を読む
+  useEffect(() => {
+    const iv = setInterval(() => { const t = player.current?.time(); if (t != null) setNow(t); }, 250);
+    return () => clearInterval(iv);
+  }, []);
+  const lineIdx = TEACHER_TRANSCRIPT.findIndex(([a, b]) => now >= a && now < b + 0.5);
+  const lastIdx = lineIdx >= 0 ? lineIdx : TEACHER_TRANSCRIPT.reduce((k, [a], i) => (a <= now ? i : k), -1);
+  // 一覧の中だけを動かす（ページ全体は動かさない）
+  useEffect(() => {
+    const ul = listRef.current, li = curLine.current;
+    if (ul && li) ul.scrollTop = li.offsetTop - ul.offsetTop - ul.clientHeight / 3;
+  }, [lastIdx]);
+  // 一覧に出す行: 全文か、いまの区間の前後
+  const lines = TEACHER_TRANSCRIPT.map((l, i) => ({ l, i }))
+    .filter(({ l: [a, b] }) => allText || (b >= selWin.start - 8 && a <= selWin.end + 3));
 
   const windows = data.windows || {};
   const inWin = (m: StrikeMark, win: DemoWindow) => m.t >= win.start - 1 && m.t <= win.end + 1;
@@ -182,6 +203,11 @@ function TeacherChecker({ src }: { src: Src }) {
           </div>
           <PoseVideo ref={player} src={src.videoUrl} skel={EMPTY_SKEL} marks={data.marks} reviewed={data.reviewed}
             highlight={selWin.start} />
+          {/* 師範が話している内容（音声から自動で文字にしたもの） */}
+          <div className="min-h-[3.25rem] rounded-lg bg-stone-900 text-white px-3 py-2 text-base leading-snug">
+            <span className="text-xs text-stone-400 mr-2 tabular-nums">{fmtTime(now)}</span>
+            {lastIdx >= 0 ? TEACHER_TRANSCRIPT[lastIdx][2] : '（話していない）'}
+          </div>
           {msg && <p className="text-sm text-orange-600 dark:text-orange-400">{msg}</p>}
           {!storageOk && <p className="text-sm text-red-600">このブラウザに保存できません。こまめに「書き出す」を押してください。</p>}
 
@@ -242,6 +268,25 @@ function TeacherChecker({ src }: { src: Src }) {
               <li>最後に「この区間の答え」を押します。</li>
             </ol>
             <p className="text-xs text-muted-foreground">迷ったら付けない・「分からない」。間違った正解は、正解が無いより害になります。</p>
+          </div>
+          <div className="border rounded-lg p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-bold">話している内容</span>
+              <button className="text-xs underline text-muted-foreground" onClick={() => setAllText(!allText)}>
+                {allText ? 'この区間のまわりだけ' : '全文を出す'}
+              </button>
+            </div>
+            <ul ref={listRef} className="relative max-h-64 overflow-auto text-sm space-y-0.5">
+              {lines.map(({ l: [a, , text], i }) => (
+                <li key={i} ref={i === lastIdx ? curLine : undefined}>
+                  <button onClick={() => player.current?.jump(a)}
+                    className={`w-full text-left px-1 rounded ${i === lastIdx ? 'bg-amber-100 dark:bg-amber-900/40' : 'hover:bg-muted'}`}>
+                    <span className="tabular-nums text-xs text-muted-foreground mr-1.5">{fmtTime(a)}</span>{text}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground">音声から自動で文字にしたもので、聞き違いがあります（例: 面 →「目」）。行を押すとその時刻へ飛びます。</p>
           </div>
           <div className="border rounded-lg p-3 space-y-2">
             <div className="font-bold">保存</div>
