@@ -10,7 +10,7 @@ import LabelSetup, { type LabelSource } from '@/components/labeling/LabelSetup';
 import PoseVideo, { type PoseVideoHandle } from '@/components/labeling/PoseVideo';
 import {
   newStrikeLabels, parseStrikeLabels, loadDraft, saveDraft, downloadJson, mergeSpans, spansTotal,
-  stem, safeName, type StrikeLabels, type StrikeMark, type Side, type Span,
+  stem, safeName, DETAIL_FIELDS, detailSummary, type StrikeLabels, type StrikeMark, type Side, type Span, type DetailField,
 } from '@/lib/labeling';
 
 const draftKey = (s: LabelSource) => `strikes:${s.videoName}:${s.labeler}`;
@@ -24,6 +24,7 @@ export default function LabelStrikes() {
   const player = useRef<PoseVideoHandle>(null);
   const seenBuf = useRef<Span[]>([]);
   const added = useRef<StrikeMark[]>([]);     // このセッションで付けた順（取り消し用）
+  const [sel, setSel] = useState<StrikeMark | null>(null);   // 中身（技・分類・好機・残心）を付ける印
 
   const start = (s: LabelSource) => {
     const prev = loadDraft<StrikeLabels>(draftKey(s));
@@ -55,12 +56,25 @@ export default function LabelStrikes() {
     const t = Math.round(p.time() * 1000) / 1000;
     const m: StrikeMark = { t, frame: Math.round(t * p.fps()), side };
     added.current.push(m);
+    setSel(m);
     setData((d) => (d ? { ...d, video_fps: p.fps(), marks: [...d.marks, m].sort((a, b) => a.t - b.t) } : d));
     setMsg(`${side === 'L' ? '左' : '右'}の選手の打突に印を付けました（${t.toFixed(2)}秒）。間違えたら u で取り消せます`);
   }, [data]);
 
-  const removeMark = (m: StrikeMark) =>
+  const removeMark = (m: StrikeMark) => {
     setData((d) => (d ? { ...d, marks: d.marks.filter((x) => x !== m) } : d));
+    setSel((x) => (x === m ? null : x));
+  };
+
+  // 選んだ印の中身を1つ変える。同じものをもう一度押すと「答えていない」に戻す
+  const setDetail = (field: DetailField, value: string) => {
+    if (!sel) return;
+    const nm: StrikeMark = { ...sel, [field]: sel[field] === value ? undefined : value } as StrikeMark;
+    if (!nm[field]) delete nm[field];
+    setData((d) => (d ? { ...d, marks: d.marks.map((x) => (x === sel ? nm : x)) } : d));
+    added.current = added.current.map((x) => (x === sel ? nm : x));
+    setSel(nm);
+  };
 
   const undo = useCallback(() => {
     if (!data) return;
@@ -119,6 +133,7 @@ export default function LabelStrikes() {
       }
       if (data?.marks.length && !window.confirm('いまの印を、読み込んだファイルの印で置き換えます。よろしいですか？')) return;
       added.current = [];
+      setSel(null);
       setData({ ...d, labeler: src.labeler, frames_file: src.skelName });
       setMsg(`読み込みました（印 ${d.marks.length} 件）`);
     } catch (e) {
@@ -181,6 +196,37 @@ export default function LabelStrikes() {
             <Button variant="outline" onClick={undo}>u 取り消す</Button>
             <Button variant="outline" onClick={removeNear}>x 近くの印を消す</Button>
           </div>
+
+          {/* 打突の中身。分かる人だけ・分かる所だけ。迷ったら空のままか「分からない」 */}
+          <div className="border rounded-lg p-3 space-y-2">
+            <div className="flex flex-wrap items-baseline gap-x-3">
+              <span className="font-bold">打突の中身（分かる所だけ）</span>
+              {sel ? (
+                <span className="text-sm">
+                  <span className="tabular-nums">{sel.t.toFixed(2)}秒</span>
+                  <span className="ml-1" style={{ color: sel.side === 'L' ? '#d08c00' : '#3a6fe0' }}>{sel.side === 'L' ? '左' : '右'}の選手</span>
+                </span>
+              ) : (
+                <span className="text-sm text-muted-foreground">印を付けるか、右の一覧で印を選ぶと、ここで中身を付けられます</span>
+              )}
+            </div>
+            {sel && DETAIL_FIELDS.map((f) => (
+              <div key={f.key} className="flex flex-wrap items-center gap-1.5">
+                <span className="w-12 text-sm font-semibold">{f.title}</span>
+                {f.options.map(([k, text]) => (
+                  <Button key={k} size="sm" variant={sel[f.key] === k ? 'default' : 'outline'}
+                    className={`h-8 ${k === 'unsure' ? 'text-muted-foreground' : ''}`} onClick={() => setDetail(f.key, k)}>
+                    {text}
+                  </Button>
+                ))}
+              </div>
+            ))}
+            {sel && (
+              <p className="text-xs text-muted-foreground">
+                選んだものをもう一度押すと取り消せます。<b>迷ったら選ばない</b>（空のままは「答えていない」として扱い、採点に使いません）。
+              </p>
+            )}
+          </div>
         </div>
 
         <aside className="space-y-3 text-sm">
@@ -209,12 +255,15 @@ export default function LabelStrikes() {
             <div className="font-bold mb-1">付けた印（{data.marks.length}）</div>
             <ul className="max-h-72 overflow-auto divide-y">
               {data.marks.map((m, i) => (
-                <li key={`${m.t}-${m.side}-${i}`} className="flex items-center justify-between py-1">
-                  <button className="tabular-nums underline-offset-2 hover:underline" onClick={() => p()?.jump(m.t)}>
-                    {m.t.toFixed(2)}秒
-                  </button>
-                  <span style={{ color: m.side === 'L' ? '#d08c00' : '#3a6fe0' }}>{m.side === 'L' ? '左' : '右'}</span>
-                  <button className="text-xs text-red-600" onClick={() => removeMark(m)}>消す</button>
+                <li key={`${m.t}-${m.side}-${i}`} className={`py-1 px-1 ${sel === m ? 'bg-muted rounded' : ''}`}>
+                  <div className="flex items-center justify-between">
+                    <button className="tabular-nums underline-offset-2 hover:underline" onClick={() => { p()?.jump(m.t); setSel(m); }}>
+                      {m.t.toFixed(2)}秒
+                    </button>
+                    <span style={{ color: m.side === 'L' ? '#d08c00' : '#3a6fe0' }}>{m.side === 'L' ? '左' : '右'}</span>
+                    <button className="text-xs text-red-600" onClick={() => removeMark(m)}>消す</button>
+                  </div>
+                  {detailSummary(m) && <div className="text-xs text-muted-foreground">{detailSummary(m)}</div>}
                 </li>
               ))}
             </ul>

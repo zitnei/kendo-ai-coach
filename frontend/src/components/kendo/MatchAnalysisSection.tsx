@@ -120,8 +120,9 @@ export default function MatchAnalysisSection({ match, playerLabel }: { match?: M
         </div>
         {el.distance?.value != null ? (
           <p className="text-[11px] text-stone-500 mt-2">
-            間合：<span className="font-semibold text-stone-700">{el.distance.zone}</span>
-            （安定度 {el.distance.stabilityScore}）／ タイミング：出頭を捉えた割合 {el.timing?.debanaRate != null ? `${Math.round(el.timing.debanaRate * 100)}%` : '—'}
+            {/* 古い分析には帯や安定度が無いことがある。空のかっこを出さない */}
+            間合：<span className="font-semibold text-stone-700">{el.distance.zone || `平均距離 ${el.distance.value}`}</span>
+            {el.distance.stabilityScore != null && <>（安定度 {el.distance.stabilityScore}）</>}／ タイミング：出頭を捉えた割合 {el.timing?.debanaRate != null ? `${Math.round(el.timing.debanaRate * 100)}%` : '—'}
           </p>
         ) : (
           <p className="text-[11px] text-stone-400 mt-2">相手が写っていないため、距離・タイミングは参考値（気迫・決断力からの代用）です。</p>

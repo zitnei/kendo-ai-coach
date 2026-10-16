@@ -221,7 +221,41 @@ export const safeName = (s: string) => s.trim().replace(/[\\/:*?"<>|\s]+/g, '_')
 // ---- 打突の印 ----
 
 export type Side = 'L' | 'R';
-export type StrikeMark = { t: number; frame: number; side: Side };
+// 打突の中身（分かる人だけ付ける。付けていない項目は「答えていない」で、採点に使わない）
+export type StrikeTech = 'men' | 'kote' | 'do' | 'tsuki' | 'kotemen' | 'unsure';
+export type StrikeCat = 'shikake' | 'oji' | 'hiki' | 'unsure';
+export type StrikeChance = 'debana' | 'itsuki' | 'uke' | 'ato' | 'sagari' | 'none' | 'unsure';
+export type StrikeZanshin = 'yes' | 'no' | 'unsure';
+export type StrikeDetail = { tech?: StrikeTech; cat?: StrikeCat; chance?: StrikeChance; zanshin?: StrikeZanshin };
+export type DetailField = keyof StrikeDetail;
+export type StrikeMark = { t: number; frame: number; side: Side } & StrikeDetail;
+
+/** 画面に出す選択肢（アプリの試合分析の項目と同じ名前） */
+export const DETAIL_FIELDS: { key: DetailField; title: string; options: [string, string][] }[] = [
+  { key: 'tech', title: '技', options: [['men', '面'], ['kote', '小手'], ['do', '胴'], ['tsuki', '突き'], ['kotemen', '小手面'], ['unsure', '分からない']] },
+  { key: 'cat', title: '分類', options: [['shikake', '仕掛け技（自分から）'], ['oji', '応じ技（相手に応じて）'], ['hiki', '引き技（鍔迫り合いから）'], ['unsure', '分からない']] },
+  { key: 'chance', title: '好機', options: [['debana', '出頭'], ['itsuki', '居付いたところ'], ['uke', '受けたところ'], ['ato', '打った後'], ['sagari', '下がったところ'], ['none', 'どれでもない'], ['unsure', '分からない']] },
+  { key: 'zanshin', title: '残心', options: [['yes', 'あり'], ['no', 'なし'], ['unsure', '分からない']] },
+];
+export const detailText = (f: DetailField, v: string | undefined) =>
+  (v ? (DETAIL_FIELDS.find((x) => x.key === f)?.options.find(([k]) => k === v)?.[1] ?? v) : '');
+/** 一覧に出す短い要約（例: 面・仕掛け・出頭・残心あり） */
+export function detailSummary(m: StrikeDetail): string {
+  return DETAIL_FIELDS.map((f) => {
+    const v = m[f.key];
+    if (!v) return '';
+    const t = detailText(f.key, v).replace(/（.*）/, '');
+    return f.key === 'zanshin' ? `残心${t}` : t;
+  }).filter(Boolean).join('・');
+}
+const pickDetail = (m: any): StrikeDetail => {
+  const out: StrikeDetail = {};
+  for (const f of DETAIL_FIELDS) {
+    const v = m?.[f.key];
+    if (typeof v === 'string' && f.options.some(([k]) => k === v)) (out as any)[f.key] = v;
+  }
+  return out;
+};
 export type StrikeLabels = {
   version: 1;
   kind: 'strikes';
@@ -261,7 +295,7 @@ export function parseStrikeLabels(text: string, fallbackName = ''): StrikeLabels
     kind: 'strikes',
     video_name: d.video_name || stem(d.video || '') || '',
     pose_fps: Number(d.pose_fps) || POSE_FPS,
-    marks: d.marks.map((m) => ({ t: Number(m.t), frame: Number(m.frame) || 0, side: markSide(m) })),
+    marks: d.marks.map((m) => ({ t: Number(m.t), frame: Number(m.frame) || 0, side: markSide(m), ...pickDetail(m) })),
     reviewed: mergeSpans(d.reviewed || []),
     labeler: d.labeler || fallbackName || '名前なし',
   };
@@ -389,7 +423,19 @@ export type StrikeCluster = {
   times: (number | null)[];     // 人ごとの時刻（付けていなければ null）
   inCommon: boolean;            // 全員が見た範囲の中か
   agreed: boolean;              // 2人以上が全員付けている
+  details: (StrikeDetail | null)[];   // 人ごとの中身（印を付けていなければ null）
 };
+
+/**
+ * 中身の項目ごとに、付けた人たちの答えがそろっているか。
+ * 答えた人が全員同じ答えならその答え。誰も答えていなければ undefined。食い違えば 'conflict'。
+ */
+export function detailConsensus(c: StrikeCluster, f: DetailField): string | undefined | 'conflict' {
+  const vals = c.details.filter((d): d is StrikeDetail => !!d).map((d) => d[f] as string | undefined).filter((v): v is string => !!v);
+  if (!vals.length) return undefined;
+  return vals.every((v) => v === vals[0]) ? vals[0] : 'conflict';
+}
+export const hasDetailConflict = (c: StrikeCluster) => DETAIL_FIELDS.some((f) => detailConsensus(c, f.key) === 'conflict');
 
 const medianOf = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
 
@@ -402,9 +448,9 @@ export function clusterStrikes(files: StrikeLabels[], tol = STRIKE_TOL): { clust
   const common = intersectSpans(files.map((f) => f.reviewed));
   const clusters: StrikeCluster[] = [];
   for (const side of ['L', 'R'] as Side[]) {
-    const marks = files.flatMap((f, li) => f.marks.filter((m) => m.side === side).map((m) => ({ t: m.t, li })));
+    const marks = files.flatMap((f, li) => f.marks.filter((m) => m.side === side).map((m) => ({ t: m.t, li, m })));
     marks.sort((a, b) => a.t - b.t);
-    let cur: { start: number; times: (number | null)[] } | null = null;
+    let cur: { start: number; times: (number | null)[]; details: (StrikeDetail | null)[] } | null = null;
     const flush = () => {
       if (!cur) return;
       const ts = cur.times.filter((x): x is number => x != null);
@@ -415,13 +461,15 @@ export function clusterStrikes(files: StrikeLabels[], tol = STRIKE_TOL): { clust
         // eval_strikes と同じく ±tol までは見た範囲の中とみなす
         inCommon: inSpans(common, t, tol),
         agreed: files.length >= 2 && ts.length === files.length,
+        details: cur.details,
       });
       cur = null;
     };
     for (const m of marks) {
       if (cur && (m.t - cur.start > tol || cur.times[m.li] != null)) flush();
-      if (!cur) cur = { start: m.t, times: files.map(() => null) };
+      if (!cur) cur = { start: m.t, times: files.map(() => null), details: files.map(() => null) };
       cur.times[m.li] = m.t;
+      cur.details[m.li] = pickDetail(m.m);
     }
     flush();
   }
@@ -441,6 +489,7 @@ export type StrikeDecision = 'yes' | 'no' | 'unsure';
 export function buildCheckedStrikes(
   files: StrikeLabels[], clusters: StrikeCluster[], common: Span[],
   decisions: Record<string, StrikeDecision>, checker: string, tol = STRIKE_TOL,
+  detailDecisions: Record<string, StrikeDetail> = {},
 ): StrikeLabels {
   const base = files[0];
   const marks: StrikeMark[] = [];
@@ -448,7 +497,17 @@ export function buildCheckedStrikes(
   for (const c of clusters) {
     if (!c.inCommon) continue;
     const d = decisions[c.id] ?? (c.agreed ? 'yes' : undefined);
-    if (d === 'yes') marks.push({ t: c.t, frame: Math.round(c.t * (base.video_fps || 30)), side: c.side });
+    if (d === 'yes') {
+      // 中身: チェックした人が決めたもの > 全員の答えがそろったもの。食い違ったままなら「分からない」
+      const det: StrikeDetail = {};
+      for (const f of DETAIL_FIELDS) {
+        const chosen = detailDecisions[c.id]?.[f.key];
+        const cons = detailConsensus(c, f.key);
+        const v = chosen ?? (cons === 'conflict' ? 'unsure' : cons);
+        if (v) (det as any)[f.key] = v;
+      }
+      marks.push({ t: c.t, frame: Math.round(c.t * (base.video_fps || 30)), side: c.side, ...det });
+    }
     else if (d === 'unsure') cut.push([c.t - tol - 0.1, c.t + tol + 0.1]);
   }
   return {

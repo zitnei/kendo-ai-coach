@@ -12,6 +12,7 @@ import TrackFrame from '@/components/labeling/TrackFrame';
 import { Shell } from '@/pages/LabelStrikes';
 import {
   parseStrikeLabels, parseTrackLabels, clusterStrikes, buildCheckedStrikes, rowsForTracking,
+  DETAIL_FIELDS, detailConsensus, detailText, hasDetailConflict, type StrikeDetail, type DetailField,
   buildCheckedTracking, spansTotal, stem, downloadJson, loadDraft, saveDraft, trackingReport,
   VERDICT_TEXT, causeText, STRIKE_TOL,
   type StrikeLabels, type TrackLabels, type StrikeDecision, type TrackItem,
@@ -116,8 +117,20 @@ function CheckStrikes({ files, src }: { files: StrikeLabels[]; src: LabelSource 
   const [decisions, setDecisions] = useState<Record<string, StrikeDecision>>(() => loadDraft(key) || {});
   const [sel, setSel] = useState<string | null>(null);
   const player = useRef<PoseVideoHandle>(null);
+  // 中身（技・分類・好機・残心）でチェックした人が決めたもの
+  const [details, setDetails] = useState<Record<string, StrikeDetail>>(() => loadDraft(`${key}:details`) || {});
 
   useEffect(() => { saveDraft(key, decisions); }, [key, decisions]);
+  useEffect(() => { saveDraft(`${key}:details`, details); }, [key, details]);
+
+  const setDetail = (id: string, f: DetailField, v: string) =>
+    setDetails((x) => {
+      const cur = { ...(x[id] || {}) } as any;
+      if (cur[f] === v) delete cur[f]; else cur[f] = v;
+      return { ...x, [id]: cur };
+    });
+  const detailConflicts = clusters.filter((c) => c.inCommon && hasDetailConflict(c)
+    && DETAIL_FIELDS.some((f) => detailConsensus(c, f.key) === 'conflict' && !details[c.id]?.[f.key]));
 
   const used = clusters.filter((c) => c.inCommon);
   const toCheck = used.filter((c) => !c.agreed);
@@ -160,7 +173,7 @@ function CheckStrikes({ files, src }: { files: StrikeLabels[]; src: LabelSource 
   });
 
   const exportFile = () => {
-    const out = buildCheckedStrikes(files, clusters, common, decisions, src.labeler);
+    const out = buildCheckedStrikes(files, clusters, common, decisions, src.labeler, undefined, details);
     downloadJson(`${stem(src.videoName)}.json`, out);
   };
 
@@ -204,6 +217,33 @@ function CheckStrikes({ files, src }: { files: StrikeLabels[]; src: LabelSource 
               <p className="text-xs text-muted-foreground">
                 「分からない」にすると、その前後は打突とも打突でないとも数えません（採点の対象から外します）。
               </p>
+              {/* 中身（技・分類・好機・残心）。付けた人の答えを並べ、食い違いはここで決める */}
+              <div className="border-t pt-2 space-y-1.5">
+                <div className="font-semibold text-sm">打突の中身</div>
+                {DETAIL_FIELDS.map((f) => {
+                  const cons = detailConsensus(selected, f.key);
+                  const chosen = details[selected.id]?.[f.key];
+                  const answers = files.map((fl, i) => `${fl.labeler}: ${detailText(f.key, selected.details[i]?.[f.key]) || (selected.details[i] ? '答えなし' : '印なし')}`);
+                  return (
+                    <div key={f.key} className="text-sm">
+                      <div className="flex flex-wrap items-center gap-x-2">
+                        <span className="w-10 font-semibold">{f.title}</span>
+                        <span className="text-xs text-muted-foreground">{answers.join(' ／ ')}</span>
+                        {cons === 'conflict' && !chosen && <span className="text-xs text-orange-600">食い違い（決めないと「分からない」）</span>}
+                      </div>
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {f.options.map(([k, text]) => {
+                          const on = chosen ? chosen === k : cons === k;
+                          return (
+                            <Button key={k} size="sm" variant={on ? 'default' : 'outline'} className="h-7 text-xs"
+                              onClick={() => setDetail(selected.id, f.key, k)}>{text}</Button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           ) : (
             <p className="text-sm">右の一覧から、食い違った印を選んでください。選ぶとその場面を再生します。</p>
@@ -220,6 +260,9 @@ function CheckStrikes({ files, src }: { files: StrikeLabels[]; src: LabelSource 
             {outside > 0 && (
               <div className="text-muted-foreground">誰かが見ていない範囲の印 {outside} 本は使いません</div>
             )}
+            {detailConflicts.length > 0 && (
+              <div className="text-orange-600">中身（技・分類・好機・残心）の食い違い {detailConflicts.length} 本。決めないものは「分からない」になります</div>
+            )}
             <Button className="w-full mt-2" disabled={left.length > 0} onClick={exportFile}>
               <Download className="w-4 h-4 mr-1" />{left.length > 0 ? `あと ${left.length} 本決めてください` : '正解データを書き出す'}
             </Button>
@@ -235,7 +278,9 @@ function CheckStrikes({ files, src }: { files: StrikeLabels[]; src: LabelSource 
                       className={`w-full flex items-center justify-between py-1 px-1 text-left ${sel === c.id ? 'bg-muted' : ''}`}
                       onClick={() => show(c.id)}
                     >
-                      <span className="tabular-nums">{c.t.toFixed(2)}秒 {c.side === 'L' ? '左' : '右'}</span>
+                      <span className="tabular-nums">{c.t.toFixed(2)}秒 {c.side === 'L' ? '左' : '右'}
+                        {detailConflicts.includes(c) && <span className="ml-1 text-[10px] text-orange-600">中身△</span>}
+                      </span>
                       <span className="text-xs">
                         {c.agreed && !d ? <span className="text-green-600">全員一致</span>
                           : d ? <span className="inline-flex items-center gap-1"><CheckCircle2 className="w-3 h-3 text-green-600" />{label(d)}</span>
