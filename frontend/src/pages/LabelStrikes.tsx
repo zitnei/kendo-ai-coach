@@ -8,9 +8,10 @@ import { ArrowLeft, Download, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import LabelSetup, { type LabelSource } from '@/components/labeling/LabelSetup';
 import PoseVideo, { type PoseVideoHandle } from '@/components/labeling/PoseVideo';
+import StrikeDetailPanel from '@/components/labeling/StrikeDetailPanel';
 import {
   newStrikeLabels, parseStrikeLabels, loadDraft, saveDraft, downloadJson, mergeSpans, spansTotal,
-  stem, safeName, DETAIL_FIELDS, detailSummary, type StrikeLabels, type StrikeMark, type Side, type Span, type DetailField,
+  stem, safeName, detailSummary, type StrikeLabels, type StrikeMark, type Side, type Span, type DetailField,
 } from '@/lib/labeling';
 
 const draftKey = (s: LabelSource) => `strikes:${s.videoName}:${s.labeler}`;
@@ -198,35 +199,7 @@ export default function LabelStrikes() {
           </div>
 
           {/* 打突の中身。分かる人だけ・分かる所だけ。迷ったら空のままか「分からない」 */}
-          <div className="border rounded-lg p-3 space-y-2">
-            <div className="flex flex-wrap items-baseline gap-x-3">
-              <span className="font-bold">打突の中身（分かる所だけ）</span>
-              {sel ? (
-                <span className="text-sm">
-                  <span className="tabular-nums">{sel.t.toFixed(2)}秒</span>
-                  <span className="ml-1" style={{ color: sel.side === 'L' ? '#d08c00' : '#3a6fe0' }}>{sel.side === 'L' ? '左' : '右'}の選手</span>
-                </span>
-              ) : (
-                <span className="text-sm text-muted-foreground">印を付けるか、右の一覧で印を選ぶと、ここで中身を付けられます</span>
-              )}
-            </div>
-            {sel && DETAIL_FIELDS.map((f) => (
-              <div key={f.key} className="flex flex-wrap items-center gap-1.5">
-                <span className="w-12 text-sm font-semibold">{f.title}</span>
-                {f.options.map(([k, text]) => (
-                  <Button key={k} size="sm" variant={sel[f.key] === k ? 'default' : 'outline'}
-                    className={`h-8 ${k === 'unsure' ? 'text-muted-foreground' : ''}`} onClick={() => setDetail(f.key, k)}>
-                    {text}
-                  </Button>
-                ))}
-              </div>
-            ))}
-            {sel && (
-              <p className="text-xs text-muted-foreground">
-                選んだものをもう一度押すと取り消せます。<b>迷ったら選ばない</b>（空のままは「答えていない」として扱い、採点に使いません）。
-              </p>
-            )}
-          </div>
+          <StrikeDetailPanel sel={sel} timeText={(t) => `${t.toFixed(2)}秒`} onSet={setDetail} />
         </div>
 
         <aside className="space-y-3 text-sm">

@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import LabelSetup, { type LabelSource } from '@/components/labeling/LabelSetup';
 import PoseVideo, { type PoseVideoHandle } from '@/components/labeling/PoseVideo';
 import TrackFrame from '@/components/labeling/TrackFrame';
+import YoutubeVideo from '@/components/labeling/YoutubeVideo';
 import { Shell } from '@/pages/LabelStrikes';
 import {
   parseStrikeLabels, parseTrackLabels, clusterStrikes, buildCheckedStrikes, rowsForTracking,
@@ -75,6 +76,30 @@ export default function LabelCheck() {
           <input type="file" accept=".json" multiple onChange={(e) => loadFiles(e.target.files)} />
           {error && <p className="text-sm text-red-600">{error}</p>}
           <Button variant="ghost" onClick={() => setKind(null)}>戻る</Button>
+        </div>
+      </Shell>
+    );
+  }
+
+  // YouTube で付けた印は、動画ファイルも骨格も要らない。チェックする人の名前だけ聞く
+  const ytId = kind === 'strikes' && strikeFiles[0]?.video_name?.startsWith('yt_') ? strikeFiles[0].video_name.slice(3) : null;
+  if (!src && ytId) {
+    return (
+      <Shell>
+        <div className="max-w-2xl mx-auto space-y-3">
+          <div className="text-sm border rounded-lg p-3">
+            読み込んだ印: {files.map((f) => f.labeler).join('、')}（YouTube {ytId}）
+          </div>
+          <form className="space-y-2" onSubmit={(e) => {
+            e.preventDefault();
+            const name = String(new FormData(e.currentTarget).get('checker') || '').trim();
+            if (name) setSrc({ labeler: name, videoName: `yt_${ytId}`, videoUrl: '', skelName: '', skel: { frames: [], pose_fps: 10 } } as LabelSource);
+          }}>
+            <label className="block text-sm font-semibold">チェックする人の名前
+              <input name="checker" className="mt-1 w-full border rounded-md px-3 py-2 bg-background font-normal" placeholder="例: 佐藤 花子" />
+            </label>
+            <Button type="submit" className="w-full">はじめる</Button>
+          </form>
         </div>
       </Shell>
     );
@@ -189,10 +214,17 @@ function CheckStrikes({ files, src }: { files: StrikeLabels[]; src: LabelSource 
             <span>印を付けた人: {files.map((f) => f.labeler).join('、')}</span>
             <span>全員が見た範囲 {spansTotal(common).toFixed(0)}秒</span>
           </div>
-          <PoseVideo
-            ref={player} src={src.videoUrl} skel={src.skel} reviewed={common}
-            marks={used.map((c) => ({ t: c.t, side: c.side }))} highlight={selected?.t ?? null}
-          />
+          {src.videoName.startsWith('yt_') ? (
+            <YoutubeVideo
+              ref={player} youtubeId={src.videoName.slice(3)} reviewed={common}
+              marks={used.map((c) => ({ t: c.t, side: c.side }))} highlight={selected?.t ?? null}
+            />
+          ) : (
+            <PoseVideo
+              ref={player} src={src.videoUrl} skel={src.skel} reviewed={common}
+              marks={used.map((c) => ({ t: c.t, side: c.side }))} highlight={selected?.t ?? null}
+            />
+          )}
           {selected ? (
             <div className="border rounded-lg p-3 space-y-2">
               <div className="font-bold">

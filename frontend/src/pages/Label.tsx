@@ -2,7 +2,7 @@
 // 大学生のPCでも、ブラウザだけで印付けとチェックができるようにする。
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Swords, ScanEye, ClipboardCheck, ShieldCheck } from 'lucide-react';
+import { Swords, ScanEye, ClipboardCheck, ShieldCheck, Youtube } from 'lucide-react';
 
 const Card = ({ to, icon: Icon, title, children }: {
   to: string; icon: React.ComponentType<{ className?: string }>; title: string; children: React.ReactNode;
@@ -31,6 +31,9 @@ export default function Label() {
           </Card>
           <Card to="/label/strikes" icon={Swords} title="② 打突の印付け">
             動画を見ながら、打突した瞬間に「左の選手」「右の選手」を押し、分かれば技・分類・好機・残心も選びます。2分の動画で30〜45分ほど。剣道経験者向け。
+          </Card>
+          <Card to="/label/youtube" icon={Youtube} title="②' YouTube の動画で打突の印付け">
+            動画ファイルが無くても、YouTube のアドレスだけで②と同じ印を付けます。打った秒数（YouTube の時間）と中身を記録します。
           </Card>
           <Card to="/label/check" icon={ClipboardCheck} title="③ チェック（正解データを作る）">
             同じ動画に2人以上が付けた印を突き合わせ、食い違った所だけを見て決めます。
