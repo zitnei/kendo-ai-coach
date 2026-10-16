@@ -48,6 +48,7 @@ from rtmlib import YOLOX, RTMPose
 from rtmlib.tools.pose_estimation.post_processings import get_simcc_maximum
 
 from tracking import run_tracking, select_player_pair, emit_frames, score_track, missing_boxes
+from stabilize import stabilize as stabilize_frames
 import shinai_detect
 import llm_comment
 import chat_ai
@@ -965,7 +966,6 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         # タップした各選手を、前フレームの位置に近い人物で追跡。
         # まずタップ位置から開始し、追跡中のIDが消えても近い人物へ付け直す（再取得）。
         # 近すぎない人物（審判等）を拾わないよう、再取得は radius 以内のみ。
-        HOLD = 18  # 見失った時、直前の骨格を保持するフレーム数（遮蔽が長めでも消えにくく）
         frames_out = []
         tracking_info = {"mode": "tap_targets"}  # 追跡・選手選定の結果（診断用）
         if tgts:
@@ -1011,7 +1011,10 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                         continue
                     assigned[ti] = di
                     used_det.add(di)
-                poses = []
+                # poses[0]=選手① / poses[1]=選手② と位置を固定する（見失った方は None）。
+                # 以前は見つかった分だけ詰めて並べていたため、選手①を見失ったコマで
+                # 選手②の骨格が①として読まれ、①②が入れ替わっていた（2026-10-16 修正）
+                poses = [None] * len(state)
                 for ti, st in enumerate(state):
                     if ti in assigned:
                         di = assigned[ti]
@@ -1021,13 +1024,14 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                         st["miss"] = 0
                         # 見た目は少しずつ更新（照明や向きの変化に追随しつつ、急な乗り移りは防ぐ）
                         st["appear"] = blend_appearance(st["appear"], det[di].get("appearance"))
-                        poses.append(det[di]["joints"])
+                        poses[ti] = det[di]["joints"]
                     else:
-                        # 見失い中は直前の骨格を保持（すぐ消さない）
+                        # 見失い中は骨格を出さない。直前の骨格をその場に残すと、選手が動いた後も
+                        # 古い位置に取り残される。抜けは後で stabilize が前後からつないで埋める
                         st["miss"] += 1
-                        if st["miss"] <= HOLD and st["last"] is not None:
-                            poses.append(st["last"])
-                frames_out.append({**poses[0], "poses": poses} if poses else {"poses": []})
+                status = ["tracked" if p else "undetected" for p in poses]
+                first = next((p for p in poses if p), None)
+                frames_out.append({**first, "poses": poses, "status": status} if first else {"poses": poses, "status": status})
             tracking_info["appearance_rejects"] = appear_rejects
         else:
             # 指定なし：全員にIDを付けて追跡し、履歴から「対戦しているペア」を選んで固定する。
@@ -1106,6 +1110,13 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
             "wrist_conf_avg": round(_mean([p["wrist"] for p in flat]), 3) if flat else 0.0,
             "tracking": tracking_info,
         }
+        # 仕上げ: 2人が重なったコマは骨格を出さない／見失った間を前後からつなぐ（stabilize.py）
+        try:
+            frames_out, stab_info = stabilize_frames(frames_out, fps)
+            diagnostics["stabilize"] = stab_info
+        except Exception as e:
+            diagnostics["stabilize"] = {"error": str(e)}
+
         # 骨格が出せなかった理由の内訳（選手ごと）。UIで「なぜ見えないか」を示すために使う。
         try:
             reasons = [{}, {}]

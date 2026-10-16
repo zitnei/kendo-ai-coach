@@ -53,6 +53,7 @@ sys.path.insert(0, os.path.join(BACKEND, 'shinai'))
 sys.stdout.reconfigure(encoding='utf-8')
 
 import paths  # noqa: E402
+from stabilize import stabilize  # noqa: E402
 
 USE_TARGETS = False      # 人がクリックして決めた2人だけを追うか
 USE_COURT = False        # 試合場の外にいる人を除いてから追跡するか
@@ -554,6 +555,9 @@ def analyze(video, M, T, use_targets=False, use_court=False, use_size=False,
             return None
         frames, info = T.emit_frames(assignments, id_a, id_b, max_court_move=max_move)
 
+    # 仕上げ: 2人が重なったコマは骨格を出さない／見失った間を前後からつなぐ（アプリと同じ）
+    frames, stab = stabilize(frames, FPS)
+    print('  仕上げ: 重なり %d コマを外し、抜けを ①%d・②%d コマ埋めた' % (stab['overlap_frames'], stab['filled'][0], stab['filled'][1]))
     rates = pose_rates(frames)
     op = out_path(video)
     os.makedirs(os.path.dirname(op), exist_ok=True)
