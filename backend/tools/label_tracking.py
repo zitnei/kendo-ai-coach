@@ -18,6 +18,7 @@
     2   P1（緑）だけ違う
     3   P2（シアン）だけ違う
     4   両方とも違う
+    5   P1とP2が入れ替わっている（2人とも試合の選手に乗っているが、前のコマと逆の人）
     0   分からない・判断できない（飛ばす。迷ったらこれ）
     b   1つ前のコマに戻ってやり直す（「何に乗っているか」の画面では、
         押し間違いを取り消してこのコマを押し直す）
@@ -26,6 +27,7 @@
 2・3・4 を押すと、続けて「何に乗っているか」を聞きます。
 
     1 審判      2 奥の試合の選手      3 観客・関係者      4 床・背景・物
+    5 骨格が出ていない      6 その選手が画面に写っていない（採点から外す）
 
 **手前の試合だけが対象です。** 奥でやっている別の試合の選手に乗っていたら
 「違う（2 奥の試合の選手）」としてください。正しいのは、手前で向かい合って
@@ -60,7 +62,7 @@ N_DEFAULT = 80                # 見ていただくコマ数
 FLAGGED_RATIO = 0.25          # そのうち「飛んだコマ」に充てる割合
 
 VERDICTS = {ord('1'): 'both_ok', ord('2'): 'p1_ng', ord('3'): 'p2_ng',
-            ord('4'): 'both_ng', ord('0'): 'unsure'}
+            ord('4'): 'both_ng', ord('5'): 'swapped', ord('0'): 'unsure'}
 
 # 「違う」ときに、何に乗っていたか。原因が分かれば直し方が決まる。
 #   審判        … 面をつけていない人を除く仕組みで減らせる
@@ -72,9 +74,11 @@ VERDICTS = {ord('1'): 'both_ok', ord('2'): 'p1_ng', ord('3'): 'p2_ng',
 #     持ち越しをやめた分ここが増えるが、嘘の骨格を出すよりはよい。
 CAUSES = [('referee', '審判'), ('far_match', '奥の試合の選手'),
           ('spectator', '観客・関係者'), ('background', '床・背景・物'),
-          ('not_shown', '骨格が出ていない')]
+          ('not_shown', '骨格が出ていない'),
+          ('offscreen', 'その選手が画面に写っていない')]
 CAUSE_TEXT = ['1  審判', '2  奥の試合の選手', '3  観客・関係者',
-              '4  床・背景・物', '5  骨格が出ていない（線が無い）']
+              '4  床・背景・物', '5  骨格が出ていない（線が無い）',
+              '6  その選手が画面に写っていない']
 
 
 def labels_path(video):
@@ -290,7 +294,7 @@ def main():
                                          'auto-flagged' if group == 'flagged' else '')
         cv2.putText(view, head, (14, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 4, cv2.LINE_AA)
         cv2.putText(view, head, (14, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 1, cv2.LINE_AA)
-        guide = '1 両方正しい   2 P1が違う   3 P2が違う   4 両方違う   0 分からない'
+        guide = '1 両方正しい   2 P1が違う   3 P2が違う   4 両方違う   5 入れ替わり   0 分からない'
         jptext.put(view, guide, (14, VIEW - 16), 20, (0, 200, 255))
 
         cv2.imshow(win, view)
@@ -352,7 +356,9 @@ def report(data):
         tot = wrong = miss = 0
         for x in g:
             for who, flag in (('p1', 'p1_ng'), ('p2', 'p2_ng')):
-                bad = x['verdict'] == flag or x['verdict'] == 'both_ng'
+                bad = x['verdict'] in (flag, 'both_ng', 'swapped')
+                if bad and (x.get('cause') or {}).get(who) == 'offscreen':
+                    continue   # 選手が写っていないコマは採点から外す
                 if bad and (x.get('cause') or {}).get(who) == 'not_shown':
                     miss += 1
                     continue

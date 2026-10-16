@@ -73,7 +73,10 @@ def build_rows(label_file):
             p = ps[k] if k < len(ps) else None
             if not p or not v.get('%s_present' % who):
                 continue
-            wrong = v['verdict'] == ('%s_ng' % who) or v['verdict'] == 'both_ng'
+            # 選手が画面に写っていない（offscreen）は採点から外す。入れ替わり（swapped）は2人とも違う
+            if (v.get('cause') or {}).get(who) == 'offscreen':
+                continue
+            wrong = v['verdict'] in ('%s_ng' % who, 'both_ng', 'swapped')
             rows.append({
                 't': v['t'], 'frame': fi, 'who': who, 'wrong': wrong,
                 'cause': (v.get('cause') or {}).get(who),

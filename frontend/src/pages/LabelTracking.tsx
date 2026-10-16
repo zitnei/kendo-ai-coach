@@ -16,7 +16,7 @@ import {
 
 const N_DEFAULT = 80;
 const draftKey = (s: LabelSource) => `tracking:${s.videoName}:${s.labeler}`;
-const VERDICT_KEYS: Record<string, TrackVerdict> = { 1: 'both_ok', 2: 'p1_ng', 3: 'p2_ng', 4: 'both_ng', 0: 'unsure' };
+const VERDICT_KEYS: Record<string, TrackVerdict> = { 1: 'both_ok', 2: 'p1_ng', 3: 'p2_ng', 4: 'both_ng', 5: 'swapped', 0: 'unsure' };
 
 type Asking = { verdict: TrackVerdict; who: 'p1' | 'p2'; cause: TrackItem['cause'] };
 
@@ -176,8 +176,8 @@ export default function LabelTracking() {
           )}
 
           {cur && !asking && (
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-              {(['1', '2', '3', '4', '0'] as const).map((k) => (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {(['1', '2', '3', '4', '5', '0'] as const).map((k) => (
                 <Button key={k} variant={k === '1' ? 'default' : 'outline'} className="h-12" onClick={() => choose(VERDICT_KEYS[k])}>
                   {k}　{VERDICT_TEXT[VERDICT_KEYS[k]]}
                 </Button>
@@ -200,6 +200,8 @@ export default function LabelTracking() {
               <li><b>手前の試合で向かい合って打ち合っている2人</b>の体に、線が沿っているか。</li>
               <li>奥の試合の選手・審判・観客に乗っていたら「違う」です。</li>
               <li>線が出ていないのに選手が写っているときも「違う」→「骨格が出ていない」。</li>
+              <li><b>選手が画面に写っていない</b>（片方・両方）ときは、その選手を「違う」にして「その選手が画面に写っていない」を選びます。線が別の人に乗っていたら、乗っている相手（観客など）を選びます。</li>
+              <li><b>2人とも試合の選手に乗っているが、P1とP2が前のコマと逆の人に入れ替わっている</b>ときは「5 入れ替わっている」。前のコマは b で戻って見られます。</li>
               <li><b>迷ったら 0（分からない）。</b>間違った判定は、判定が無いことより害になります。</li>
             </ul>
           </div>
@@ -222,6 +224,8 @@ export default function LabelTracking() {
               <div>正しい人物に乗っている骨格 {rep.uniform.tot - rep.uniform.wrong} / {rep.uniform.tot}
                 （{Math.round(((rep.uniform.tot - rep.uniform.wrong) / Math.max(1, rep.uniform.tot)) * 100)}%）</div>
               {rep.uniform.miss > 0 && <div>取りこぼし（線が出ていない） {rep.uniform.miss} 件</div>}
+              {rep.uniform.swapped > 0 && <div>入れ替わり {rep.uniform.swapped} コマ</div>}
+              {rep.uniform.offscreen > 0 && <div className="text-muted-foreground">選手が写っていない {rep.uniform.offscreen} 件（採点から外す）</div>}
               {rep.unsure > 0 && <div className="text-muted-foreground">分からない {rep.unsure} コマ</div>}
             </div>
           )}

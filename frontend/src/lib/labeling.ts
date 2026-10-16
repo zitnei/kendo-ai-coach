@@ -303,8 +303,10 @@ export function parseStrikeLabels(text: string, fallbackName = ''): StrikeLabels
 
 // ---- 骨格（正しい人物に乗っているか）の判定 ----
 
-export type TrackVerdict = 'both_ok' | 'p1_ng' | 'p2_ng' | 'both_ng' | 'unsure';
-export type TrackCause = 'referee' | 'far_match' | 'spectator' | 'background' | 'not_shown' | null;
+// swapped … 2人とも試合の選手に乗っているが、P1とP2が前のコマと逆の人に入れ替わっている（2026-10-16 追加）
+export type TrackVerdict = 'both_ok' | 'p1_ng' | 'p2_ng' | 'both_ng' | 'swapped' | 'unsure';
+// offscreen … その選手が画面に写っていない（線も出ていない）。採点から外す（2026-10-16 追加）
+export type TrackCause = 'referee' | 'far_match' | 'spectator' | 'background' | 'not_shown' | 'offscreen' | null;
 export type TrackItem = {
   t: number;
   group: 'uniform' | 'flagged';
@@ -330,11 +332,12 @@ export type TrackLabels = {
 
 export const VERDICT_TEXT: Record<TrackVerdict, string> = {
   both_ok: '両方とも正しい', p1_ng: 'P1（緑）だけ違う', p2_ng: 'P2（シアン）だけ違う',
-  both_ng: '両方とも違う', unsure: '分からない',
+  both_ng: '両方とも違う', swapped: 'P1とP2が入れ替わっている', unsure: '分からない',
 };
 export const CAUSES: [Exclude<TrackCause, null>, string][] = [
   ['referee', '審判'], ['far_match', '奥の試合の選手'], ['spectator', '観客・関係者'],
   ['background', '床・背景・物'], ['not_shown', '骨格が出ていない（線が無い）'],
+  ['offscreen', 'その選手が画面に写っていない（線も無い）'],
 ];
 export const causeText = (c: TrackCause | undefined) =>
   (c ? (CAUSES.find(([k]) => k === c)?.[1] ?? c) : '分からない');
@@ -573,17 +576,21 @@ export function trackingReport(items: TrackItem[]) {
     const g = items.filter((x) => x.group === group && x.verdict !== 'unsure');
     if (!g.length) return null;
     const ok = g.filter((x) => x.verdict === 'both_ok').length;
-    let tot = 0, wrong = 0, miss = 0;
+    let tot = 0, wrong = 0, miss = 0, swapped = 0, offscreen = 0;
     for (const x of g) {
+      if (x.verdict === 'swapped') swapped++;
       for (const [who, flag] of [['p1', 'p1_ng'], ['p2', 'p2_ng']] as const) {
-        const bad = x.verdict === flag || x.verdict === 'both_ng';
+        // 入れ替わりは、2人とも「別の人に乗っている」ので両方とも違うとして数える
+        const bad = x.verdict === flag || x.verdict === 'both_ng' || x.verdict === 'swapped';
+        // 選手が写っていないコマは、正しいとも違うとも言えないので採点から外す
+        if (bad && x.cause?.[who] === 'offscreen') { offscreen++; continue; }
         if (bad && x.cause?.[who] === 'not_shown') { miss++; continue; }
         if (!x[`${who}_present`]) continue;
         tot++;
         if (bad) wrong++;
       }
     }
-    return { n: g.length, ok, tot, wrong, miss };
+    return { n: g.length, ok, tot, wrong, miss, swapped, offscreen };
   };
   return { uniform: stat('uniform'), flagged: stat('flagged'), unsure: items.filter((x) => x.verdict === 'unsure').length };
 }
