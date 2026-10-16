@@ -32,6 +32,7 @@ import LabelStrikes from '@/pages/LabelStrikes';
 import LabelTracking from '@/pages/LabelTracking';
 import LabelCheck from '@/pages/LabelCheck';
 import LabelYoutube from '@/pages/LabelYoutube';
+import LabelTeacher from '@/pages/LabelTeacher';
 import Proposals from '@/pages/Proposals';
 
 // 最初の画面は使い方ガイド（public/guide.html）。/ にアクセスしたらガイドへ。
@@ -90,6 +91,7 @@ const AuthenticatedApp = () => {
       <Route path="/label/tracking" element={<LabelTracking />} />
       <Route path="/label/check" element={<LabelCheck />} />
       <Route path="/label/youtube" element={<LabelYoutube />} />
+      <Route path="/label/teacher" element={<LabelTeacher />} />
       <Route path="*" element={<PageNotFound />} />
     </Routes>
   );

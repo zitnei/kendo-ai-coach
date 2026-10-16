@@ -2,7 +2,7 @@
 // 大学生のPCでも、ブラウザだけで印付けとチェックができるようにする。
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Swords, ScanEye, ClipboardCheck, ShieldCheck, Youtube } from 'lucide-react';
+import { Swords, ScanEye, ClipboardCheck, ShieldCheck, Youtube, GraduationCap } from 'lucide-react';
 
 const Card = ({ to, icon: Icon, title, children }: {
   to: string; icon: React.ComponentType<{ className?: string }>; title: string; children: React.ReactNode;
@@ -34,6 +34,9 @@ export default function Label() {
           </Card>
           <Card to="/label/youtube" icon={Youtube} title="②' YouTube の動画で打突の印付け">
             動画ファイルが無くても、YouTube のアドレスだけで②と同じ印を付けます。打った秒数（YouTube の時間）と中身を記録します。
+          </Card>
+          <Card to="/label/teacher" icon={GraduationCap} title="師範の実演の正解表を確かめる">
+            師範の実演動画で、音声から作った正解表の案（好機5つ・技の3種類）が合っているかを区間ごとに確かめ、打った瞬間に印を付けます。
           </Card>
           <Card to="/label/check" icon={ClipboardCheck} title="③ チェック（正解データを作る）">
             同じ動画に2人以上が付けた印を突き合わせ、食い違った所だけを見て決めます。

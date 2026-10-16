@@ -53,7 +53,8 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
   onSeenRef.current = onSeen;
 
   // 骨格があるのは解析した範囲まで。その先に印を付けても採点に使えない
-  const skelDur = skel.frames.length / skel.pose_fps;
+  // 骨格なし（師範の実演の確認など）のときは、動画の終わりまで使える
+  const skelDur = skel.frames.length ? skel.frames.length / skel.pose_fps : Infinity;
 
   const draw = useCallback(() => {
     const v = videoRef.current, c = canvasRef.current;
