@@ -215,6 +215,53 @@ export function downloadJson(filename: string, data: unknown) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// ---- 大学生に渡したセットの動画（動画1〜6）。書き出しのファイル名と「どこに入れるか」の案内に使う ----
+export const KIT_VIDEOS: Record<string, number> = {
+  '03323a58-f721-46d4-b8b8-55a284a76c61': 1,
+  '0c95c8fe-54ea-4f6e-944a-bb38d78615ed': 2,
+  '6b09e9c3-70d1-467c-a1ff-c2d31c4bb38e': 3,
+  '929741f2-fa56-4ab4-bca2-24b587d51103': 4,
+  'b27f26e5-1890-44b1-aba4-895401188a08': 5,
+  'video_627397128242856170-Vzq01Qw5': 6,
+};
+export const kitNumber = (videoName: string): number | null => KIT_VIDEOS[stem(videoName)] ?? null;
+
+/** 作業した人が書き出すファイルの名前。セットの動画なら「動画1_骨格の判定__名前.json」 */
+export function exportName(videoName: string, kind: string, labeler: string): string {
+  const n = kitNumber(videoName);
+  return n ? `動画${n}_${kind}__${safeName(labeler)}.json` : `${stem(videoName)}__${safeName(labeler)}.json`;
+}
+
+export type SavedNotice = { name: string; via: 'picker' | 'download'; videoName: string };
+export const SAVED_EVENT = 'kendo-label-saved';
+
+/**
+ * 書き出す。Chrome / Edge では保存先を選ぶ画面を開く（「送り返すファイル」フォルダを選んでもらう）。
+ * 使えないブラウザでは、いつもの「ダウンロード」に保存する。保存したら、どこに入れるかの案内を出す。
+ */
+export async function saveExport(filename: string, data: unknown, videoName: string): Promise<void> {
+  const text = JSON.stringify(data, null, 1);
+  const w = window as any;
+  if (typeof w.showSaveFilePicker === 'function') {
+    try {
+      const h = await w.showSaveFilePicker({
+        suggestedName: filename, startIn: 'downloads',
+        types: [{ description: '印付けのファイル', accept: { 'application/json': ['.json'] } }],
+      });
+      const wr = await h.createWritable();
+      await wr.write(text);
+      await wr.close();
+      window.dispatchEvent(new CustomEvent<SavedNotice>(SAVED_EVENT, { detail: { name: h.name || filename, via: 'picker', videoName } }));
+      return;
+    } catch (e: any) {
+      if (e?.name === 'AbortError') return;   // 保存先を選ぶ画面を閉じた
+      // それ以外（使えない環境など）は、いつものダウンロードにする
+    }
+  }
+  downloadJson(filename, data);
+  window.dispatchEvent(new CustomEvent<SavedNotice>(SAVED_EVENT, { detail: { name: filename, via: 'download', videoName } }));
+}
+
 /** ファイル名に使えない文字を除く（名前を書き出しのファイル名に入れるため）。 */
 export const safeName = (s: string) => s.trim().replace(/[\\/:*?"<>|\s]+/g, '_') || 'noname';
 

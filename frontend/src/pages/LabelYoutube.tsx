@@ -10,7 +10,7 @@ import { loadYouTubeApi } from '@/components/labeling/YoutubeVideo';
 import {
   newStrikeLabels, parseStrikeLabels, loadDraft, saveDraft, downloadJson, mergeSpans, spansTotal,
   safeName, detailSummary, loadLabelerName, saveLabelerName, POSE_FPS,
-  type StrikeLabels, type StrikeMark, type Side, type Span, type DetailField,
+  type StrikeLabels, type StrikeMark, type Side, type Span, type DetailField, saveExport, exportName
 } from '@/lib/labeling';
 
 const STEP = 1 / 30;   // 1コマ（YouTube はほぼ 30コマ/秒）
@@ -187,7 +187,7 @@ function YoutubeLabeler({ src }: { src: Src }) {
   });
 
   const exportFile = () =>
-    downloadJson(`yt_${src.id}__${safeName(src.labeler)}.json`, { ...data, reviewed: mergeSpans(data.reviewed) });
+    saveExport(`yt_${src.id}__${safeName(src.labeler)}.json`, { ...data, reviewed: mergeSpans(data.reviewed) }, `yt_${src.id}`);
 
   // 人が読める一覧（そのまま貼り付けられる）
   const textList = () => data.marks.map((m) =>

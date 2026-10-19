@@ -7,7 +7,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Upload, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Shell } from '@/pages/LabelStrikes';
-import { drawPose, poseIndex, stem, downloadJson, loadDraft, saveDraft, POSE_COLORS } from '@/lib/labeling';
+import { drawPose, poseIndex, stem, downloadJson, saveExport, loadDraft, saveDraft, POSE_COLORS } from '@/lib/labeling';
 import { parseCandidates, retrack, nearestCandidate, type Anchor, type Candidates } from '@/lib/retrack';
 
 type Src = { videoName: string; videoUrl: string; cand: Candidates };
@@ -147,10 +147,10 @@ function Fixer({ src }: { src: Src }) {
   const n = skel.frames.length;
   const cover = [0, 1].map((k) => skel.frames.filter((f) => f.poses?.[k]).length);
   const both = skel.frames.filter((f) => f.poses?.[0] && f.poses?.[1]).length;
-  const exportSkel = () => downloadJson(`${stem(src.videoName)}.json`, {
+  const exportSkel = () => saveExport(`${stem(src.videoName)}.json`, {
     ...skel, video: src.videoName, video_name: src.videoName, player_choice: 'human_fixed',
     anchors, fixed_at: new Date().toISOString(),
-  });
+  }, src.videoName);
   const exportAnchors = () => downloadJson(`${stem(src.videoName)}__指し直し.json`, { kind: 'fix_anchors', video_name: src.videoName, anchors });
   const importAnchors = async (f?: File) => {
     if (!f) return;

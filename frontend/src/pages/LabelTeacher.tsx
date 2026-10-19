@@ -11,7 +11,7 @@ import StrikeDetailPanel from '@/components/labeling/StrikeDetailPanel';
 import {
   newStrikeLabels, parseStrikeLabels, loadDraft, saveDraft, downloadJson, mergeSpans, stem, safeName,
   detailSummary, loadLabelerName, saveLabelerName, POSE_FPS,
-  type StrikeLabels, type StrikeMark, type Side, type DetailField,
+  type StrikeLabels, type StrikeMark, type Side, type DetailField, saveExport, exportName
 } from '@/lib/labeling';
 import { DEMO_WINDOWS, TEACHER_VIDEO, VERDICT_LABEL, fmtTime, type DemoWindow, type WindowVerdict } from '@/lib/teacherDemo';
 import { TEACHER_TRANSCRIPT } from '@/lib/teacherTranscript';
@@ -172,7 +172,7 @@ function TeacherChecker({ src }: { src: Src }) {
   }, [mark, undo, selWin]);
 
   const exportFile = () =>
-    downloadJson(`${stem(src.videoName)}__${safeName(src.labeler)}.json`, { ...data, reviewed: mergeSpans(data.reviewed) });
+    saveExport(exportName(src.videoName, '師範の実演', src.labeler), { ...data, reviewed: mergeSpans(data.reviewed) }, src.videoName);
 
   const importFile = async (f: File | undefined) => {
     if (!f) return;

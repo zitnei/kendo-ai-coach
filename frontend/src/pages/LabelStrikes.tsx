@@ -9,8 +9,9 @@ import { Button } from '@/components/ui/button';
 import LabelSetup, { type LabelSource } from '@/components/labeling/LabelSetup';
 import PoseVideo, { type PoseVideoHandle } from '@/components/labeling/PoseVideo';
 import StrikeDetailPanel from '@/components/labeling/StrikeDetailPanel';
+import SaveNotice from '@/components/labeling/SaveNotice';
 import {
-  newStrikeLabels, parseStrikeLabels, loadDraft, saveDraft, downloadJson, mergeSpans, spansTotal,
+  newStrikeLabels, parseStrikeLabels, loadDraft, saveDraft, saveExport, exportName, mergeSpans, spansTotal,
   stem, safeName, detailSummary, type StrikeLabels, type StrikeMark, type Side, type Span, type DetailField,
 } from '@/lib/labeling';
 
@@ -144,7 +145,7 @@ export default function LabelStrikes() {
 
   const exportFile = () => {
     if (!src || !data) return;
-    downloadJson(`${stem(src.videoName)}__${safeName(src.labeler)}.json`, { ...data, reviewed: mergeSpans(data.reviewed) });
+    saveExport(exportName(src.videoName, '打突', src.labeler), { ...data, reviewed: mergeSpans(data.reviewed) }, src.videoName);
   };
 
   if (!src || !data) {
@@ -256,6 +257,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </Link>
         {children}
       </div>
+      <SaveNotice />
     </div>
   );
 }
