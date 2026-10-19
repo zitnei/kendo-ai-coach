@@ -1823,3 +1823,11 @@ def emit_frames(assignments, id_a, id_b, max_court_move=None, recovered=None):
         out.append({**poses[0], "poses": poses} if poses else {"poses": []})
 
     return out, {"reacquired_a": slots[0].reacquired, "reacquired_b": slots[1].reacquired}
+
+
+# 人が直した骨格から覚えた数値があれば、それで上書きする（tools/learn_tracking.py が作る）
+try:
+    from learned_params import apply as _apply_learned
+    LEARNED_PARAMS = _apply_learned(globals(), "tracking")
+except Exception:  # 読めなくても、今までの数値で動かす
+    LEARNED_PARAMS = {}

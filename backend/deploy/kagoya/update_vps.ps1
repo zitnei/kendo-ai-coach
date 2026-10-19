@@ -15,7 +15,9 @@ $ErrorActionPreference = 'Stop'
 $Backend = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $Stamp   = Get-Date -Format 'yyyyMMdd-HHmmss'
 $Remote  = '/root/kendo-ai-coach/backend'
-$Files   = @('main.py', 'tracking.py', 'stabilize.py', 'shinai_detect.py', 'llm_comment.py', 'chat_ai.py')
+$Files   = @('main.py', 'tracking.py', 'stabilize.py', 'learned_params.py', 'shinai_detect.py', 'llm_comment.py', 'chat_ai.py')
+# 人が直した骨格から覚えた数値（tools/learn_tracking.py が作る）。あれば一緒に送る
+if (Test-Path (Join-Path $Backend 'tracking_params.json')) { $Files += 'tracking_params.json' }
 # 指示文（AIコーチのコメントの書き方）。文章の調子を変えるときはこのファイルを直す
 $PromptFiles = @('prompts/coach_comment.txt', 'prompts/section_rules.txt')
 $SshOpt  = @('-i', $Key, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ConnectionAttempts=3')
@@ -55,6 +57,7 @@ mkdir -p _bak-$Stamp/prompts
 for f in $FileList; do if [ -f "`$f" ]; then cp -p "`$f" _bak-$Stamp/; fi; done
 if [ -d prompts ]; then cp -p prompts/* _bak-$Stamp/prompts/ 2>/dev/null || true; fi
 cp -p _new-$Stamp/*.py ./
+if [ -f _new-$Stamp/tracking_params.json ]; then cp -p _new-$Stamp/tracking_params.json ./; fi
 mkdir -p prompts
 cp -p _new-$Stamp/prompts/* prompts/
 systemctl restart kendo-backend

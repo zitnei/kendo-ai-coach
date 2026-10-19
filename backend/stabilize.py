@@ -165,3 +165,11 @@ def stabilize(frames, fps=FPS_DEFAULT):
         if first:
             f.update(first)
     return frames, info
+
+
+# 人が直した骨格から覚えた数値があれば、それで上書きする（tools/learn_tracking.py が作る）
+try:
+    from learned_params import apply as _apply_learned
+    LEARNED_PARAMS = _apply_learned(globals(), "stabilize")
+except Exception:  # 読めなくても、今までの数値で動かす
+    LEARNED_PARAMS = {}

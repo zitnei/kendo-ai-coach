@@ -205,7 +205,12 @@ function Fixer({ src }: { src: Src }) {
   const n = skel.frames.length;
   const cover = [0, 1].map((k) => skel.frames.filter((f) => f.poses?.[k]).length);
   const both = skel.frames.filter((f) => f.poses?.[0] && f.poses?.[1]).length;
-  const exportSkel = () => saveExport(`${stem(src.videoName)}.json`, {
+  const exportSkel = () => {
+    // 正解として覚えさせるので、見ていない所が残っていたら確かめる（間違いを覚えさせないため）
+    if (pending.length && !window.confirm(`要確認がまだ ${pending.length} か所残っています。\nこのまま書き出すと、確かめていない所も「正解」として覚えさせることになります。書き出しますか？`)) return;
+    return exportSkelNow();
+  };
+  const exportSkelNow = () => saveExport(`${stem(src.videoName)}.json`, {
     ...skel, video: src.videoName, video_name: src.videoName, player_choice: 'human_fixed',
     anchors, fills, checked: oks, fixed_at: new Date().toISOString(),
   }, src.videoName);
