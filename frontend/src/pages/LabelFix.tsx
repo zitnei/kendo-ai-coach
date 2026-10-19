@@ -13,6 +13,8 @@ import { parseCandidates, retrack, nearestCandidate, reviewStops, REVIEW_TEXT, t
 type Src = { videoName: string; videoUrl: string; cand: Candidates };
 const draftKey = (s: Src) => `fix:${stem(s.videoName)}`;
 const okKey = (s: Src) => `fix-ok:${stem(s.videoName)}`;
+// 抜き取り確認の間隔（秒）。0＝しない、-1＝毎コマ
+const SPOT_OPTIONS: [number, string][] = [[0, 'しない'], [5, '5秒ごと'], [3, '3秒ごと'], [1, '1秒ごと'], [-1, '毎コマ（全部見る）']];
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 const ROLE = ['P1（緑）', 'P2（水色）'];
 
@@ -72,6 +74,8 @@ function Fixer({ src }: { src: Src }) {
 
   // 「このままで正しい」と確かめたコマ
   const [oks, setOks] = useState<number[]>(() => loadDraft<number[]>(okKey(src)) || []);
+  const [spotSec, setSpotSec] = useState<number>(() => loadDraft<number>('fix-spot') ?? 3);
+  useEffect(() => { saveDraft('fix-spot', spotSec); }, [spotSec]);
   useEffect(() => { saveDraft(draftKey(src), anchors); }, [src, anchors]);
   useEffect(() => { saveDraft(okKey(src), oks); }, [src, oks]);
   const result = useMemo(() => retrack(cand, anchors), [cand, anchors]);
@@ -80,7 +84,8 @@ function Fixer({ src }: { src: Src }) {
 
   // 要確認のコマ（重なっている所と、2人ともそろってまわりに紛らわしい人がいない所は飛ばす）。
   // 中で「OK」を押したか、指し直したら済み
-  const stops = useMemo(() => reviewStops(cand, result), [cand, result]);
+  const spotEvery = spotSec < 0 ? 1 : Math.round(spotSec * fps);
+  const stops = useMemo(() => reviewStops(cand, result, spotEvery), [cand, result, spotEvery]);
   const isDone = (s: ReviewStop) =>
     oks.some((f) => f >= s.start && f <= s.end) || anchors.some((a) => a.frame >= s.start && a.frame <= s.end);
   const pending = stops.filter((s) => !isDone(s));
@@ -275,10 +280,17 @@ function Fixer({ src }: { src: Src }) {
           <div className="border-2 border-amber-400 rounded-lg p-3 space-y-1">
             <div className="font-bold">要確認だけ見る（おすすめ）</div>
             <p className="text-xs">
-              2人ともそろっていて、まわりに紛らわしい人がいないコマ（{Math.round((autoPassed / Math.max(1, n)) * 100)}%）と、重なっているコマは飛ばします。
+              2人ともそろっていて、急な動きも紛らわしい人もいないコマ（{Math.round((autoPassed / Math.max(1, n)) * 100)}%）と、重なっているコマは飛ばします。
               止まった所だけ見てください。
             </p>
             <div className="text-lg font-bold tabular-nums">残り {pending.length} / {stops.length} か所</div>
+            <label className="flex items-center gap-2 text-xs">
+              <span>抜き取り確認</span>
+              <select className="border rounded px-1 py-0.5 bg-background" value={spotSec} onChange={(e) => setSpotSec(Number(e.target.value))}>
+                {SPOT_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            </label>
+            <p className="text-xs text-muted-foreground">自動で飛ばした所でも、この間隔で1回は止まります。多めにするほど見落としが減ります。</p>
             <ol className="list-decimal pl-5 space-y-0.5 text-xs">
               <li>まず 2人がはっきり見えるコマで P1・P2 を選ぶ。</li>
               <li><b>n</b> で最初の要確認へ。</li>
