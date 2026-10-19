@@ -88,7 +88,7 @@ function follow(c: Candidates, start: number, idx: number, end: number, dir: 1 |
  * アンカーから選手①②の骨格を作る。
  * lost … その選手を見失って追うのをやめたコマ（ここから先は、人が指し直すまで骨格を出さない）
  */
-export function retrack(c: Candidates, anchors: Anchor[]): {
+export function retrack(c: Candidates, anchors: Anchor[], fills: number[] = []): {
   skel: Skeleton; info: { overlap: number; filled: number }; lost: number[][];
   /** コマごとに、P1・P2 に選んだ候補の番号（無ければ null）。要確認のコマ探しに使う */
   idx: (number | null)[][];
@@ -136,6 +136,21 @@ export function retrack(c: Candidates, anchors: Anchor[]): {
     frames.push({ poses: [pa?.pose ?? null, pb?.pose ?? null], status: [pa ? 'tracked' : 'undetected', pb ? 'tracked' : 'undetected'] });
   }
   const info = stabilize(frames, c.pose_fps);
+  // 人が「前後からつなぐ」と決めたコマ: 見つからない選手を、前後の骨格から推定で出す（5秒・速さの制限なし）
+  for (const f of fills) {
+    if (!frames[f] || frames[f].status?.[0] === 'clinch') continue;
+    for (const k of [0, 1]) {
+      if (frames[f].poses?.[k]) continue;
+      let a = f - 1, b = f + 1;
+      while (a >= 0 && !(frames[a].poses?.[k] && frames[a].status?.[k] !== 'interpolated')) a--;
+      while (b < n && !(frames[b].poses?.[k] && frames[b].status?.[k] !== 'interpolated')) b++;
+      const pa = a >= 0 ? frames[a].poses![k]! : null, pb = b < n ? frames[b].poses![k]! : null;
+      const pose = pa && pb ? lerp(pa, pb, (f - a) / (b - a)) : (pa || pb);
+      if (!pose) continue;
+      frames[f].poses![k] = pose;
+      frames[f].status![k] = 'interpolated';
+    }
+  }
   return { skel: { frames, pose_fps: c.pose_fps, video_name: c.video_name }, info, lost: lost.map((l) => l.sort((x, y) => x - y)), idx };
 }
 
@@ -210,7 +225,10 @@ export const REVIEW_TEXT: Record<ReviewReason, string> = {
   jump: '線が1コマで大きく動いた。別の人に移っていないか確かめてください',
   spot: '抜き取り確認。P1・P2が正しい選手に乗っているか確かめてください',
 };
-export type ReviewStop = { start: number; end: number; reason: ReviewReason };
+/** group … 1コマずつ見る場面のときの、その場面の始まりと終わり（まとめてOKにするため） */
+export type ReviewStop = { start: number; end: number; reason: ReviewReason; group?: [number, number] };
+// 骨格が消えた・飛んだ・重なりが終わった場面は、2人が正しく戻るまで1コマずつ止まる
+const STEP_REASONS: ReviewReason[] = ['missing', 'interpolated', 'after_clinch', 'jump'];
 
 const NEAR_OTHER = 0.45;   // 選手のまわり、体の高さのこの割合以内に別の人がいたら要確認
 const CLOSE_PAIR = 0.5;    // 2人の中心がこれより近ければ要確認（重なり判定の手前）
@@ -261,10 +279,19 @@ export function reviewStops(c: Candidates, r: ReturnType<typeof retrack>, spotEv
     since = 0;
     if (why === 'spot') { out.push({ start: f, end: f, reason: why }); continue; }   // 抜き取りはまとめない
     const last = out[out.length - 1];
-    if (last && last.end === f - 1 && last.reason !== 'spot') last.end = f;   // 続いている所は理由が変わっても1回にまとめる（最初の理由を見せる）
-    else out.push({ start: f, end: f, reason: why });
+    if (last && last.end === f - 1 && last.reason !== 'spot') { last.end = f; (last as any).reasons.add(why); }
+    else out.push({ start: f, end: f, reason: why, reasons: new Set([why]) } as ReviewStop);
   }
-  return out;
+  // 続いている所はひとまとめ（最初の理由を見せる）。ただし、骨格が消えた・飛んだ・重なりが終わった場面は
+  // 1コマずつに分ける（2人が正しく戻るまで、人が1コマずつ確かめる）
+  const res: ReviewStop[] = [];
+  for (const s of out) {
+    const rs: Set<ReviewReason> | undefined = (s as any).reasons;
+    delete (s as any).reasons;
+    if (!rs || !STEP_REASONS.some((x) => rs.has(x)) || s.end === s.start) { res.push(s); continue; }
+    for (let f = s.start; f <= s.end; f++) res.push({ start: f, end: f, reason: reasonAt(f) || s.reason, group: [s.start, s.end] });
+  }
+  return res;
 }
 
 /** 画面上の点（0〜1）に一番近い候補。体の枠の中か、すぐ近くだけ。 */

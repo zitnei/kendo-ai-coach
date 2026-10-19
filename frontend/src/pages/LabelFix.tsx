@@ -13,6 +13,7 @@ import { parseCandidates, retrack, nearestCandidate, reviewStops, REVIEW_TEXT, t
 type Src = { videoName: string; videoUrl: string; cand: Candidates };
 const draftKey = (s: Src) => `fix:${stem(s.videoName)}`;
 const okKey = (s: Src) => `fix-ok:${stem(s.videoName)}`;
+const fillKey = (s: Src) => `fix-fill:${stem(s.videoName)}`;
 // 抜き取り確認の間隔（秒）。0＝しない、-1＝毎コマ
 const SPOT_OPTIONS: [number, string][] = [[0, 'しない'], [5, '5秒ごと'], [3, '3秒ごと'], [1, '1秒ごと'], [-1, '毎コマ（全部見る）']];
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
@@ -78,7 +79,10 @@ function Fixer({ src }: { src: Src }) {
   useEffect(() => { saveDraft('fix-spot', spotSec); }, [spotSec]);
   useEffect(() => { saveDraft(draftKey(src), anchors); }, [src, anchors]);
   useEffect(() => { saveDraft(okKey(src), oks); }, [src, oks]);
-  const result = useMemo(() => retrack(cand, anchors), [cand, anchors]);
+  // 「前後からつなぐ」と決めたコマ（AIが骨格を見つけられなかった所を、推定で出す）
+  const [fills, setFills] = useState<number[]>(() => loadDraft<number[]>(fillKey(src)) || []);
+  useEffect(() => { saveDraft(fillKey(src), fills); }, [src, fills]);
+  const result = useMemo(() => retrack(cand, anchors, fills), [cand, anchors, fills]);
   const skel = result.skel;
   const frame = poseIndex(skel, t);
 
@@ -129,11 +133,25 @@ function Fixer({ src }: { src: Src }) {
     else setMsg(left.length ? (dir > 0 ? 'ここから先に要確認はありません。前に残っています' : 'ここより前に要確認はありません') : '要確認は全部終わりました。書き出してください');
   };
   // いまのコマは正しい → 済みにして次へ
-  const confirmOk = () => {
+  const confirmOk = (frames?: number[]) => {
     const f = poseIndex(skel, videoRef.current?.currentTime || 0);
-    const next = oks.includes(f) ? oks : [...oks, f];
+    const add = frames || [f];
+    const next = [...new Set([...oks, ...add])];
     setOks(next);
-    goReview(1, f, next);
+    goReview(1, Math.max(f, ...add), next);
+  };
+  // この場面の残りのコマも、まとめて「正しい」（例: 選手が画面の外にいる間）
+  const confirmGroup = () => {
+    const f = poseIndex(skel, videoRef.current?.currentTime || 0);
+    const g = stops.find((s) => s.group && f >= s.group[0] && f <= s.group[1])?.group;
+    if (!g) { confirmOk(); return; }
+    confirmOk(Array.from({ length: g[1] - f + 1 }, (_, i) => f + i));
+  };
+  // AIが骨格を見つけられなかったコマを、前後の骨格から推定でつなぐ → 済みにして次へ
+  const fillHere = () => {
+    const f = poseIndex(skel, videoRef.current?.currentTime || 0);
+    setFills((fs) => (fs.includes(f) ? fs : [...fs, f]));
+    confirmOk();
   };
 
   // いまのコマは、表示の更新を待たずに動画の時刻から直接出す（画面が隠れていても正しく取れるように）
@@ -172,7 +190,9 @@ function Fixer({ src }: { src: Src }) {
       else if (e.key === 'l') jump(v.currentTime + 1);
       else if (e.key === 'J') jump(v.currentTime - 5);
       else if (e.key === 'L') jump(v.currentTime + 5);
+      else if (e.key === 'Enter' && e.shiftKey) confirmGroup();
       else if (e.key === 'Enter') confirmOk();
+      else if (e.key === 'f') fillHere();
       else if (e.key === 'n') goReview(1);
       else if (e.key === 'b') goReview(-1);
       else return;
@@ -187,15 +207,17 @@ function Fixer({ src }: { src: Src }) {
   const both = skel.frames.filter((f) => f.poses?.[0] && f.poses?.[1]).length;
   const exportSkel = () => saveExport(`${stem(src.videoName)}.json`, {
     ...skel, video: src.videoName, video_name: src.videoName, player_choice: 'human_fixed',
-    anchors, fixed_at: new Date().toISOString(),
+    anchors, fills, checked: oks, fixed_at: new Date().toISOString(),
   }, src.videoName);
-  const exportAnchors = () => downloadJson(`${stem(src.videoName)}__指し直し.json`, { kind: 'fix_anchors', video_name: src.videoName, anchors });
+  const exportAnchors = () => downloadJson(`${stem(src.videoName)}__指し直し.json`, { kind: 'fix_anchors', video_name: src.videoName, anchors, fills, checked: oks });
   const importAnchors = async (f?: File) => {
     if (!f) return;
     try {
       const d = JSON.parse(await f.text());
       if (!Array.isArray(d.anchors)) throw new Error('指し直しのファイルではありません');
       setAnchors(d.anchors);
+      if (Array.isArray(d.fills)) setFills(d.fills);
+      if (Array.isArray(d.checked)) setOks(d.checked);
       setMsg(`読み込みました（指し直し ${d.anchors.length} か所）`);
     } catch (e: any) { setMsg(`読み込めませんでした: ${e?.message || e}`); }
   };
@@ -253,6 +275,7 @@ function Fixer({ src }: { src: Src }) {
             <div className={`rounded-lg border px-3 py-2 text-sm ${isDone(curStop) ? 'border-green-400 bg-green-50 dark:bg-green-950/40' : 'border-amber-400 bg-amber-50 dark:bg-amber-950/40'}`}>
               <b>{isDone(curStop) ? '確認済み' : '要確認'}</b>：{REVIEW_TEXT[curStop.reason]}
               {curStop.end > curStop.start && <span className="text-muted-foreground">（{fmt(curStop.start / fps)}〜{fmt(curStop.end / fps)}）</span>}
+              {curStop.group && <span className="block text-xs text-muted-foreground">1コマずつ確かめる場面（{curStop.start - curStop.group[0] + 1} / {curStop.group[1] - curStop.group[0] + 1} コマ目）。2人が正しく戻るまで続きます</span>}
             </div>
           )}
           {msg && <p className="text-sm text-orange-600 dark:text-orange-400">{msg}</p>}
@@ -262,9 +285,15 @@ function Fixer({ src }: { src: Src }) {
           </div>
           <div className="grid grid-cols-[auto_1fr_auto] gap-2">
             <Button variant="outline" className="h-11" onClick={() => goReview(-1)}><SkipBack className="w-4 h-4 mr-1" />b 前の要確認</Button>
-            <Button className="h-11 bg-amber-600 hover:bg-amber-700" onClick={confirmOk}><CheckCircle2 className="w-4 h-4 mr-1" />Enter　このままで正しい → 次の要確認へ</Button>
+            <Button className="h-11 bg-amber-600 hover:bg-amber-700" onClick={() => confirmOk()}><CheckCircle2 className="w-4 h-4 mr-1" />Enter　このままで正しい → 次の要確認へ</Button>
             <Button variant="outline" className="h-11" onClick={() => goReview(1)}>n 次の要確認<SkipForward className="w-4 h-4 ml-1" /></Button>
           </div>
+          {curStop?.group && (
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="outline" className="h-10" onClick={fillHere}>f　前後からつなぐ（見つからない選手を推定で出す）</Button>
+              <Button variant="outline" className="h-10" onClick={confirmGroup}>Shift+Enter　この場面の残りもまとめてOK</Button>
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => jump((videoRef.current?.currentTime || 0) - 5)}>J ‹‹ 5秒</Button>
             <Button variant="outline" onClick={() => jump((videoRef.current?.currentTime || 0) - 1)}>j ‹ 1秒</Button>
@@ -295,6 +324,7 @@ function Fixer({ src }: { src: Src }) {
               <li>まず 2人がはっきり見えるコマで P1・P2 を選ぶ。</li>
               <li><b>n</b> で最初の要確認へ。</li>
               <li>合っていれば <b>Enter</b>。違えば正しい人を押して <b>1</b>／<b>2</b> を押してから <b>n</b>。</li>
+              <li>骨格が消えた・飛んだ・重なりが終わった所は <b>1コマずつ</b>止まります。選手がいるのに線が無ければ <b>f</b>（前後からつなぐ）か、その人を押して 1／2。</li>
             </ol>
             <p className="text-xs text-muted-foreground">上の帯のオレンジ＝まだ見ていない要確認。</p>
           </div>
