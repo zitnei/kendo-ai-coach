@@ -200,21 +200,27 @@ function stabilize(frames: SkelFrame[], fps: number) {
 // ---- 人が見るべきコマ（要確認）を探す ----
 // 「2人ともそろっている」だけでは飛ばさない。P1 が審判にすり替わっていても「そろって」見えるため。
 // 飛ばすのは: 重なっているコマ（線を出さない）と、2人ともいて、まわりに紛らわしい人がいないコマ。
-export type ReviewReason = 'missing' | 'interpolated' | 'after_clinch' | 'near_other' | 'close_pair';
+export type ReviewReason = 'missing' | 'interpolated' | 'after_clinch' | 'near_other' | 'close_pair' | 'jump' | 'spot';
 export const REVIEW_TEXT: Record<ReviewReason, string> = {
   missing: '選手が見つからない（写っていないなら、このままでOK）',
   interpolated: '線を前後からつないだ所（推定）。選手に重なっているか確かめてください',
   after_clinch: '重なりが終わった直後。P1とP2が入れ替わっていないか確かめてください',
   near_other: '近くに別の人（審判など）がいる。線がその人に移っていないか確かめてください',
   close_pair: '2人が近い。P1とP2が入れ替わっていないか確かめてください',
+  jump: '線が1コマで大きく動いた。別の人に移っていないか確かめてください',
+  spot: '抜き取り確認。P1・P2が正しい選手に乗っているか確かめてください',
 };
 export type ReviewStop = { start: number; end: number; reason: ReviewReason };
 
 const NEAR_OTHER = 0.45;   // 選手のまわり、体の高さのこの割合以内に別の人がいたら要確認
 const CLOSE_PAIR = 0.5;    // 2人の中心がこれより近ければ要確認（重なり判定の手前）
+const JUMP = 0.25;         // 1コマで体の高さのこの割合より動いたら要確認（踏み込みより速い）
 
 /** 要確認のコマを、続いている所はひとまとめにして返す（ひとまとめごとに1回だけ止まる）。 */
-export function reviewStops(c: Candidates, r: ReturnType<typeof retrack>): ReviewStop[] {
+/**
+ * spotEvery … 自動で飛ばした所でも、このコマ数ごとに1回は止まる（抜き取り確認）。0 で止まらない、1 で毎コマ。
+ */
+export function reviewStops(c: Candidates, r: ReturnType<typeof retrack>, spotEvery = 0): ReviewStop[] {
   const fr = r.skel.frames;
   const reasonAt = (f: number): ReviewReason | null => {
     const st = fr[f].status || [];
@@ -227,6 +233,13 @@ export function reviewStops(c: Candidates, r: ReturnType<typeof retrack>): Revie
     if (a == null || b == null) return 'interpolated';
     const pa = cs[a], pb = cs[b];
     const h = (pa.h + pb.h) / 2;
+    // 前のコマから急に動いた（別の人へ飛び移った疑い）
+    for (const k of [0, 1] as const) {
+      const pi = f > 0 ? r.idx[k][f - 1] : null;
+      const prev = pi != null ? c.frames[f - 1]?.[pi] : null;
+      const cur = k === 0 ? pa : pb;
+      if (prev && Math.hypot(cur.cx - prev.cx, cur.cy - prev.cy) > JUMP * cur.h) return 'jump';
+    }
     if (Math.hypot(pa.cx - pb.cx, pa.cy - pb.cy) < CLOSE_PAIR * h) return 'close_pair';
     for (let j = 0; j < cs.length; j++) {
       if (j === a || j === b) continue;
@@ -237,11 +250,18 @@ export function reviewStops(c: Candidates, r: ReturnType<typeof retrack>): Revie
     return null;
   };
   const out: ReviewStop[] = [];
+  let since = 0;   // 最後に止まってから、自動で飛ばしたコマ数
   for (let f = 0; f < fr.length; f++) {
-    const why = reasonAt(f);
-    if (!why) continue;
+    let why = reasonAt(f);
+    if (!why) {
+      if (fr[f].status?.[0] === 'clinch' || spotEvery <= 0) continue;
+      if (++since < spotEvery) continue;
+      why = 'spot';
+    }
+    since = 0;
+    if (why === 'spot') { out.push({ start: f, end: f, reason: why }); continue; }   // 抜き取りはまとめない
     const last = out[out.length - 1];
-    if (last && last.end === f - 1) last.end = f;   // 続いている所は理由が変わっても1回にまとめる（最初の理由を見せる）
+    if (last && last.end === f - 1 && last.reason !== 'spot') last.end = f;   // 続いている所は理由が変わっても1回にまとめる（最初の理由を見せる）
     else out.push({ start: f, end: f, reason: why });
   }
   return out;
