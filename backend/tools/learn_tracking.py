@@ -54,6 +54,7 @@ except Exception:
     WORK = os.environ.get('KENDO_WORK') or (r'C:\kendo-temp' if os.name == 'nt' else os.path.expanduser('~/kendo-temp'))
 
 FPS = 10
+GOAL = 90.0        # 目標: 見ていない動画で、正しい率がこれ以上
 BAD_WEIGHT = 3.0
 SAME_PERSON = 0.3   # 体の中心が、体の高さのこの倍以内なら同じ人
 
@@ -270,6 +271,15 @@ def load_videos(fixed_dir, det_dir):
     return out, skipped
 
 
+def goal_line(c, where):
+    r = rates(c)['正しい率']
+    if r is None:
+        return
+    n = c['ok'] + c['swap'] + c['other'] + c['miss']
+    mark = '達成' if r >= GOAL else 'あと %.1f ポイント' % (GOAL - r)
+    print('\n【目標 %d%%（%s）】 %s%% → %s　（数えたコマ×選手: %d）' % (GOAL, where, r, mark, n))
+
+
 def show(title, total, per):
     r = rates(total)
     print('\n%s: 正しい %s%%　間違い（入れ替わり・別の人・出すぎ） %s%%　出ない %s%%' % (
@@ -330,12 +340,16 @@ def main():
         print('\n見ていない動画で: 元 正しい %s%% / 間違い %s%%  →  覚えた後 正しい %s%% / 間違い %s%%' % (
             rates(held_b)['正しい率'], rates(held_b)['間違い率'], rates(held_a)['正しい率'], rates(held_a)['間違い率']))
         print('（ここがよくなっていれば、新しい動画でもよくなる見込みがあります）')
+        goal_line(held_a, '覚えさせていない動画で')
+        if rates(held_a)['正しい率'] is not None and rates(held_a)['正しい率'] < GOAL:
+            print('  届かないときは: 直した動画を増やす（特に、間違いが多かった動画と似た撮り方・会場の動画）')
         return 0
 
     print('\nよくなる数値を探します（1本あたり数秒 × 試す回数。数分〜数十分かかります）')
     best, total = search(videos, current or DEFAULTS, rounds=a.rounds)
     _, per = evaluate(videos, best)
     show('覚えた後', total, per)
+    goal_line(total, '覚えさせた動画で。新しい動画での見込みは --check で測る')
 
     ref = cur_total if current else before
     if objective(total) <= objective(ref) or bad(total) > bad(ref):
