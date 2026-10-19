@@ -1221,6 +1221,61 @@ GLOBAL_SKIP_PENALTY = 0.05
 SINGLE_FILL_WINDOW = 15    # 単独補完で前後を探す範囲（フレーム）
 
 
+# ---- 人が直した骨格から学んだ「選手らしさ」（tools/learn_tracking.py が作る） ----
+# 学んだものが無ければ使わない（下の _is_men の決まりだけで動く）。
+PLAYER_MODEL = None        # {"features": [...], "mean": [...], "std": [...], "w": [...], "b": 0.0}
+PLAYER_PROB_MIN = 0.5      # これ以上「選手らしい」人だけを候補にする
+PLAYER_PROB_WEIGHT = 1.0   # 2人組を選ぶときに「選手らしさ」をどれだけ効かせるか
+
+PLAYER_FEATURES = ("h", "h_rel", "cx", "cy", "center_dist", "torso_v", "torso_none", "skin", "skin_none",
+                   "kconf", "wrist", "bare", "aspect", "joints_seen", "rank")
+
+
+def player_features(det, hmax, rank):
+    """選手らしさを決める材料。学ぶときと使うときで同じものを使う。"""
+    tv, sk = det.get("torso_v"), det.get("skin")
+    bb = det.get("bbox") or (0, 0, 0, 0)
+    w = max(0.0, bb[2] - bb[0])
+    js = det.get("joints") or {}
+    seen = sum(1 for j in js.values() if j and (j.get("visibility") or 0) > 0.3)
+    return {
+        "h": det.get("h", 0.0),
+        "h_rel": det.get("h", 0.0) / max(hmax, 1e-6),
+        "cx": det.get("cx", 0.5),
+        "cy": det.get("cy", 0.5),
+        "center_dist": det.get("center_dist", 0.0),
+        "torso_v": (tv if tv is not None else 100.0) / 255.0,
+        "torso_none": 1.0 if tv is None else 0.0,
+        "skin": sk if sk is not None else 0.0,
+        "skin_none": 1.0 if sk is None else 0.0,
+        "kconf": det.get("kconf") or 0.0,
+        "wrist": det.get("wrist") or 0.0,
+        "bare": 1.0 if det.get("bare") else 0.0,
+        "aspect": w / max(det.get("h", 0.0), 1e-6),
+        "joints_seen": seen / 13.0,
+        "rank": min(rank, 6) / 6.0,
+    }
+
+
+def player_prob(det, hmax, rank, model=None):
+    import math
+    m = model or PLAYER_MODEL
+    f = player_features(det, hmax, rank)
+    z = m["b"]
+    for k, mu, sd, w in zip(m["features"], m["mean"], m["std"], m["w"]):
+        z += w * (f.get(k, 0.0) - mu) / (sd or 1.0)
+    return 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z))))
+
+
+def _mark_player_prob(frame_dets):
+    """そのコマの全員に「選手らしさ」を付ける（学んだものがあるときだけ）。"""
+    if not PLAYER_MODEL or not frame_dets:
+        return
+    hmax = max(d["h"] for d in frame_dets)
+    for r, d in enumerate(sorted(frame_dets, key=lambda d: -d["h"])):
+        d["_pp"] = player_prob(d, hmax, r)
+
+
 def _is_men(det):
     """面（防具）をつけている人物か。審判・観客を解析対象から外すための判定。
 
@@ -1231,6 +1286,8 @@ def _is_men(det):
     実測では審判・観客が候補に残り、追跡が細切れになって取得率が
     39.7% → 3.0% まで悪化した。明るさの条件は妨害者を減らす役割を担っている。
     """
+    if PLAYER_MODEL and "_pp" in det:
+        return det["_pp"] >= PLAYER_PROB_MIN
     tv = det.get("torso_v")
     skin = det.get("skin")
     if tv is None or tv >= MEN_TORSO_MAX:
@@ -1258,7 +1315,23 @@ def _pair_emission(a, b, hmax):
         cost += (d - PAIR_DIST_MAX) * 10.0
     ratio = min(a["h"], b["h"]) / max(a["h"], b["h"], 1e-6)
     cost += (1.0 - ratio) * 2.0
+    if PLAYER_MODEL and "_pp" in a and "_pp" in b:
+        import math
+        cost += PLAYER_PROB_WEIGHT * (-math.log(max(a["_pp"], 1e-4)) - math.log(max(b["_pp"], 1e-4)))
     return cost
+
+
+# 見た目（胴体の色の分布）がどれだけ違えば別人とみなすかの重み。0 なら使わない。
+# 鍔迫り合いで重なったあと、位置と大きさだけでは P1・P2 が入れ替わることがある。
+# 人が直した骨格から tools/learn_tracking.py が決める。
+APPEAR_LINK_WEIGHT = 0.0
+
+
+def _appearance_sim(a, b):
+    pa, pb = a.get("appearance"), b.get("appearance")
+    if not pa or not pb or len(pa) != len(pb):
+        return None
+    return sum((x * y) ** 0.5 for x, y in zip(pa, pb) if x > 0 and y > 0)
 
 
 def _link_cost(prev, cand, gap, max_court_move=None):
@@ -1267,15 +1340,22 @@ def _link_cost(prev, cand, gap, max_court_move=None):
         return None
     bh = max(prev["h"], cand["h"], 1e-6)
     ratio = cand["h"] / max(prev["h"], 1e-6)
-    return _dist(prev, cand) / bh + abs(1.0 - ratio)
+    cost = _dist(prev, cand) / bh + abs(1.0 - ratio)
+    if APPEAR_LINK_WEIGHT > 0:
+        sim = _appearance_sim(prev, cand)
+        if sim is not None:
+            cost += APPEAR_LINK_WEIGHT * (1.0 - sim)
+    return cost
 
 
 def _men_candidates(assignments):
     """各フレームの候補を「面をつけた人物」に絞る。絞れない動画ではそのまま返す。"""
     men = []
     for frame in assignments:
+        _mark_player_prob(list(frame.values()))
         m = [(tid, det) for tid, det in frame.items() if _is_men(det)]
-        m.sort(key=lambda t: -t[1]["h"])
+        # 学んだ選手らしさがあれば、その高い順。無ければ手前（大きい）順
+        m.sort(key=lambda t: -t[1].get("_pp", 0.0) if PLAYER_MODEL else -t[1]["h"])
         men.append(m[:5])              # 手前の5人まで見れば足りる
     pairs = sum(1 for m in men if len(m) >= 2)
     if pairs >= len(assignments) * MEN_FILTER_MIN_RATIO:
@@ -1829,5 +1909,9 @@ def emit_frames(assignments, id_a, id_b, max_court_move=None, recovered=None):
 try:
     from learned_params import apply as _apply_learned
     LEARNED_PARAMS = _apply_learned(globals(), "tracking")
+    from learned_params import load as _load_learned
+    _pm = (_load_learned() or {}).get("player_model")
+    if isinstance(_pm, dict) and len(_pm.get("w") or []) == len(_pm.get("features") or []):
+        PLAYER_MODEL = _pm
 except Exception:  # 読めなくても、今までの数値で動かす
     LEARNED_PARAMS = {}

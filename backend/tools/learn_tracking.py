@@ -54,7 +54,7 @@ except Exception:
     WORK = os.environ.get('KENDO_WORK') or (r'C:\kendo-temp' if os.name == 'nt' else os.path.expanduser('~/kendo-temp'))
 
 FPS = 10
-GOAL = 90.0        # 目標: 見ていない動画で、正しい率がこれ以上
+GOAL = 95.0        # 目標: 見ていない動画で、正しい率がこれ以上
 BAD_WEIGHT = 3.0
 SAME_PERSON = 0.3   # 体の中心が、体の高さのこの倍以内なら同じ人
 
@@ -81,6 +81,11 @@ TUNABLE = {
         'BRIGHT_REF_MARGIN': (0.7, 0.85, 1.2, 1.4),
         'PLAYER_H_MIN': (0.6, 0.8, 1.25, 1.5),
         'PLAYER_H_MAX': (0.8, 0.9, 1.1, 1.25),
+        # 学んだ「選手らしさ」を使うときだけ効く
+        'PLAYER_PROB_MIN': (0.3, 0.6, 1.3, 1.6),
+        'PLAYER_PROB_WEIGHT': (0.3, 0.6, 1.6, 2.5),
+        # 見た目で同じ人を見分ける重み。元は 0（使わない）なので、倍率ではなく値そのものを試す
+        'APPEAR_LINK_WEIGHT': (0.0, 0.5, 1.0, 2.0, 4.0),
     },
     'stabilize': {
         'OVERLAP_IOU': (0.7, 0.85, 1.2, 1.4),
@@ -91,12 +96,17 @@ TUNABLE = {
 }
 # 意味のある範囲に収める（例: 大きさの比は 1 未満）
 CLAMP = {'PAIR_SIZE_MIN': (0.2, 0.95), 'MEN_SKIN_MAX': (0.01, 0.9), 'OVERLAP_IOU': (0.05, 0.9),
-         'IOU_MATCH_THR': (0.02, 0.9), 'PLAYER_H_MIN': (0.02, 0.5), 'PLAYER_H_MAX': (0.2, 1.0)}
+         'IOU_MATCH_THR': (0.02, 0.9), 'PLAYER_PROB_MIN': (0.03, 0.95), 'PLAYER_PROB_WEIGHT': (0.0, 10.0), 'PLAYER_H_MIN': (0.02, 0.5), 'PLAYER_H_MAX': (0.2, 1.0)}
 MODULES = {'tracking': tracking, 'stabilize': stabilize}
 DEFAULTS = {sec: {k: getattr(MODULES[sec], k) for k in names} for sec, names in TUNABLE.items()}
 
 
+ABSOLUTE = {'APPEAR_LINK_WEIGHT'}   # 倍率ではなく、この値そのものを試す
+
+
 def scaled(name, base, s):
+    if name in ABSOLUTE:
+        return float(s)
     if isinstance(base, tuple):
         return tuple(round(x ** s, 4) for x in base)   # 1 をはさむ範囲を、log で広げる／狭める
     v = base * s
@@ -106,9 +116,94 @@ def scaled(name, base, s):
 
 
 def set_params(params):
+    """params: {"tracking": {...}, "stabilize": {...}, "model": 学んだ選手らしさ or 無し}"""
+    tracking.PLAYER_MODEL = params.get('model')
     for sec, vals in params.items():
-        for k, v in vals.items():
-            setattr(MODULES[sec], k, v)
+        if sec in MODULES:
+            for k, v in vals.items():
+                setattr(MODULES[sec], k, v)
+
+
+def copy_params(p):
+    return {x: (dict(y) if x in MODULES else y) for x, y in p.items()}
+
+
+# ---- 「選手らしさ」を学ぶ（ロジスティック回帰） ----
+# AIが見つけた全員のうち、人が P1・P2 とした人を「選手」、それ以外（審判・観客・別の試合）を「選手でない」として学ぶ。
+
+def player_dataset(videos):
+    X, y = [], []
+    for v in videos:
+        per_frame = pickle.loads(v['det'])['per_frame']
+        for i, tf in enumerate(v['truth']):
+            if i >= len(per_frame) or _status(tf, 0) == 'clinch':
+                continue
+            if 'interpolated' in ((tf or {}).get('status') or []):
+                continue
+            dets = per_frame[i]
+            if not dets:
+                continue
+            truth = [_pose(tf, k) for k in (0, 1) if _pose(tf, k) is not None]
+            hmax = max(d['h'] for d in dets)
+            for r, d in enumerate(sorted(dets, key=lambda d: -d['h'])):
+                f = tracking.player_features(d, hmax, r)
+                X.append([f[k] for k in tracking.PLAYER_FEATURES])
+                y.append(1.0 if any(_near(d.get('joints') or {}, t) for t in truth) else 0.0)
+    return X, y
+
+
+def train_player_model(videos, l2=1e-2, iters=400):
+    import numpy as np
+    X, y = player_dataset(videos)
+    if not X:
+        return None
+    X, y = np.array(X, float), np.array(y, float)
+    if y.sum() < 10 or (1 - y).sum() < 10:
+        return None
+    mu, sd = X.mean(0), X.std(0)
+    sd[sd < 1e-6] = 1.0
+    Z = (X - mu) / sd
+    # 選手と選手でない人の数をそろえて学ぶ（選手でない人の方がずっと多いため）
+    wpos, wneg = 0.5 / y.mean(), 0.5 / (1 - y.mean())
+    sw = np.where(y > 0.5, wpos, wneg)
+    w, b = np.zeros(Z.shape[1]), 0.0
+    for _ in range(iters):   # ニュートン法（数十回で収まる）
+        p = 1 / (1 + np.exp(-np.clip(Z @ w + b, -30, 30)))
+        g = Z.T @ (sw * (p - y)) / len(y) + l2 * w
+        gb = float(np.sum(sw * (p - y)) / len(y))
+        r = sw * p * (1 - p) / len(y)
+        H = (Z * r[:, None]).T @ Z + l2 * np.eye(Z.shape[1])
+        step = np.linalg.solve(H, g)
+        w -= step
+        b -= gb / max(float(r.sum()), 1e-9)
+        if np.abs(step).max() < 1e-6:
+            break
+    p = 1 / (1 + np.exp(-np.clip(Z @ w + b, -30, 30)))
+    acc = float(((p >= 0.5) == (y > 0.5)).mean())
+    return {'features': list(tracking.PLAYER_FEATURES), 'mean': [round(float(x), 6) for x in mu],
+            'std': [round(float(x), 6) for x in sd], 'w': [round(float(x), 6) for x in w], 'b': round(float(b), 6),
+            'trained_on': len(y), 'players': int(y.sum()), 'train_acc': round(acc, 4)}
+
+
+def with_model_if_better(videos, start, model, log=print):
+    """出発点を選ぶ。「選手らしさ」と「見た目で見分ける重み」は、片方ずつでは効かず
+    両方そろって効くことがある（1つずつ動かす探し方では見つからない）ので、組み合わせで試す。"""
+    best, best_t = start, evaluate(videos, start)[0]
+    log('    そのまま: 正しい %s%% / 間違い %s%%' % (rates(best_t)['正しい率'], rates(best_t)['間違い率']))
+    for use_model in ((False, True) if model else (False,)):
+        for aw in TUNABLE['tracking']['APPEAR_LINK_WEIGHT']:
+            trial = copy_params(start)
+            trial['tracking']['APPEAR_LINK_WEIGHT'] = float(aw)
+            if use_model:
+                trial['model'] = model
+            else:
+                trial.pop('model', None)
+            t, _ = evaluate(videos, trial)
+            if objective(t) > objective(best_t) and bad(t) <= bad(best_t):
+                best, best_t = trial, t
+                log('    選手らしさ %s・見た目の重み %s: 正しい %s%% / 間違い %s%%' % (
+                    '使う' if use_model else '使わない', aw, rates(t)['正しい率'], rates(t)['間違い率']))
+    return best, best_t
 
 
 # ---- 自動の骨格分析（main.py と同じ順。recover_missing は動画が要るので使わない） ----
@@ -203,15 +298,40 @@ def rates(c):
     }
 
 
-def evaluate(videos, params):
+# ---- PCの複数のコアで、動画ごとに同時に測る ----
+POOL = None
+_WORKER_VIDEOS = {}
+
+
+def _worker_init(fixed_dir, det_dir):
+    global _WORKER_VIDEOS
+    vs, _ = load_videos(fixed_dir, det_dir)
+    _WORKER_VIDEOS = {v['stem']: v for v in vs}
+
+
+def _measure_one(args):
+    stem, params = args
+    v = _WORKER_VIDEOS[stem]
     set_params(params)
+    try:
+        return stem, compare(run_auto(v['det']), v['truth']), None
+    except Exception as e:  # 1本壊れていても、ほかで続ける
+        return stem, {'ok': 0, 'swap': 0, 'other': 0, 'extra': 0, 'miss': 0}, str(e)
+
+
+def evaluate(videos, params):
     per = {}
-    for v in videos:
-        try:
-            per[v['stem']] = compare(run_auto(v['det']), v['truth'])
-        except Exception as e:  # 1本壊れていても、ほかで続ける
-            print('  ! %s: 測れませんでした（%s）' % (v['stem'], e))
-            per[v['stem']] = {'ok': 0, 'swap': 0, 'other': 0, 'extra': 0, 'miss': 0}
+    if POOL is not None:
+        res = POOL.map(_measure_one, [(v['stem'], params) for v in videos])
+    else:
+        for v in videos:
+            _WORKER_VIDEOS.setdefault(v['stem'], v)
+        res = [_measure_one((v['stem'], params)) for v in videos]
+    for stem, c, err in res:
+        if err:
+            print('  ! %s: 測れませんでした（%s）' % (stem, err))
+        per[stem] = c
+    set_params(params)
     total = {}
     for c in per.values():
         total = add(total, c)
@@ -220,7 +340,7 @@ def evaluate(videos, params):
 
 def search(videos, start, rounds=2, log=print):
     """1つずつ数値を動かして、よくなる方へ進める（座標降下）。"""
-    best = {s: dict(v) for s, v in start.items()}
+    best = copy_params(start)
     best_total, _ = evaluate(videos, best)
     best_obj = objective(best_total)
     for r in range(rounds):
@@ -229,7 +349,9 @@ def search(videos, start, rounds=2, log=print):
             for name, scales in names.items():
                 base = best[sec][name]
                 for s in scales:
-                    trial = {x: dict(y) for x, y in best.items()}
+                    if name.startswith('PLAYER_PROB') and not best.get('model'):
+                        continue   # 選手らしさを使っていないときは、動かしても変わらない
+                    trial = copy_params(best)
                     trial[sec][name] = scaled(name, base, s)
                     if trial[sec][name] == base:
                         continue
@@ -297,6 +419,8 @@ def main():
     ap.add_argument('--measure', action='store_true', help='測るだけ')
     ap.add_argument('--check', action='store_true', help='1本ずつ外して、外した動画でもよくなるか確かめる')
     ap.add_argument('--rounds', type=int, default=2)
+    ap.add_argument('--folds', type=int, default=5, help='--check で、動画をいくつのグループに分けて確かめるか')
+    ap.add_argument('--jobs', type=int, default=0, help='同時に測る数（0 = PCのコア数）')
     a = ap.parse_args()
 
     videos, skipped = load_videos(a.fixed, a.det)
@@ -306,6 +430,12 @@ def main():
         print('正解の骨格がありません。/label/fix で直して書き出したファイルを %s に入れてください。' % a.fixed)
         return 1
     print('正解の骨格: %d本' % len(videos))
+    global POOL
+    jobs = a.jobs or os.cpu_count() or 1
+    if jobs > 1 and len(videos) > 1:
+        import multiprocessing as mp
+        POOL = mp.Pool(min(jobs, len(videos)), initializer=_worker_init, initargs=(a.fixed, a.det))
+        print('同時に測る数: %d' % min(jobs, len(videos)))
 
     before, per_before = evaluate(videos, DEFAULTS)
     show('元の数値', before, per_before)
@@ -316,6 +446,8 @@ def main():
             current = {s: {**DEFAULTS[s], **{k: (tuple(v) if isinstance(DEFAULTS[s].get(k), tuple) else v)
                                              for k, v in (saved.get(s) or {}).items() if k in DEFAULTS[s]}}
                        for s in DEFAULTS}
+            if saved.get('player_model'):
+                current['model'] = saved['player_model']
             cur_total, cur_per = evaluate(videos, current)
             show('いま使っている覚えた数値', cur_total, cur_per)
         except Exception as e:
@@ -328,15 +460,21 @@ def main():
         if len(videos) < 2:
             print('確かめるには、正解が2本以上いります')
             return 1
-        print('\n1本ずつ外して確かめます（時間がかかります）')
+        k = max(2, min(a.folds, len(videos)))
+        print('\n動画を %d グループに分け、1グループずつ外して覚えさせ、外した動画で測ります（時間がかかります）' % k)
         held_b, held_a = {}, {}
-        for i, v in enumerate(videos):
-            rest = videos[:i] + videos[i + 1:]
-            p, _ = search(rest, DEFAULTS, rounds=1, log=lambda *_: None)
-            held_b = add(held_b, evaluate([v], DEFAULTS)[0])
-            held_a = add(held_a, evaluate([v], p)[0])
-            print('  %s  元 %s%% → 覚えた後 %s%%（この動画は覚えさせていない）' % (
-                v['stem'][:40], rates(evaluate([v], DEFAULTS)[0])['正しい率'], rates(evaluate([v], p)[0])['正しい率']))
+        for g in range(k):
+            test = [v for i, v in enumerate(videos) if i % k == g]
+            rest = [v for i, v in enumerate(videos) if i % k != g]
+            start, _ = with_model_if_better(rest, DEFAULTS, train_player_model(rest), log=lambda *_: None)
+            p, _ = search(rest, start, rounds=1, log=lambda *_: None)
+            _, pb = evaluate(test, DEFAULTS)
+            _, pa = evaluate(test, p)
+            for v in test:
+                held_b = add(held_b, pb[v['stem']])
+                held_a = add(held_a, pa[v['stem']])
+                print('  %s  元 %s%% → 覚えた後 %s%%（この動画は覚えさせていない）' % (
+                    v['stem'][:40], rates(pb[v['stem']])['正しい率'], rates(pa[v['stem']])['正しい率']))
         print('\n見ていない動画で: 元 正しい %s%% / 間違い %s%%  →  覚えた後 正しい %s%% / 間違い %s%%' % (
             rates(held_b)['正しい率'], rates(held_b)['間違い率'], rates(held_a)['正しい率'], rates(held_a)['間違い率']))
         print('（ここがよくなっていれば、新しい動画でもよくなる見込みがあります）')
@@ -345,8 +483,21 @@ def main():
             print('  届かないときは: 直した動画を増やす（特に、間違いが多かった動画と似た撮り方・会場の動画）')
         return 0
 
+    print('\n「選手らしさ」を学びます（人が P1・P2 にした人＝選手、それ以外＝選手でない）')
+    model = train_player_model(videos)
+    if model:
+        print('    学んだ人数: %d（うち選手 %d）　見分けの正しさ %.1f%%' % (
+            model['trained_on'], model['players'], 100 * model['train_acc']))
+    else:
+        print('    正解が少なすぎて学べませんでした')
+    start = current or DEFAULTS
+    if current and current.get('model'):
+        start = copy_params(current)
+        start.pop('model')
+    start, _ = with_model_if_better(videos, start, model)
+
     print('\nよくなる数値を探します（1本あたり数秒 × 試す回数。数分〜数十分かかります）')
-    best, total = search(videos, current or DEFAULTS, rounds=a.rounds)
+    best, total = search(videos, start, rounds=a.rounds)
     _, per = evaluate(videos, best)
     show('覚えた後', total, per)
     goal_line(total, '覚えさせた動画で。新しい動画での見込みは --check で測る')
@@ -356,7 +507,9 @@ def main():
         print('\nよくならなかったので、保存しません。')
         return 0
     changed = {s: {k: (list(v) if isinstance(v, tuple) else v) for k, v in best[s].items() if v != DEFAULTS[s][k]}
-               for s in best}
+               for s in best if s in MODULES}
+    if best.get('model'):
+        changed['player_model'] = best['model']
     if os.path.exists(OUT_PATH):
         os.replace(OUT_PATH, OUT_PATH + '.bak')
     meta = {
