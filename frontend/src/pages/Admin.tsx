@@ -32,6 +32,35 @@ const TAB_OFF = 'bg-white/80 border-[#ddd2bf] text-stone-700 hover:bg-white hove
 const AGE_LABELS: Record<string, string> = { adult: '大人', child: '子供', unknown: '未設定' };
 const TECH_LABELS: Record<string, string> = { men: '面', kote: '小手', do: '胴', tsuki: '突き', unknown: '未設定' };
 
+// Base44 をやめる前に、全部のデータを手元に残すための書き出し（表ごとに 200 件ずつ取り出してまとめる）
+const EXPORT_ENTITIES = ['User', 'Player', 'Analysis', 'Proposal', 'ReferenceVideo', 'UserVideo'];
+
+async function exportAllData(onProgress: (text: string) => void) {
+  const out: Record<string, any[]> = {};
+  for (const entity of EXPORT_ENTITIES) {
+    const rows: any[] = [];
+    for (let skip = 0; skip < 100000; skip += 200) {
+      onProgress(`${entity}: ${rows.length} 件…`);
+      const page = await callAdmin('exportPage', { entity, skip });
+      rows.push(...(page?.rows || []));
+      if (page?.done || !page?.rows?.length) break;
+    }
+    out[entity] = rows;
+  }
+  const counts = Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.length]));
+  const body = { kind: 'base44_export', exported_at: new Date().toISOString(), counts, data: out };
+  const blob = new Blob([JSON.stringify(body)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `kendo-base44-全データ_${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return counts;
+}
+
 function callAdmin(action: string, params: Record<string, any> = {}) {
   const password = sessionStorage.getItem(SESSION_KEY) || '';
   return base44.functions.invoke('adminData', { password, action, ...params });
@@ -97,6 +126,7 @@ export default function Admin() {
 
   const [tab, setTab] = useState('dashboard');
   const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState('');   // 全データ書き出しの途中経過
   const [stats, setStats] = useState<any>(null);
   const [users, setUsers] = useState<any>(null);
   const [analyses, setAnalyses] = useState<any[] | null>(null);
@@ -231,10 +261,27 @@ export default function Admin() {
           <ShieldCheck className="h-6 w-6 text-brand-600 shrink-0" />
           <h1 className="text-2xl font-bold text-stone-900 truncate">管理者ページ</h1>
         </div>
-        <Button variant="outline" size="sm" onClick={lock} className="gap-1.5 shrink-0">
-          <LogOut className="h-4 w-4" />
-          ロックする
-        </Button>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button variant="outline" size="sm" disabled={!!exporting} className="gap-1.5"
+            onClick={async () => {
+              setExporting('準備しています…');
+              try {
+                const c = await exportAllData(setExporting);
+                toast({ title: '全データを書き出しました', description: Object.entries(c).map(([k, n]) => `${k} ${n}件`).join(' / ') });
+              } catch (err: any) {
+                toast({ title: `書き出せませんでした: ${errText(err)}`, variant: 'destructive' });
+              } finally {
+                setExporting('');
+              }
+            }}>
+            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            {exporting || '全データを書き出す（保存用）'}
+          </Button>
+          <Button variant="outline" size="sm" onClick={lock} className="gap-1.5">
+            <LogOut className="h-4 w-4" />
+            ロックする
+          </Button>
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-2">

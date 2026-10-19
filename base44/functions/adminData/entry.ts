@@ -7,6 +7,7 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
 // list() の既定 limit は 50。明示しないと51件目以降が黙って消えるので必ず渡す。
 const PAGE = 500;
 const MAX_ROWS = 20000;
+const EXPORT_PAGE = 200;
 
 // 分析はメタデータだけあれば足りる。score_details / timeseries_data / practice_menu は
 // 巨大なJSON文字列なので取得しない。
@@ -87,7 +88,7 @@ Deno.serve(async (req) => {
       );
     }
 
-    const { password, action, analysis_id } = await req.json();
+    const { password, action, analysis_id, entity, skip } = await req.json();
     if (typeof password !== 'string' || !secretsMatch(password, expected)) {
       return Response.json({ error: '合い言葉が違います' }, { status: 401 });
     }
@@ -180,6 +181,17 @@ Deno.serve(async (req) => {
       return Response.json({
         analyses: analyses.map((a) => ({ ...a, performed_or_created: when(a) })),
       });
+    }
+
+    // Base44 から移すための書き出し。表ごとに少しずつ（1回 200 件）全項目を返す。
+    // 1回で全部返すと、分析の大きな項目（score_details など）で応答が大きくなりすぎるため
+    if (action === 'exportPage') {
+      const ALLOWED = ['Analysis', 'Player', 'Proposal', 'ReferenceVideo', 'UserVideo', 'User'];
+      if (!ALLOWED.includes(entity)) return Response.json({ error: `書き出せない表: ${entity}` }, { status: 400 });
+      const n = Math.max(0, Number(skip) || 0);
+      const fields = entity === 'User' ? ['id', 'email', 'full_name', 'role', 'created_date', 'updated_date'] : undefined;
+      const rows = await svc[entity].list('created_date', EXPORT_PAGE, n, fields);
+      return Response.json({ entity, skip: n, rows: rows || [], done: !rows || rows.length < EXPORT_PAGE });
     }
 
     return Response.json({ error: `未知の action: ${action}` }, { status: 400 });
