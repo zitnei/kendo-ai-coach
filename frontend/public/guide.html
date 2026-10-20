@@ -2,6 +2,10 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8" />
+<script>
+// ログインしてから使い方を見てもらう（ログインしていなければログイン画面へ）
+try { if (!localStorage.getItem("kendo_token")) location.replace("/login"); } catch (e) {}
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>剣道AIコーチ ver10.15｜使い方ガイド</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />

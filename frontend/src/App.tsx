@@ -37,10 +37,11 @@ import LabelTeacher from '@/pages/LabelTeacher';
 import LabelFix from '@/pages/LabelFix';
 import Proposals from '@/pages/Proposals';
 
-// 最初の画面は使い方ガイド（public/guide.html）。/ にアクセスしたらガイドへ。
+// 最初はログイン画面。ログインしていれば使い方ガイド（public/guide.html）へ。
 const GuideRedirect = () => {
-  useEffect(() => { window.location.replace('/guide.html'); }, []);
-  return null;
+  const { isAuthenticated } = useAuth();
+  useEffect(() => { if (isAuthenticated) window.location.replace('/guide.html'); }, [isAuthenticated]);
+  return isAuthenticated ? null : <Navigate to="/login" replace />;
 };
 
 const AuthenticatedApp = () => {

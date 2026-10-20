@@ -23,7 +23,7 @@ export default function Login() {
     setLoading(true);
     try {
       signedIn(await auth.login(email, password));
-      navigate('/home');
+      window.location.href = '/guide.html';
     } catch (err: any) {
       setError(err.message || 'ログインできませんでした');
     } finally {
@@ -42,7 +42,7 @@ export default function Login() {
         return;
       }
       signedIn(r.user);
-      navigate('/home');
+      window.location.href = '/guide.html';
     } catch (err: any) {
       setError(err.message || 'Google でログインできませんでした');
     }
