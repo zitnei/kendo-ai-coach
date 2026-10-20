@@ -1,0 +1,797 @@
+"""ログインとデータの保存（Base44 の代わりに VPS で持つ）。
+
+立場（role）は4つ。見える範囲:
+    admin  … すべて。管理者ページ（利用者・家族・スタッフの担当）を使える
+    staff  … 管理者が割り当てた「担当の選手」と、その選手の分析だけ
+    parent … 自分の家族（家族コードでつながった親・子ども）の選手と分析だけ
+    child  … 同じく自分の家族の分だけ（他の家族は一切見えない）
+
+家族: 親か子どもが登録すると、家族コード（例 K7Q3-XP9M）が付く。もう一方が登録のときに
+そのコードを入れると、同じ家族になる。管理者・スタッフは家族に入らない。
+
+保存先: SQLite（KENDO_DATA_DIR/app.db、既定 /root/kendo-data）。選手・分析などの中身は
+画面がもともと Base44 に保存していた形（JSON）のまま data 列に入れ、見える範囲を決める列
+（family_id・player_id・created_by）だけを別に持つ。画面の作りをほとんど変えずに移せる。
+
+ログインの印: ランダムな長い文字列（トークン）。画面は Authorization: Bearer <トークン> で送る。
+サーバーにはトークンそのものではなく SHA-256 だけを保存する（DB が漏れても使えない）。
+パスワードは PBKDF2-SHA256（20万回）で保存する。
+
+環境変数（/etc/kendo-backend.env）:
+    KENDO_DATA_DIR       データの置き場所
+    KENDO_ADMIN_EMAILS   最初から管理者にするメール（カンマ区切り）
+    GOOGLE_CLIENT_ID     Google ログインを使うときの クライアントID（無ければ Google ログインは出さない）
+    SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASSWORD / MAIL_FROM
+                         パスワード再設定のメールを送るとき（無ければ再設定メールは送らない）
+    APP_URL              メールに載せる画面のアドレス（既定 https://ai-coach.saishikan.com）
+"""
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import smtplib
+import sqlite3
+import threading
+import time
+import urllib.parse
+import urllib.request
+import uuid
+from contextlib import contextmanager
+from email.mime.text import MIMEText
+from typing import Optional
+
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
+
+DATA_DIR = os.environ.get("KENDO_DATA_DIR", "/root/kendo-data")
+DB_PATH = os.path.join(DATA_DIR, "app.db")
+UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
+ADMIN_EMAILS = {e.strip().lower() for e in os.environ.get("KENDO_ADMIN_EMAILS", "").split(",") if e.strip()}
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+APP_URL = os.environ.get("APP_URL", "https://ai-coach.saishikan.com").rstrip("/")
+
+SESSION_DAYS = 60
+RESET_MINUTES = 60
+PBKDF2_ROUNDS = 200_000
+MAX_UPLOAD = 300 * 1024 * 1024
+ROLES = ("admin", "staff", "parent", "child")
+
+router = APIRouter(prefix="/api")
+_lock = threading.Lock()
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS families (
+  id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL, password_hash TEXT, google_sub TEXT UNIQUE,
+  family_id TEXT REFERENCES families(id), created_at TEXT NOT NULL, last_login TEXT
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at REAL NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS password_resets (
+  token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS players (
+  id TEXT PRIMARY KEY, family_id TEXT, user_id TEXT, created_by TEXT,
+  data TEXT NOT NULL, created_date TEXT NOT NULL, updated_date TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS analyses (
+  id TEXT PRIMARY KEY, family_id TEXT, player_id TEXT, created_by TEXT,
+  data TEXT NOT NULL, created_date TEXT NOT NULL, updated_date TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reference_videos (
+  id TEXT PRIMARY KEY, created_by TEXT, data TEXT NOT NULL, created_date TEXT NOT NULL, updated_date TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS proposals (
+  id TEXT PRIMARY KEY, created_by TEXT, data TEXT NOT NULL, created_date TEXT NOT NULL, updated_date TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS staff_players (
+  staff_id TEXT NOT NULL, player_id TEXT NOT NULL, PRIMARY KEY (staff_id, player_id)
+);
+CREATE INDEX IF NOT EXISTS players_family ON players(family_id);
+CREATE INDEX IF NOT EXISTS analyses_family ON analyses(family_id);
+CREATE INDEX IF NOT EXISTS analyses_player ON analyses(player_id);
+"""
+
+
+def now_iso() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) + ".000Z"
+
+
+@contextmanager
+def db():
+    """使うたびに開いて、終わったら確定して閉じる（途中で失敗したら取り消す）。"""
+    os.makedirs(DATA_DIR, exist_ok=True)
+    c = sqlite3.connect(DB_PATH, timeout=30)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA foreign_keys = ON")
+    c.execute("PRAGMA journal_mode = WAL")
+    try:
+        yield c
+        c.commit()
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        c.close()
+
+
+def init_db() -> None:
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    with db() as c:
+        c.executescript(SCHEMA)
+
+
+# ---- パスワード・トークン ----
+
+def hash_password(pw: str) -> str:
+    salt = secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, PBKDF2_ROUNDS)
+    return f"pbkdf2${PBKDF2_ROUNDS}${salt.hex()}${dk.hex()}"
+
+
+def check_password(pw: str, stored: Optional[str]) -> bool:
+    try:
+        _, rounds, salt, dk = (stored or "").split("$")
+        got = hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), int(rounds))
+        return hmac.compare_digest(got.hex(), dk)
+    except Exception:
+        return False
+
+
+def sha(s: str) -> str:
+    return hashlib.sha256(s.encode()).hexdigest()
+
+
+def new_family_code() -> str:
+    # 読み間違えやすい文字（0/O・1/I/L）は使わない
+    alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+    raw = "".join(secrets.choice(alphabet) for _ in range(8))
+    return raw[:4] + "-" + raw[4:]
+
+
+def norm_code(code: str) -> str:
+    c = re.sub(r"[^A-Za-z0-9]", "", code or "").upper()
+    return c[:4] + "-" + c[4:] if len(c) == 8 else ""
+
+
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+# 同じメールへのログイン失敗が続いたら、しばらく受け付けない（総当たり対策）
+_fail: dict = {}
+
+
+def _too_many(email: str) -> bool:
+    n, until = _fail.get(email, (0, 0))
+    return until > time.time()
+
+
+def _note_fail(email: str) -> None:
+    n, _ = _fail.get(email, (0, 0))
+    n += 1
+    _fail[email] = (n, time.time() + 60 * min(30, 2 ** max(0, n - 5)) if n >= 5 else 0)
+
+
+# ---- 利用者の形 ----
+
+def public_user(u: sqlite3.Row, c: sqlite3.Connection) -> dict:
+    fam = None
+    if u["family_id"]:
+        f = c.execute("SELECT code FROM families WHERE id=?", (u["family_id"],)).fetchone()
+        fam = f["code"] if f else None
+    return {
+        "id": u["id"], "email": u["email"], "full_name": u["name"], "name": u["name"],
+        "role": u["role"], "family_id": u["family_id"], "family_code": fam,
+        "has_password": bool(u["password_hash"]), "has_google": bool(u["google_sub"]),
+        "created_date": u["created_at"],
+    }
+
+
+def issue_session(c: sqlite3.Connection, user_id: str) -> str:
+    token = secrets.token_urlsafe(32)
+    c.execute("INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)",
+              (sha(token), user_id, time.time() + SESSION_DAYS * 86400, now_iso()))
+    c.execute("UPDATE users SET last_login=? WHERE id=?", (now_iso(), user_id))
+    c.execute("DELETE FROM sessions WHERE expires_at < ?", (time.time(),))
+    return token
+
+
+def current_user(request: Request) -> dict:
+    auth = request.headers.get("authorization", "")
+    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    if not token:
+        raise HTTPException(401, "ログインしてください")
+    with db() as c:
+        s = c.execute("SELECT user_id, expires_at FROM sessions WHERE token_hash=?", (sha(token),)).fetchone()
+        if not s or s["expires_at"] < time.time():
+            raise HTTPException(401, "ログインの期限が切れました。もう一度ログインしてください")
+        u = c.execute("SELECT * FROM users WHERE id=?", (s["user_id"],)).fetchone()
+        if not u:
+            raise HTTPException(401, "利用者が見つかりません")
+        out = public_user(u, c)
+        out["_token_hash"] = sha(token)
+        return out
+
+
+def require_admin(user: dict = Depends(current_user)) -> dict:
+    if user["role"] != "admin":
+        raise HTTPException(403, "管理者だけが使えます")
+    return user
+
+
+def _create_user(c, email, name, role, password=None, google_sub=None, family_code=None) -> sqlite3.Row:
+    email = (email or "").strip().lower()
+    if not EMAIL_RE.match(email):
+        raise HTTPException(400, "メールアドレスの形が正しくありません")
+    if c.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
+        raise HTTPException(409, "このメールアドレスはもう登録されています。ログインしてください")
+    if email in ADMIN_EMAILS:
+        role = "admin"
+    elif role not in ("parent", "child"):
+        raise HTTPException(400, "登録できるのは「親」か「子ども（選手）」です")
+    fam_id = None
+    if role in ("parent", "child"):
+        code = norm_code(family_code or "")
+        if family_code and not code:
+            raise HTTPException(400, "家族コードは「ABCD-EFGH」のような8文字です")
+        if code:
+            f = c.execute("SELECT id FROM families WHERE code=?", (code,)).fetchone()
+            if not f:
+                raise HTTPException(404, "その家族コードは見つかりません。親（または子ども）の画面に出ているコードを確かめてください")
+            fam_id = f["id"]
+        else:
+            fam_id = uuid.uuid4().hex
+            c.execute("INSERT INTO families(id,code,created_at) VALUES(?,?,?)", (fam_id, new_family_code(), now_iso()))
+    uid = uuid.uuid4().hex
+    c.execute("INSERT INTO users(id,email,name,role,password_hash,google_sub,family_id,created_at) VALUES(?,?,?,?,?,?,?,?)",
+              (uid, email, (name or "").strip()[:60], role, hash_password(password) if password else None,
+               google_sub, fam_id, now_iso()))
+    # 子ども（選手）は、登録した時点で自分の選手カードを1枚持つ
+    if role == "child":
+        pid = uuid.uuid4().hex
+        c.execute("INSERT INTO players(id,family_id,user_id,created_by,data,created_date,updated_date) VALUES(?,?,?,?,?,?,?)",
+                  (pid, fam_id, uid, uid, json.dumps({"name": (name or "").strip()}, ensure_ascii=False), now_iso(), now_iso()))
+    return c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+
+
+# ---- ログイン ----
+
+@router.get("/auth/config")
+def auth_config():
+    return {"google_client_id": GOOGLE_CLIENT_ID or None, "mail_enabled": bool(os.environ.get("SMTP_HOST"))}
+
+
+@router.post("/auth/register")
+async def register(request: Request):
+    b = await request.json()
+    pw = str(b.get("password") or "")
+    if len(pw) < 8:
+        raise HTTPException(400, "パスワードは8文字以上にしてください")
+    with _lock, db() as c:
+        u = _create_user(c, b.get("email"), b.get("name") or "", b.get("role") or "", password=pw,
+                         family_code=b.get("family_code"))
+        token = issue_session(c, u["id"])
+        return {"token": token, "user": public_user(u, c)}
+
+
+@router.post("/auth/login")
+async def login(request: Request):
+    b = await request.json()
+    email = str(b.get("email") or "").strip().lower()
+    if _too_many(email):
+        raise HTTPException(429, "失敗が続いたため、しばらく待ってからお試しください")
+    with db() as c:
+        u = c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+        if not u or not check_password(str(b.get("password") or ""), u["password_hash"]):
+            _note_fail(email)
+            raise HTTPException(401, "メールアドレスかパスワードが違います")
+        _fail.pop(email, None)
+        if email in ADMIN_EMAILS and u["role"] != "admin":
+            c.execute("UPDATE users SET role='admin' WHERE id=?", (u["id"],))
+            u = c.execute("SELECT * FROM users WHERE id=?", (u["id"],)).fetchone()
+        return {"token": issue_session(c, u["id"]), "user": public_user(u, c)}
+
+
+def _verify_google(id_token: str) -> dict:
+    if not GOOGLE_CLIENT_ID:
+        raise HTTPException(400, "Google ログインはまだ使えません")
+    url = "https://oauth2.googleapis.com/tokeninfo?" + urllib.parse.urlencode({"id_token": id_token})
+    try:
+        with urllib.request.urlopen(url, timeout=10) as r:
+            info = json.loads(r.read().decode())
+    except Exception:
+        raise HTTPException(401, "Google の確認に失敗しました")
+    if info.get("aud") != GOOGLE_CLIENT_ID or info.get("email_verified") not in ("true", True):
+        raise HTTPException(401, "Google の確認に失敗しました")
+    return info
+
+
+@router.post("/auth/google")
+async def google_login(request: Request):
+    b = await request.json()
+    info = _verify_google(str(b.get("id_token") or ""))
+    email = str(info.get("email") or "").lower()
+    with _lock, db() as c:
+        u = c.execute("SELECT * FROM users WHERE google_sub=? OR email=?", (info["sub"], email)).fetchone()
+        if u:
+            if not u["google_sub"]:
+                c.execute("UPDATE users SET google_sub=? WHERE id=?", (info["sub"], u["id"]))
+        else:
+            if not b.get("role") and email not in ADMIN_EMAILS:
+                # 初めての人は、親か子どもかを選んでもらってから登録する
+                return {"need_register": True, "email": email, "name": info.get("name") or ""}
+            u = _create_user(c, email, b.get("name") or info.get("name") or "", b.get("role") or "",
+                             google_sub=info["sub"], family_code=b.get("family_code"))
+        u = c.execute("SELECT * FROM users WHERE id=?", (u["id"],)).fetchone()
+        return {"token": issue_session(c, u["id"]), "user": public_user(u, c)}
+
+
+@router.get("/auth/me")
+def me(user: dict = Depends(current_user)):
+    return {k: v for k, v in user.items() if not k.startswith("_")}
+
+
+@router.post("/auth/logout")
+def logout(user: dict = Depends(current_user)):
+    with db() as c:
+        c.execute("DELETE FROM sessions WHERE token_hash=?", (user["_token_hash"],))
+    return {"ok": True}
+
+
+@router.post("/auth/profile")
+async def update_profile(request: Request, user: dict = Depends(current_user)):
+    b = await request.json()
+    with db() as c:
+        if "name" in b:
+            c.execute("UPDATE users SET name=? WHERE id=?", (str(b["name"]).strip()[:60], user["id"]))
+        if b.get("new_password"):
+            u = c.execute("SELECT password_hash FROM users WHERE id=?", (user["id"],)).fetchone()
+            if u["password_hash"] and not check_password(str(b.get("password") or ""), u["password_hash"]):
+                raise HTTPException(401, "いまのパスワードが違います")
+            if len(str(b["new_password"])) < 8:
+                raise HTTPException(400, "パスワードは8文字以上にしてください")
+            c.execute("UPDATE users SET password_hash=? WHERE id=?", (hash_password(str(b["new_password"])), user["id"]))
+        u = c.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone()
+        return public_user(u, c)
+
+
+def _send_mail(to: str, subject: str, body: str) -> bool:
+    host = os.environ.get("SMTP_HOST")
+    if not host:
+        return False
+    msg = MIMEText(body, "plain", "utf-8")
+    msg["Subject"] = subject
+    msg["From"] = os.environ.get("MAIL_FROM") or os.environ.get("SMTP_USER", "")
+    msg["To"] = to
+    port = int(os.environ.get("SMTP_PORT", "465"))
+    try:
+        if port == 465:
+            s = smtplib.SMTP_SSL(host, port, timeout=20)
+        else:
+            s = smtplib.SMTP(host, port, timeout=20)
+            s.starttls()
+        s.login(os.environ.get("SMTP_USER", ""), os.environ.get("SMTP_PASSWORD", ""))
+        s.send_message(msg)
+        s.quit()
+        return True
+    except Exception as e:
+        print("メールを送れませんでした:", type(e).__name__)
+        return False
+
+
+@router.post("/auth/forgot")
+async def forgot(request: Request):
+    b = await request.json()
+    email = str(b.get("email") or "").strip().lower()
+    with db() as c:
+        u = c.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()
+        if u:
+            token = secrets.token_urlsafe(32)
+            c.execute("INSERT INTO password_resets(token_hash,user_id,expires_at) VALUES(?,?,?)",
+                      (sha(token), u["id"], time.time() + RESET_MINUTES * 60))
+            link = f"{APP_URL}/reset-password?token={token}"
+            _send_mail(email, "【剣道AIコーチ】パスワードの再設定",
+                       f"次のリンクを開いて、新しいパスワードを決めてください（{RESET_MINUTES}分間有効）。\n\n{link}\n\n"
+                       "心当たりがない場合は、このメールは無視してください。")
+    # 登録の有無を外から分からないよう、いつも同じ返事にする
+    return {"ok": True}
+
+
+@router.post("/auth/reset")
+async def reset(request: Request):
+    b = await request.json()
+    pw = str(b.get("password") or "")
+    if len(pw) < 8:
+        raise HTTPException(400, "パスワードは8文字以上にしてください")
+    with db() as c:
+        r = c.execute("SELECT user_id, expires_at FROM password_resets WHERE token_hash=?", (sha(str(b.get("token") or "")),)).fetchone()
+        if not r or r["expires_at"] < time.time():
+            raise HTTPException(400, "このリンクは使えません。もう一度「パスワードを忘れた」からやり直してください")
+        c.execute("UPDATE users SET password_hash=? WHERE id=?", (hash_password(pw), r["user_id"]))
+        c.execute("DELETE FROM password_resets WHERE user_id=?", (r["user_id"],))
+        c.execute("DELETE FROM sessions WHERE user_id=?", (r["user_id"],))
+    return {"ok": True}
+
+
+# ---- 家族 ----
+
+@router.get("/family")
+def family(user: dict = Depends(current_user)):
+    if not user["family_id"]:
+        return {"code": None, "members": []}
+    with db() as c:
+        rows = c.execute("SELECT id,name,role,email FROM users WHERE family_id=? ORDER BY role, created_at", (user["family_id"],)).fetchall()
+        return {"code": user["family_code"], "members": [dict(r) for r in rows]}
+
+
+@router.post("/family/join")
+async def family_join(request: Request, user: dict = Depends(current_user)):
+    if user["role"] not in ("parent", "child"):
+        raise HTTPException(400, "家族に入れるのは親と子どもだけです")
+    code = norm_code(str((await request.json()).get("code") or ""))
+    with _lock, db() as c:
+        f = c.execute("SELECT id FROM families WHERE code=?", (code,)).fetchone()
+        if not f:
+            raise HTTPException(404, "その家族コードは見つかりません")
+        old = user["family_id"]
+        c.execute("UPDATE users SET family_id=? WHERE id=?", (f["id"], user["id"]))
+        # 自分が作った選手・分析も一緒に移す（前の家族に自分しかいなかった場合だけ）
+        if old and not c.execute("SELECT 1 FROM users WHERE family_id=? AND id<>?", (old, user["id"])).fetchone():
+            c.execute("UPDATE players SET family_id=? WHERE family_id=?", (f["id"], old))
+            c.execute("UPDATE analyses SET family_id=? WHERE family_id=?", (f["id"], old))
+            c.execute("DELETE FROM families WHERE id=?", (old,))
+    return {"ok": True}
+
+
+# ---- 見える範囲 ----
+
+def _staff_player_ids(c, staff_id) -> list:
+    return [r["player_id"] for r in c.execute("SELECT player_id FROM staff_players WHERE staff_id=?", (staff_id,))]
+
+
+def _player_where(c, user) -> tuple:
+    """その人に見える選手の条件（SQL と値）"""
+    r = user["role"]
+    if r == "admin":
+        return "1=1", []
+    if r == "staff":
+        ids = _staff_player_ids(c, user["id"])
+        return ("id IN (%s)" % ",".join("?" * len(ids)) if ids else "0=1"), ids
+    if not user["family_id"]:
+        return "0=1", []
+    return "family_id=?", [user["family_id"]]
+
+
+def _analysis_where(c, user) -> tuple:
+    r = user["role"]
+    if r == "admin":
+        return "1=1", []
+    if r == "staff":
+        ids = _staff_player_ids(c, user["id"])
+        q = "created_by=?"
+        if ids:
+            q += " OR player_id IN (%s)" % ",".join("?" * len(ids))
+        return q, [user["id"]] + ids
+    if not user["family_id"]:
+        return "created_by=?", [user["id"]]
+    return "family_id=?", [user["family_id"]]
+
+
+def _row_out(r: sqlite3.Row) -> dict:
+    d = json.loads(r["data"])
+    d.update(id=r["id"], created_date=r["created_date"], updated_date=r["updated_date"], created_by=r["created_by"])
+    for k in ("family_id", "player_id", "user_id"):
+        if k in r.keys():
+            d[k] = r[k]
+    return d
+
+
+_RESERVED = {"id", "created_date", "updated_date", "created_by", "family_id", "user_id"}
+
+
+def _clean(b: dict) -> dict:
+    return {k: v for k, v in (b or {}).items() if k not in _RESERVED}
+
+
+# ---- 選手 ----
+
+@router.get("/players")
+def list_players(user: dict = Depends(current_user)):
+    with db() as c:
+        w, a = _player_where(c, user)
+        return [_row_out(r) for r in c.execute(f"SELECT * FROM players WHERE {w} ORDER BY created_date DESC", a)]
+
+
+def _get_player(c, user, pid):
+    w, a = _player_where(c, user)
+    r = c.execute(f"SELECT * FROM players WHERE id=? AND ({w})", [pid] + a).fetchone()
+    if not r:
+        raise HTTPException(404, "選手が見つかりません")
+    return r
+
+
+@router.post("/players")
+async def create_player(request: Request, user: dict = Depends(current_user)):
+    b = _clean(await request.json())
+    pid, now = uuid.uuid4().hex, now_iso()
+    fam = user["family_id"] if user["role"] in ("parent", "child") else None
+    with db() as c:
+        c.execute("INSERT INTO players(id,family_id,user_id,created_by,data,created_date,updated_date) VALUES(?,?,?,?,?,?,?)",
+                  (pid, fam, None, user["id"], json.dumps(b, ensure_ascii=False), now, now))
+        if user["role"] == "staff":   # スタッフが作った選手は、そのスタッフの担当にする
+            c.execute("INSERT OR IGNORE INTO staff_players(staff_id,player_id) VALUES(?,?)", (user["id"], pid))
+        return _row_out(c.execute("SELECT * FROM players WHERE id=?", (pid,)).fetchone())
+
+
+@router.put("/players/{pid}")
+async def update_player(pid: str, request: Request, user: dict = Depends(current_user)):
+    b = _clean(await request.json())
+    with db() as c:
+        r = _get_player(c, user, pid)
+        d = json.loads(r["data"]); d.update(b)
+        c.execute("UPDATE players SET data=?, updated_date=? WHERE id=?", (json.dumps(d, ensure_ascii=False), now_iso(), pid))
+        return _row_out(c.execute("SELECT * FROM players WHERE id=?", (pid,)).fetchone())
+
+
+@router.delete("/players/{pid}")
+def delete_player(pid: str, user: dict = Depends(current_user)):
+    with db() as c:
+        r = _get_player(c, user, pid)
+        if r["user_id"] and user["role"] != "admin":
+            raise HTTPException(400, "子どものアカウントの選手カードは消せません（管理者に頼んでください）")
+        c.execute("DELETE FROM players WHERE id=?", (pid,))
+        c.execute("DELETE FROM staff_players WHERE player_id=?", (pid,))
+    return {"ok": True}
+
+
+# ---- 分析 ----
+
+@router.get("/analyses")
+def list_analyses(player_id: Optional[str] = None, user: dict = Depends(current_user)):
+    with db() as c:
+        w, a = _analysis_where(c, user)
+        q, args = f"SELECT * FROM analyses WHERE ({w})", list(a)
+        if player_id:
+            q += " AND player_id=?"; args.append(player_id)
+        return [_row_out(r) for r in c.execute(q + " ORDER BY created_date DESC LIMIT 2000", args)]
+
+
+def _get_analysis(c, user, aid):
+    w, a = _analysis_where(c, user)
+    r = c.execute(f"SELECT * FROM analyses WHERE id=? AND ({w})", [aid] + a).fetchone()
+    if not r:
+        raise HTTPException(404, "分析が見つかりません")
+    return r
+
+
+@router.get("/analyses/{aid}")
+def get_analysis(aid: str, user: dict = Depends(current_user)):
+    with db() as c:
+        return _row_out(_get_analysis(c, user, aid))
+
+
+@router.post("/analyses")
+async def create_analysis(request: Request, user: dict = Depends(current_user)):
+    b = await request.json()
+    player_id = b.get("player_id") or None
+    b = _clean(b)
+    aid, now = uuid.uuid4().hex, now_iso()
+    with db() as c:
+        fam = user["family_id"] if user["role"] in ("parent", "child") else None
+        if player_id:
+            p = _get_player(c, user, player_id)   # 見えない選手には付けられない
+            fam = p["family_id"]
+        c.execute("INSERT INTO analyses(id,family_id,player_id,created_by,data,created_date,updated_date) VALUES(?,?,?,?,?,?,?)",
+                  (aid, fam, player_id, user["id"], json.dumps(b, ensure_ascii=False), now, now))
+        return _row_out(c.execute("SELECT * FROM analyses WHERE id=?", (aid,)).fetchone())
+
+
+@router.put("/analyses/{aid}")
+async def update_analysis(aid: str, request: Request, user: dict = Depends(current_user)):
+    b = _clean(await request.json())
+    with db() as c:
+        r = _get_analysis(c, user, aid)
+        d = json.loads(r["data"]); d.update(b)
+        c.execute("UPDATE analyses SET data=?, updated_date=? WHERE id=?", (json.dumps(d, ensure_ascii=False), now_iso(), aid))
+        return _row_out(c.execute("SELECT * FROM analyses WHERE id=?", (aid,)).fetchone())
+
+
+@router.delete("/analyses/{aid}")
+def delete_analysis(aid: str, user: dict = Depends(current_user)):
+    with db() as c:
+        _get_analysis(c, user, aid)
+        c.execute("DELETE FROM analyses WHERE id=?", (aid,))
+    return {"ok": True}
+
+
+# ---- お手本動画（ログインしている人は誰でも見られる。登録・変更は管理者とスタッフ） ----
+
+def _simple_table(name: str, write_roles: tuple, delete_own_only: bool = False):
+    @router.get(f"/{name}")
+    def _list(user: dict = Depends(current_user)):
+        with db() as c:
+            return [_row_out(r) for r in c.execute(f"SELECT * FROM {name} ORDER BY created_date DESC")]
+
+    @router.post(f"/{name}")
+    async def _create(request: Request, user: dict = Depends(current_user)):
+        if user["role"] not in write_roles:
+            raise HTTPException(403, "この操作はできません")
+        b = _clean(await request.json())
+        i, now = uuid.uuid4().hex, now_iso()
+        with db() as c:
+            c.execute(f"INSERT INTO {name}(id,created_by,data,created_date,updated_date) VALUES(?,?,?,?,?)",
+                      (i, user["id"], json.dumps(b, ensure_ascii=False), now, now))
+            return _row_out(c.execute(f"SELECT * FROM {name} WHERE id=?", (i,)).fetchone())
+
+    @router.put(f"/{name}/{{iid}}")
+    async def _update(iid: str, request: Request, user: dict = Depends(current_user)):
+        if user["role"] not in write_roles:
+            raise HTTPException(403, "この操作はできません")
+        b = _clean(await request.json())
+        with db() as c:
+            r = c.execute(f"SELECT * FROM {name} WHERE id=?", (iid,)).fetchone()
+            if not r:
+                raise HTTPException(404, "見つかりません")
+            d = json.loads(r["data"]); d.update(b)
+            c.execute(f"UPDATE {name} SET data=?, updated_date=? WHERE id=?", (json.dumps(d, ensure_ascii=False), now_iso(), iid))
+            return _row_out(c.execute(f"SELECT * FROM {name} WHERE id=?", (iid,)).fetchone())
+
+    @router.delete(f"/{name}/{{iid}}")
+    def _delete(iid: str, user: dict = Depends(current_user)):
+        with db() as c:
+            r = c.execute(f"SELECT created_by FROM {name} WHERE id=?", (iid,)).fetchone()
+            if not r:
+                raise HTTPException(404, "見つかりません")
+            if user["role"] != "admin" and (user["role"] not in write_roles or (delete_own_only and r["created_by"] != user["id"])):
+                raise HTTPException(403, "消せるのは、出した本人か管理者だけです")
+            c.execute(f"DELETE FROM {name} WHERE id=?", (iid,))
+        return {"ok": True}
+
+
+_simple_table("reference_videos", ("admin", "staff"))
+# 提案: ログインしている人なら誰でも出せて、コメント（更新）できる。消せるのは出した本人と管理者
+_simple_table("proposals", ROLES, delete_own_only=True)
+
+
+# ---- ファイル（お手本動画・スライドなど） ----
+
+@router.post("/files")
+async def upload_file(file: UploadFile = File(...), user: dict = Depends(current_user)):
+    if user["role"] not in ("admin", "staff"):
+        raise HTTPException(403, "ファイルを置けるのは管理者とスタッフだけです")
+    ext = os.path.splitext(file.filename or "")[1].lower()[:10]
+    if not re.match(r"^\.[a-z0-9]+$", ext or ".bin"):
+        ext = ".bin"
+    name = uuid.uuid4().hex + ext
+    path = os.path.join(UPLOAD_DIR, name)
+    size = 0
+    with open(path, "wb") as f:
+        while True:
+            chunk = await file.read(1 << 20)
+            if not chunk:
+                break
+            size += len(chunk)
+            if size > MAX_UPLOAD:
+                f.close(); os.remove(path)
+                raise HTTPException(413, "ファイルが大きすぎます（300MBまで）")
+            f.write(chunk)
+    return {"file_url": f"/api/files/{name}"}
+
+
+@router.get("/files/{name}")
+def get_file(name: str):
+    if not re.match(r"^[0-9a-f]{32}\.[a-z0-9]+$", name):
+        raise HTTPException(404)
+    path = os.path.join(UPLOAD_DIR, name)
+    if not os.path.exists(path):
+        raise HTTPException(404)
+    return FileResponse(path)
+
+
+# ---- 管理者 ----
+
+@router.get("/admin/users")
+def admin_users(user: dict = Depends(require_admin)):
+    with db() as c:
+        rows = c.execute("SELECT * FROM users ORDER BY created_at DESC").fetchall()
+        out = []
+        for r in rows:
+            u = public_user(r, c)
+            u["last_login"] = r["last_login"]
+            if r["role"] == "staff":
+                u["player_ids"] = _staff_player_ids(c, r["id"])
+            out.append(u)
+        return out
+
+
+@router.put("/admin/users/{uid}")
+async def admin_update_user(uid: str, request: Request, user: dict = Depends(require_admin)):
+    b = await request.json()
+    with db() as c:
+        u = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+        if not u:
+            raise HTTPException(404, "利用者が見つかりません")
+        if "role" in b:
+            role = b["role"]
+            if role not in ROLES:
+                raise HTTPException(400, "立場が正しくありません")
+            if uid == user["id"] and role != "admin":
+                raise HTTPException(400, "自分を管理者から外すことはできません")
+            c.execute("UPDATE users SET role=? WHERE id=?", (role, uid))
+        if "family_code" in b:
+            code = norm_code(str(b["family_code"] or ""))
+            if b["family_code"] and not code:
+                raise HTTPException(400, "家族コードの形が正しくありません")
+            fam = None
+            if code:
+                f = c.execute("SELECT id FROM families WHERE code=?", (code,)).fetchone()
+                if not f:
+                    raise HTTPException(404, "その家族コードは見つかりません")
+                fam = f["id"]
+            c.execute("UPDATE users SET family_id=? WHERE id=?", (fam, uid))
+        if "player_ids" in b:   # スタッフの担当の選手
+            c.execute("DELETE FROM staff_players WHERE staff_id=?", (uid,))
+            for pid in b["player_ids"] or []:
+                c.execute("INSERT OR IGNORE INTO staff_players(staff_id,player_id) VALUES(?,?)", (uid, str(pid)))
+        return public_user(c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone(), c)
+
+
+@router.delete("/admin/users/{uid}")
+def admin_delete_user(uid: str, user: dict = Depends(require_admin)):
+    if uid == user["id"]:
+        raise HTTPException(400, "自分は消せません")
+    with db() as c:
+        c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+        c.execute("DELETE FROM staff_players WHERE staff_id=?", (uid,))
+        c.execute("UPDATE players SET user_id=NULL WHERE user_id=?", (uid,))
+        c.execute("DELETE FROM users WHERE id=?", (uid,))
+    return {"ok": True}
+
+
+@router.get("/admin/families")
+def admin_families(user: dict = Depends(require_admin)):
+    with db() as c:
+        fams = c.execute("SELECT * FROM families ORDER BY created_at DESC").fetchall()
+        out = []
+        for f in fams:
+            members = [dict(r) for r in c.execute("SELECT id,name,role,email FROM users WHERE family_id=?", (f["id"],))]
+            players = [{"id": r["id"], "name": json.loads(r["data"]).get("name", "")}
+                       for r in c.execute("SELECT id,data FROM players WHERE family_id=?", (f["id"],))]
+            out.append({"id": f["id"], "code": f["code"], "members": members, "players": players})
+        return out
+
+
+@router.post("/admin/users/{uid}/reset-password")
+async def admin_reset_password(uid: str, request: Request, user: dict = Depends(require_admin)):
+    """メールが届かない人のために、管理者が仮のパスワードを決める。"""
+    pw = str((await request.json()).get("password") or "")
+    if len(pw) < 8:
+        raise HTTPException(400, "パスワードは8文字以上にしてください")
+    with db() as c:
+        c.execute("UPDATE users SET password_hash=? WHERE id=?", (hash_password(pw), uid))
+        c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+    return {"ok": True}
+
+
+@router.get("/admin/stats")
+def admin_stats(user: dict = Depends(require_admin)):
+    with db() as c:
+        one = lambda q: c.execute(q).fetchone()[0]
+        return {
+            "users": {r["role"]: r["n"] for r in c.execute("SELECT role, COUNT(*) n FROM users GROUP BY role")},
+            "families": one("SELECT COUNT(*) FROM families"),
+            "players": one("SELECT COUNT(*) FROM players"),
+            "analyses": one("SELECT COUNT(*) FROM analyses"),
+            "reference_videos": one("SELECT COUNT(*) FROM reference_videos"),
+            "proposals": one("SELECT COUNT(*) FROM proposals"),
+        }
+
+
+init_db()

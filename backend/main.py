@@ -65,6 +65,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# ログインとデータの保存（Base44 の代わり）。/api/... で受ける → accounts.py
+import accounts  # noqa: E402
+app.include_router(accounts.router)
+
 # OpenMMLab 公式 RTMPose ONNX（body7 = COCO17キーポイント）。初回使用時に自動ダウンロード＆キャッシュ。
 _BASE = "https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/"
 
