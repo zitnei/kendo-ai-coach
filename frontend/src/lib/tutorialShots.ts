@@ -1,4 +1,4 @@
-// チュートリアルの写真（public/tutorial/*.jpg）の大きさと、番号の丸を置く場所（写真に対する割合 0〜1）。
+// チュートリアルの写真（public/tutorial-img/*.jpg）の大きさと、番号の丸を置く場所（写真に対する割合 0〜1）。
 // 手元の見本データで撮った画面（左のメニューは切り落としてある）。撮り直したらここも作り直す
 export type ShotPoint = { n: number; x: number; y: number; label: string };
 export const SHOTS: Record<string, { w: number; h: number; points: ShotPoint[] }> = {

@@ -485,7 +485,7 @@ const STEPS: Step[] = [
   },
 ];
 
-// どのステップに、どの画面の写真を出すか（public/tutorial/〇〇.jpg）
+// どのステップに、どの画面の写真を出すか（public/tutorial-img/〇〇.jpg）
 const SHOT_OF: Record<string, string[]> = {
   screen: ['screen'], login: ['login', 'register'], family: ['family'], player: ['player-form'], card: ['players'],
   karte: ['karte'], demo: ['sample'], setup: ['upload-setup'], mind: ['mind'], body: ['body'], video: ['video'],
@@ -541,7 +541,7 @@ function Shot({ name }: { name: string }) {
   return (
     <figure className="rounded-2xl border-4 border-[#f0e3c8] bg-[#fffaf0] p-2 sm:p-3 shadow-[0_6px_0_#ead9b5]">
       <div className="relative">
-        <img src={`/tutorial/${name}.jpg`} alt="" width={sh.w} height={sh.h} loading="lazy"
+        <img src={`/tutorial-img/${name}.jpg`} alt="" width={sh.w} height={sh.h} loading="lazy"
           className="w-full h-auto rounded-xl border border-[#e3dac7] bg-white" />
         {sh.points.map((p) => (
           <span key={p.n} aria-hidden="true"
