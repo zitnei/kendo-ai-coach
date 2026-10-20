@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import { useAuth } from '@/lib/AuthContext';
-import { admin, entities, ROLE_LABEL, type Role, type User } from '@/lib/api';
+import { admin, entities, ROLE_LABEL, pwOk, PW_HINT, type Role, type User } from '@/lib/api';
 
 const TABS = [
   { key: 'users', label: '利用者', icon: Users },
@@ -143,11 +143,11 @@ function UserDetail({ u, players, isMe, run }: { u: User; players: any[]; isMe: 
       <div className="space-y-1">
         <div className="font-semibold flex items-center gap-1"><KeyRound className="h-4 w-4" />仮のパスワードを決める</div>
         <div className="flex gap-2">
-          <Input type="text" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="8文字以上" className="h-9" />
-          <Button size="sm" variant="outline" disabled={pw.length < 8}
+          <Input type="text" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="例: Kendo2026" className="h-9" />
+          <Button size="sm" variant="outline" disabled={!pwOk(pw)}
             onClick={() => run(() => admin.resetPassword(u.id, pw), '仮のパスワードにしました。本人に伝えてください')}>決める</Button>
         </div>
-        <p className="text-xs text-stone-500">メールが届かない人のため。決めたら本人に直接伝えてください。</p>
+        <p className="text-xs text-stone-500">{PW_HINT}。メールが届かない人のため。決めたら本人に直接伝えてください。</p>
       </div>
       {!isMe && (
         <div className="flex items-end">

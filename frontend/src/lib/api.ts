@@ -17,6 +17,10 @@ export type User = {
   created_date: string; last_login?: string; player_ids?: string[];
 };
 
+// パスワードの決まり（サーバーの check_pw_rule と同じ）: 8文字以上・英字と数字・大文字1つ以上
+export const PW_HINT = '8文字以上・英字と数字を両方・大文字を1つ以上';
+export const pwOk = (pw: string) => pw.length >= 8 && /[A-Za-z]/.test(pw) && /[0-9]/.test(pw) && /[A-Z]/.test(pw);
+
 export const ROLE_LABEL: Record<Role, string> = { admin: '管理者', staff: 'スタッフ', parent: '親', child: '子ども（選手）' };
 
 export function getToken(): string | null {

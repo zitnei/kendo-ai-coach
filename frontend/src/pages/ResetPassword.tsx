@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { KeyRound, Loader2 } from 'lucide-react';
 import AuthLayout from '@/components/AuthLayout';
-import { auth } from '@/lib/api';
+import { auth, pwOk, PW_HINT } from '@/lib/api';
 
 export default function ResetPassword() {
   const [sp] = useSearchParams();
@@ -20,6 +20,7 @@ export default function ResetPassword() {
     e.preventDefault();
     setError('');
     if (pw !== pw2) { setError('2回入れたパスワードが違います'); return; }
+    if (!pwOk(pw)) { setError(`パスワードは${PW_HINT}にしてください`); return; }
     setLoading(true);
     try { await auth.reset(token, pw); setDone(true); }
     catch (err: any) { setError(err.message || '再設定できませんでした'); }
@@ -37,7 +38,7 @@ export default function ResetPassword() {
         <form onSubmit={submit} className="space-y-4">
           {error && <div className="p-3 rounded-lg bg-destructive/10 text-destructive text-sm">{error}</div>}
           <div className="space-y-2">
-            <Label htmlFor="pw">新しいパスワード（8文字以上）</Label>
+            <Label htmlFor="pw">新しいパスワード（{PW_HINT}）</Label>
             <Input id="pw" type="password" autoComplete="new-password" minLength={8} value={pw} onChange={(e) => setPw(e.target.value)} className="h-12" required />
           </div>
           <div className="space-y-2">

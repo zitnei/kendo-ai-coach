@@ -131,6 +131,15 @@ def init_db() -> None:
 
 # ---- パスワード・トークン ----
 
+
+PW_RULE = "パスワードは8文字以上で、英字と数字を両方、大文字を1つ以上入れてください"
+
+
+def check_pw_rule(pw: str) -> None:
+    """新しく決めるパスワードの決まり: 8文字以上・英字と数字・大文字1つ以上。"""
+    if len(pw) < 8 or not re.search(r"[A-Za-z]", pw) or not re.search(r"[0-9]", pw) or not re.search(r"[A-Z]", pw):
+        raise HTTPException(400, PW_RULE)
+
 def hash_password(pw: str) -> str:
     salt = secrets.token_bytes(16)
     dk = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, PBKDF2_ROUNDS)
@@ -272,8 +281,7 @@ def auth_config():
 async def register(request: Request):
     b = await request.json()
     pw = str(b.get("password") or "")
-    if len(pw) < 8:
-        raise HTTPException(400, "パスワードは8文字以上にしてください")
+    check_pw_rule(pw)
     with _lock, db() as c:
         u = _create_user(c, b.get("email"), b.get("name") or "", b.get("role") or "", password=pw,
                          family_code=b.get("family_code"))
@@ -355,8 +363,7 @@ async def update_profile(request: Request, user: dict = Depends(current_user)):
             u = c.execute("SELECT password_hash FROM users WHERE id=?", (user["id"],)).fetchone()
             if u["password_hash"] and not check_password(str(b.get("password") or ""), u["password_hash"]):
                 raise HTTPException(401, "いまのパスワードが違います")
-            if len(str(b["new_password"])) < 8:
-                raise HTTPException(400, "パスワードは8文字以上にしてください")
+            check_pw_rule(str(b["new_password"]))
             c.execute("UPDATE users SET password_hash=? WHERE id=?", (hash_password(str(b["new_password"])), user["id"]))
         u = c.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone()
         return public_user(u, c)
@@ -408,8 +415,7 @@ async def forgot(request: Request):
 async def reset(request: Request):
     b = await request.json()
     pw = str(b.get("password") or "")
-    if len(pw) < 8:
-        raise HTTPException(400, "パスワードは8文字以上にしてください")
+    check_pw_rule(pw)
     with db() as c:
         r = c.execute("SELECT user_id, expires_at FROM password_resets WHERE token_hash=?", (sha(str(b.get("token") or "")),)).fetchone()
         if not r or r["expires_at"] < time.time():
@@ -772,8 +778,7 @@ def admin_families(user: dict = Depends(require_admin)):
 async def admin_reset_password(uid: str, request: Request, user: dict = Depends(require_admin)):
     """メールが届かない人のために、管理者が仮のパスワードを決める。"""
     pw = str((await request.json()).get("password") or "")
-    if len(pw) < 8:
-        raise HTTPException(400, "パスワードは8文字以上にしてください")
+    check_pw_rule(pw)
     with db() as c:
         c.execute("UPDATE users SET password_hash=? WHERE id=?", (hash_password(pw), uid))
         c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))

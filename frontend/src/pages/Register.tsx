@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { UserPlus, Loader2, Users, User as UserIcon } from 'lucide-react';
 import AuthLayout from '@/components/AuthLayout';
 import GoogleSignIn from '@/components/GoogleSignIn';
-import { auth } from '@/lib/api';
+import { auth, pwOk, PW_HINT } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 
 export default function Register() {
@@ -30,6 +30,7 @@ export default function Register() {
     e.preventDefault();
     setError('');
     if (!role) { setError('「親」か「子ども（選手）」を選んでください'); return; }
+    if (!viaGoogle && !pwOk(password)) { setError(`パスワードは${PW_HINT}にしてください`); return; }
     setLoading(true);
     try {
       if (viaGoogle) {
@@ -94,8 +95,8 @@ export default function Register() {
               <Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-12" required />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="password">パスワード（8文字以上）</Label>
-              <Input id="password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-12" minLength={8} required />
+              <Label htmlFor="password">パスワード（{PW_HINT}）</Label>
+              <Input id="password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-12" minLength={8} placeholder="例: Kendo2026" required />
             </div>
           </>
         )}
