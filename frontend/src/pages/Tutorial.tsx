@@ -1,4 +1,4 @@
-// チュートリアル（サイドの「チュートリアル」）。アプリの全部の機能を、子どもにも親にも分かる言葉で案内する。
+// チュートリアル（サイドの「チュートリアル」）。アプリの全部の機能を、画面の写真と番号つきで、小学生にも分かるように案内する。
 // 章ごとに分け、1ステップ＝1枚。上は短いやさしい説明（lines）、下は「できること」（その画面のボタン・機能を全部）。
 // 「やってみる」でその画面に飛べる。立場（親・子ども／管理者・スタッフ）で一部のステップを出し分ける。
 import React, { useEffect, useMemo, useState } from 'react';
@@ -10,6 +10,8 @@ import {
   ChevronLeft, ChevronRight, Upload, type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
+import Kenta from '@/components/kendo/Kenta';
+import { SHOTS } from '@/lib/tutorialShots';
 
 type Step = {
   key: string;
@@ -483,6 +485,86 @@ const STEPS: Step[] = [
   },
 ];
 
+// どのステップに、どの画面の写真を出すか（public/tutorial/〇〇.jpg）
+const SHOT_OF: Record<string, string[]> = {
+  screen: ['screen'], login: ['login', 'register'], family: ['family'], player: ['player-form'], card: ['players'],
+  karte: ['karte'], demo: ['sample'], setup: ['upload-setup'], mind: ['mind'], body: ['body'], video: ['video'],
+  list: ['list', 'history'], score: ['score'], compare: ['compare'], match: ['match'], menu: ['menu'],
+  ref: ['ref'], slide: ['slide'], kengo: ['kengo'], byage: ['byage'], trivia: ['home', 'trivia'],
+  chat: ['chat'], proposal: ['proposal'], admin: ['admin'], label: ['label'],
+};
+
+// けんたくんのひとこと
+const SAY: Record<string, string> = {
+  start: 'ぼく、けんた！ いっしょに 使い方を見ていこう！', screen: 'まずは 画面のどこに なにがあるか 見てみよう。',
+  login: 'IDは ひらがなでも 作れるよ！', family: 'おうちの人と つながろう！', player: 'まずは 選手カードを 作ろう。',
+  card: 'カードから すぐに動画を入れられるよ。', karte: '心・技・体が 1まいに まとまるよ！', demo: '見本で 先に ためしてみよう。',
+  shoot: '横から、頭から足まで とるのが コツだよ！', setup: 'わからなければ そのままでも 大丈夫！', mind: '心は 質問に答えて はかるんだ。',
+  body: '学校の 体力テストの 記録を 入れてね。', video: '分析したい人を タップしてね。', run: 'ボタンを押したら 少し待ってね。',
+  list: '前より 伸びたかな？', score: '点数と アドバイスを 見てみよう！', compare: '八段の先生と くらべられるよ！',
+  match: '試合の ようすも わかるよ。', menu: '今日から この練習を やってみよう！', ref: '先生の 動きを よく見てね。',
+  slide: '← → で ページを めくれるよ。', kengo: 'むかしの名人の 教えだよ。', byage: '番号を押すと 大きくなるよ！',
+  trivia: '剣道の ちょっとした お話だよ。', chat: 'わからないことは 聞いてみよう！', proposal: 'アイデアを 教えてね！',
+  admin: '管理者の人の ページだよ。', staff: 'スタッフの人は 担当の選手を 見られるよ。', label: '正解データづくりの ページだよ。',
+  safe: 'パスワードは ひみつだよ！', done: 'さあ、動画を 入れてみよう！',
+};
+
+// むずかしい漢字に ふりがなを付ける（ステップの中で はじめて出たときだけ）
+const RUBY: Record<string, string> = {
+  骨格: 'こっかく', 稽古: 'けいこ', 分析: 'ぶんせき', 登録: 'とうろく', 選手: 'せんしゅ', 動画: 'どうが', 家族: 'かぞく', 結果: 'けっか',
+  総合: 'そうごう', 八段: 'はちだん', 段位: 'だんい', 区分: 'くぶん', 推移: 'すいい', 剣豪: 'けんごう', 古文書: 'こもんじょ',
+  兵法書: 'へいほうしょ', 提案: 'ていあん', 管理者: 'かんりしゃ', 画面: 'がめん', 印刷: 'いんさつ', 期間: 'きかん', 自己: 'じこ',
+  受検: 'じゅけん', 記録: 'きろく', 体力: 'たいりょく', 年齢: 'ねんれい', 身長: 'しんちょう', 体重: 'たいじゅう', 質問: 'しつもん',
+  試合: 'しあい', 打突: 'だとつ', 練習: 'れんしゅう', 予定: 'よてい', 評価: 'ひょうか', 端末: 'たんまつ', 名人: 'めいじん',
+  経験: 'けいけん', 必須: 'ひっす', 推定: 'すいてい', 一致: 'いっち', 機能: 'きのう', 削除: 'さくじょ', 編集: 'へんしゅう',
+};
+const RUBY_RE = new RegExp(Object.keys(RUBY).sort((a, b) => b.length - a.length).join('|'), 'g');
+
+function Furigana({ text, seen }: { text: string; seen: Set<string> }) {
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(RUBY_RE)) {
+    const w = m[0], at = m.index ?? 0;
+    if (seen.has(w)) continue;
+    seen.add(w);
+    out.push(text.slice(last, at), <ruby key={at}>{w}<rt className="text-[0.55em] text-stone-500">{RUBY[w]}</rt></ruby>);
+    last = at + w.length;
+  }
+  out.push(text.slice(last));
+  return <>{out}</>;
+}
+
+// 画面の写真と、番号の丸（指す物を隠さないよう、少し左に置く）。下に番号ごとの説明
+function Shot({ name }: { name: string }) {
+  const sh = SHOTS[name];
+  if (!sh) return null;
+  return (
+    <figure className="rounded-2xl border-4 border-[#f0e3c8] bg-[#fffaf0] p-2 sm:p-3 shadow-[0_6px_0_#ead9b5]">
+      <div className="relative">
+        <img src={`/tutorial/${name}.jpg`} alt="" width={sh.w} height={sh.h} loading="lazy"
+          className="w-full h-auto rounded-xl border border-[#e3dac7] bg-white" />
+        {sh.points.map((p) => (
+          <span key={p.n} aria-hidden="true"
+            className="absolute -translate-x-1/2 -translate-y-1/2 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#e8553d] text-white font-black text-base sm:text-lg flex items-center justify-center ring-4 ring-white shadow-lg"
+            style={{ left: `max(16px, calc(${p.x * 100}% - 30px))`, top: `${p.y * 100}%` }}>
+            {p.n}
+          </span>
+        ))}
+      </div>
+      {sh.points.length > 0 && (
+        <figcaption className="mt-3 grid sm:grid-cols-2 gap-x-4 gap-y-1.5 px-1">
+          {sh.points.map((p) => (
+            <div key={p.n} className="flex items-center gap-2 text-[15px] text-stone-800">
+              <span className="w-6 h-6 shrink-0 rounded-full bg-[#e8553d] text-white text-sm font-black flex items-center justify-center">{p.n}</span>
+              {p.label}
+            </div>
+          ))}
+        </figcaption>
+      )}
+    </figure>
+  );
+}
+
 export default function Tutorial() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -504,11 +586,13 @@ export default function Tutorial() {
 
   const Icon = s.icon;
   const inChapter = steps.filter((t) => t.chapter === s.chapter);
+  const seen = new Set<string>();
+  const shots = SHOT_OF[s.key] || [];
   return (
-    <div className="max-w-3xl mx-auto space-y-4">
+    <div className="max-w-4xl mx-auto space-y-4">
       <div>
         <h1 className="text-2xl font-bold text-stone-900">チュートリアル</h1>
-        <p className="text-sm text-stone-500">剣道AIコーチ ver10.15 の使い方を、ぜんぶ説明します。「つぎへ」で進むか、見たい章を押してください。</p>
+        <p className="text-sm text-stone-500">剣道AIコーチ ver10.15 の使い方を、写真で ぜんぶ説明します。「つぎへ」で進むか、見たい章を押してください。</p>
       </div>
 
       {/* 章（押すとその章のはじめへ） */}
@@ -518,8 +602,8 @@ export default function Tutorial() {
           const on = s.chapter === c;
           return (
             <button key={c} onClick={() => setI(first)}
-              className={`rounded-full px-3 py-1.5 text-sm font-semibold border transition-colors ${
-                on ? 'bg-stone-900 border-stone-900 text-white' : 'bg-white border-[#ddd2bf] text-stone-600 hover:border-brand-400'}`}>
+              className={`rounded-full px-3 py-1.5 text-sm font-semibold border-2 ${
+                on ? 'bg-stone-900 border-stone-900 text-white' : 'bg-white border-[#e6dcc8] text-stone-600 hover:border-brand-400'}`}>
               {n + 1}. {c}
             </button>
           );
@@ -527,11 +611,11 @@ export default function Tutorial() {
       </div>
 
       {/* ぜんたいの進み */}
-      <div className="h-2 rounded-full bg-[#ece3d1] overflow-hidden" aria-hidden="true">
-        <div className="h-full bg-brand-500 transition-all" style={{ width: `${((i + 1) / steps.length) * 100}%` }} />
+      <div className="h-3 rounded-full bg-[#ece3d1] overflow-hidden" aria-hidden="true">
+        <div className="h-full bg-gradient-to-r from-amber-400 to-[#e8553d]" style={{ width: `${((i + 1) / steps.length) * 100}%` }} />
       </div>
 
-      <section key={s.key} className="bg-white rounded-3xl border border-[#e3dac7] shadow-sm p-5 sm:p-8">
+      <section key={s.key} className="bg-white rounded-[2rem] border-4 border-[#f0e3c8] shadow-[0_8px_0_#ead9b5] p-5 sm:p-8">
         <div className="flex items-center gap-4">
           <div className={`w-14 h-14 sm:w-16 sm:h-16 shrink-0 rounded-2xl ${s.color} flex items-center justify-center shadow`}>
             <Icon className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
@@ -540,12 +624,21 @@ export default function Tutorial() {
             <div className="text-sm font-semibold text-stone-400">
               {s.chapter}（{inChapter.indexOf(s) + 1}/{inChapter.length}）・ぜんぶで {i + 1}/{steps.length}
             </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-stone-900 leading-tight">{s.title}</h2>
+            <h2 className="text-2xl sm:text-3xl font-bold text-stone-900 leading-snug"><Furigana text={s.title} seen={seen} /></h2>
+          </div>
+        </div>
+
+        {/* けんたくんの ひとこと */}
+        <div className="mt-5 flex items-end gap-2">
+          <Kenta className="w-20 h-20 sm:w-24 sm:h-24 shrink-0" />
+          <div className="relative mb-4 rounded-2xl bg-[#fff4d6] border-2 border-[#f2d58a] px-4 py-2.5 text-base sm:text-lg font-bold text-stone-800">
+            <span className="absolute -left-2 bottom-3 w-4 h-4 rotate-45 bg-[#fff4d6] border-l-2 border-b-2 border-[#f2d58a]" aria-hidden="true" />
+            {SAY[s.key]}
           </div>
         </div>
 
         {s.menu && (
-          <div className="mt-5 flex flex-wrap items-center gap-2 text-base text-stone-700">
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-base text-stone-700">
             左のメニューの
             <span className="inline-flex items-center gap-1.5 rounded-lg bg-stone-800 text-white px-3 py-1.5 font-semibold">
               <s.menu.icon className="w-4 h-4" />{s.menu.label}
@@ -554,22 +647,28 @@ export default function Tutorial() {
           </div>
         )}
 
-        <ol className="mt-5 space-y-3">
+        <ol className="mt-4 space-y-3">
           {s.lines.map((l, n) => (
-            <li key={n} className="flex gap-3 text-lg leading-relaxed text-stone-800">
-              <span className="mt-1 w-7 h-7 shrink-0 rounded-full bg-[#f3ead8] text-brand-800 text-sm font-bold flex items-center justify-center">{n + 1}</span>
-              <span>{l}</span>
+            <li key={n} className="flex gap-3 text-lg leading-loose text-stone-800">
+              <span className="mt-2 w-7 h-7 shrink-0 rounded-full bg-[#f3ead8] text-brand-800 text-sm font-bold flex items-center justify-center">{n + 1}</span>
+              <span><Furigana text={l} seen={seen} /></span>
             </li>
           ))}
         </ol>
 
+        {shots.length > 0 && (
+          <div className="mt-6 space-y-5">
+            {shots.map((n) => <Shot key={n} name={n} />)}
+          </div>
+        )}
+
         {s.can && (
-          <div className="mt-5 rounded-xl border border-[#e9dfc9] p-4">
-            <div className="text-sm font-bold text-stone-900 mb-2">この画面で できること</div>
+          <div className="mt-6 rounded-2xl border-2 border-dashed border-[#e2d3b3] p-4">
+            <div className="text-sm font-bold text-stone-900 mb-2">この画面で できること（ぜんぶ）</div>
             <ul className="space-y-1.5">
               {s.can.map((c, n) => (
                 <li key={n} className="flex gap-2 text-[15px] leading-relaxed text-stone-700">
-                  <span className="text-brand-600">●</span><span>{c}</span>
+                  <span className="text-[#e8553d]">●</span><span>{c}</span>
                 </li>
               ))}
             </ul>
@@ -585,7 +684,7 @@ export default function Tutorial() {
         {s.go && (
           <div className="mt-6">
             <button onClick={() => navigate(s.go!.to)}
-              className="rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold px-5 py-3 text-base shadow-sm">
+              className="rounded-2xl bg-[#e8553d] hover:bg-[#d4472f] text-white font-bold px-6 py-3 text-lg shadow-[0_4px_0_#b23a26]">
               {s.go.label} →
             </button>
           </div>
@@ -594,17 +693,17 @@ export default function Tutorial() {
 
       <div className="flex items-center justify-between gap-3 pb-4">
         <button onClick={() => setI((v) => Math.max(v - 1, 0))} disabled={i === 0}
-          className="inline-flex items-center gap-1 rounded-xl border border-[#ddd2bf] bg-white px-5 py-3 font-semibold text-stone-700 disabled:opacity-40">
+          className="inline-flex items-center gap-1 rounded-2xl border-2 border-[#ddd2bf] bg-white px-5 py-3 font-bold text-stone-700 disabled:opacity-40">
           <ChevronLeft className="w-5 h-5" />もどる
         </button>
         {last ? (
           <button onClick={() => setI(0)}
-            className="inline-flex items-center gap-1 rounded-xl border border-[#ddd2bf] bg-white px-5 py-3 font-semibold text-stone-700">
+            className="inline-flex items-center gap-1 rounded-2xl border-2 border-[#ddd2bf] bg-white px-5 py-3 font-bold text-stone-700">
             はじめから見る
           </button>
         ) : (
           <button onClick={() => setI((v) => Math.min(v + 1, steps.length - 1))}
-            className="inline-flex items-center gap-1 rounded-xl bg-stone-900 px-6 py-3 font-bold text-white">
+            className="inline-flex items-center gap-1 rounded-2xl bg-stone-900 px-7 py-3 text-lg font-bold text-white shadow-[0_4px_0_#000]">
             つぎへ<ChevronRight className="w-5 h-5" />
           </button>
         )}
