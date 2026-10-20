@@ -2,7 +2,7 @@ import React from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { ROLE_LABEL } from '@/lib/api';
-import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, ClipboardList, ShieldCheck, House } from 'lucide-react';
+import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, ClipboardList, ShieldCheck, House, BookOpen } from 'lucide-react';
 import ThemePicker from '@/components/kendo/ThemePicker';
 import { useTheme } from '@/lib/theme';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import logo from '@/assets/logo1.png';
 
 const NAV_ITEMS = [
   { path: '/home', label: 'ホーム', icon: Home },
+  { path: '/tutorial', label: 'チュートリアル', icon: BookOpen },
   { path: '/upload', label: '動画アップロード', icon: Upload },
   { path: '/players', label: '選手管理', icon: Users },
   { path: '/analyses', label: '分析一覧', icon: ListChecks },

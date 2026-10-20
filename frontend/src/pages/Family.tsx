@@ -57,7 +57,7 @@ export default function Family() {
             : <>登録できました。{user.role === 'parent' ? 'お子さん' : '親'}にも登録してもらうときは、下の<b>家族コード</b>を伝えてください。
               同じ家族になると、お互いの分析や結果が見られます（ほかの家族には見えません）。</>}
           <div className="mt-3">
-            <a href="/guide.html" className="inline-block rounded-lg bg-stone-900 px-4 py-2 text-sm font-semibold text-white no-underline">使い方（チュートリアル）へ進む</a>
+            <a href="/tutorial" className="inline-block rounded-lg bg-stone-900 px-4 py-2 text-sm font-semibold text-white no-underline">使い方（チュートリアル）へ進む</a>
           </div>
         </div>
       )}

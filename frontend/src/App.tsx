@@ -27,6 +27,7 @@ import ByAge from '@/pages/ByAge';
 import Chat from '@/pages/Chat';
 import Admin from '@/pages/Admin';
 import Family from '@/pages/Family';
+import Tutorial from '@/pages/Tutorial';
 import Karte from '@/pages/Karte';
 import Label from '@/pages/Label';
 import LabelStrikes from '@/pages/LabelStrikes';
@@ -37,11 +38,10 @@ import LabelTeacher from '@/pages/LabelTeacher';
 import LabelFix from '@/pages/LabelFix';
 import Proposals from '@/pages/Proposals';
 
-// 最初はログイン画面。ログインしていれば使い方ガイド（public/guide.html）へ。
+// 最初はログイン画面。ログインしていればチュートリアル（サイドの「チュートリアル」）へ。
 const GuideRedirect = () => {
   const { isAuthenticated } = useAuth();
-  useEffect(() => { if (isAuthenticated) window.location.replace('/guide.html'); }, [isAuthenticated]);
-  return isAuthenticated ? null : <Navigate to="/login" replace />;
+  return <Navigate to={isAuthenticated ? '/tutorial' : '/login'} replace />;
 };
 
 const AuthenticatedApp = () => {
@@ -72,6 +72,7 @@ const AuthenticatedApp = () => {
           ログインするとサーバー保存に切り替わり、端末内の分は migrate.ts が移す。 */}
       <Route element={<AppLayout />}>
           <Route path="/home" element={<Home />} />
+          <Route path="/tutorial" element={<Tutorial />} />
           <Route path="/upload" element={<VideoUpload />} />
           <Route path="/reference-videos" element={<ReferenceVideos />} />
           <Route path="/players" element={<Players />} />
