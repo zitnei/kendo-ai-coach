@@ -1,0 +1,123 @@
+// VPS のサーバー（backend/accounts.py）と話す部品。ログイン・データの保存はすべてここを通る。
+//
+// ログインの印（トークン）はこのブラウザの localStorage に置き、毎回 Authorization: Bearer で送る。
+// サーバーの場所は骨格分析と同じ VPS（VITE_ACCOUNTS_BACKEND で変えられる）。
+
+export const API_BASE: string =
+  (import.meta as any).env?.VITE_ACCOUNTS_BACKEND
+  || (import.meta as any).env?.VITE_POSE_BACKEND
+  || 'https://133-18-141-81.sslip.io';
+
+const TOKEN_KEY = 'kendo_token';
+
+export type Role = 'admin' | 'staff' | 'parent' | 'child';
+export type User = {
+  id: string; email: string; name: string; full_name: string; role: Role;
+  family_id: string | null; family_code: string | null; has_password: boolean; has_google: boolean;
+  created_date: string; last_login?: string; player_ids?: string[];
+};
+
+export const ROLE_LABEL: Record<Role, string> = { admin: '管理者', staff: 'スタッフ', parent: '親', child: '子ども（選手）' };
+
+export function getToken(): string | null {
+  try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
+}
+export function setToken(t: string | null): void {
+  try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch { /* 保存できなくても続ける */ }
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
+
+export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+  const token = getToken();
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api${path}`, {
+      method,
+      headers: {
+        ...(isForm || body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, 'サーバーにつながりません。通信の状態を確かめてください');
+  }
+  const text = await res.text();
+  let data: any = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (!res.ok) {
+    if (res.status === 401 && token) setToken(null);
+    throw new ApiError(res.status, (data && (data.detail || data.error)) || `エラー（${res.status}）`);
+  }
+  return data as T;
+}
+
+/** サーバーが返すファイルの場所（/api/files/…）を、画面からそのまま開けるアドレスにする */
+export const fileUrl = (u: string) => (u && u.startsWith('/api/') ? `${API_BASE}${u}` : u);
+
+// ---- ログイン ----
+type Session = { token: string; user: User };
+const keep = (s: Session) => { setToken(s.token); return s.user; };
+
+export const auth = {
+  config: () => api<{ google_client_id: string | null; mail_enabled: boolean }>('GET', '/auth/config'),
+  me: () => api<User>('GET', '/auth/me'),
+  login: async (email: string, password: string) => keep(await api<Session>('POST', '/auth/login', { email, password })),
+  register: async (b: { email: string; password: string; name: string; role: 'parent' | 'child'; family_code?: string }) =>
+    keep(await api<Session>('POST', '/auth/register', b)),
+  /** Google で入る。初めての人は need_register が返るので、親か子どもかを選んで、もう一度送る */
+  google: async (b: { id_token: string; role?: string; name?: string; family_code?: string }) => {
+    const r = await api<any>('POST', '/auth/google', b);
+    if (r.need_register) return { needRegister: true as const, email: r.email as string, name: r.name as string };
+    return { needRegister: false as const, user: keep(r) };
+  },
+  logout: async () => { try { await api('POST', '/auth/logout'); } catch { /* もう切れていても良い */ } setToken(null); },
+  forgot: (email: string) => api('POST', '/auth/forgot', { email }),
+  reset: (token: string, password: string) => api('POST', '/auth/reset', { token, password }),
+  profile: (b: { name?: string; password?: string; new_password?: string }) => api<User>('POST', '/auth/profile', b),
+};
+
+export const family = {
+  get: () => api<{ code: string | null; members: { id: string; name: string; role: Role; email: string }[] }>('GET', '/family'),
+  join: (code: string) => api('POST', '/family/join', { code }),
+};
+
+export const admin = {
+  users: () => api<User[]>('GET', '/admin/users'),
+  updateUser: (id: string, b: { role?: Role; family_code?: string; player_ids?: string[] }) => api<User>('PUT', `/admin/users/${id}`, b),
+  deleteUser: (id: string) => api('DELETE', `/admin/users/${id}`),
+  resetPassword: (id: string, password: string) => api('POST', `/admin/users/${id}/reset-password`, { password }),
+  families: () => api<any[]>('GET', '/admin/families'),
+  stats: () => api<any>('GET', '/admin/stats'),
+};
+
+/** Base44 のエンティティと同じ使い方（list/get/create/update/delete）で使える入れ物 */
+function table(path: string) {
+  return {
+    list: (..._args: unknown[]) => api<any[]>('GET', `/${path}`),
+    filter: (q: Record<string, string>) => api<any[]>('GET', `/${path}?${new URLSearchParams(q)}`),
+    get: (id: string) => api<any>('GET', `/${path}/${id}`),
+    create: (data: any) => api<any>('POST', `/${path}`, data),
+    update: (id: string, data: any) => api<any>('PUT', `/${path}/${id}`, data),
+    delete: (id: string) => api('DELETE', `/${path}/${id}`),
+  };
+}
+
+export const entities = {
+  Analysis: table('analyses'),
+  Player: table('players'),
+  ReferenceVideo: table('reference_videos'),
+  Proposal: table('proposals'),
+};
+
+export async function uploadFile(file: File): Promise<{ file_url: string }> {
+  const fd = new FormData();
+  fd.append('file', file);
+  const r = await api<{ file_url: string }>('POST', '/files', fd);
+  return { file_url: fileUrl(r.file_url) };
+}

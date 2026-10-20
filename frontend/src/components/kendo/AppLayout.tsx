@@ -1,7 +1,8 @@
 import React from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
-import { base44 } from '@/api/base44Client';
-import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, ClipboardList } from 'lucide-react';
+import { useAuth } from '@/lib/AuthContext';
+import { ROLE_LABEL } from '@/lib/api';
+import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, ClipboardList, ShieldCheck, House } from 'lucide-react';
 import ThemePicker from '@/components/kendo/ThemePicker';
 import { useTheme } from '@/lib/theme';
 import { Button } from '@/components/ui/button';
@@ -19,16 +20,21 @@ const NAV_ITEMS = [
   { path: '/by-age', label: 'イラストでわかる年代別剣道', lines: ['イラストでわかる', '年代別剣道'], icon: PersonStanding },
   { path: '/trivia', label: '豆知識', icon: Lightbulb },
   { path: '/proposals', label: '提案', icon: ClipboardList },
-];
+  // 親と子どもだけ: 家族コードと家族の人
+  { path: '/family', label: '家族', icon: House, roles: ['parent', 'child'] },
+  // 管理者だけ: 利用者・家族・スタッフの担当
+  { path: '/admin', label: '管理者', icon: ShieldCheck, roles: ['admin'] },
+] as { path: string; label: string; icon: any; lines?: string[]; roles?: string[] }[];
 
 export default function AppLayout() {
   const location = useLocation();
   // デザイン（元の色・金・黒・加賀五彩）。全ページ共通。この端末に覚えておく
   const [theme, setTheme] = useTheme();
 
-  const handleLogout = () => {
-    base44.auth.logout('/login');
-  };
+  const { user, logout } = useAuth();
+  const handleLogout = () => logout(true);
+  // 立場で出し分ける項目は、その立場の人にだけ出す（中身の守りはサーバー側で行う）
+  const navItems = NAV_ITEMS.filter((i) => !i.roles || (user && i.roles.includes(user.role)));
 
   return (
     <div className="app-bg min-h-screen bg-gradient-to-b from-[#f7f2e8] via-[#f4efe4] to-[#efe6d4]">
@@ -44,6 +50,11 @@ export default function AppLayout() {
           </Link>
 
           <div className="flex items-center gap-1 shrink-0">
+            {user && (
+              <span className="hidden sm:inline text-xs text-stone-500 mr-1" title={user.email}>
+                {user.name || user.email}（{ROLE_LABEL[user.role]}）
+              </span>
+            )}
             <ThemePicker theme={theme} onChange={setTheme} />
             <Button variant="ghost" size="sm" onClick={handleLogout} className="text-stone-400 hover:text-stone-600 shrink-0">
               <LogOut className="h-4 w-4" />
@@ -55,7 +66,7 @@ export default function AppLayout() {
       {/* 左サイドバー — 常に表示。スマホはアイコンのみの細い列、PCはラベル付きの幅広 */}
       <aside className="fixed left-0 top-14 bottom-0 z-40 w-14 md:w-60 flex flex-col px-1.5 md:px-3 pt-3 md:pt-4 pb-4 bg-[#2b2926]/95 backdrop-blur-md border-r border-black/30 shadow-lg shadow-black/20">
         <nav className="flex-1 space-y-2">
-          {NAV_ITEMS.map(item => {
+          {navItems.map(item => {
             const Icon = item.icon;
             const active = location.pathname === item.path;
             return (

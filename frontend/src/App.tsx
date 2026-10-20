@@ -26,6 +26,7 @@ import ByAge from '@/pages/ByAge';
 // 「成長推移」ページは「分析一覧」に統合済み（/progress は互換のためリダイレクト）
 import Chat from '@/pages/Chat';
 import Admin from '@/pages/Admin';
+import Family from '@/pages/Family';
 import Karte from '@/pages/Karte';
 import Label from '@/pages/Label';
 import LabelStrikes from '@/pages/LabelStrikes';
@@ -82,6 +83,7 @@ const AuthenticatedApp = () => {
           <Route path="/by-age" element={<ByAge />} />
           <Route path="/chat" element={<Chat />} />
           <Route path="/admin" element={<Admin />} />
+          <Route path="/family" element={<Family />} />
       </Route>
       {/* 選手1人の心技体の結果。アプリのメニューを出さない別の画面（印刷・共有用） */}
       <Route path="/karte" element={<Karte />} />
