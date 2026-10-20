@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import { useAuth } from '@/lib/AuthContext';
-import { family, auth, ROLE_LABEL, type Role } from '@/lib/api';
+import { family, auth, ROLE_LABEL, ID_HINT, idOk, type Role } from '@/lib/api';
 
 export default function Family() {
   const { user, refreshUser } = useAuth();
@@ -15,6 +15,7 @@ export default function Family() {
   const [data, setData] = useState<Awaited<ReturnType<typeof family.get>> | null>(null);
   const [code, setCode] = useState('');
   const [name, setName] = useState(user?.name || '');
+  const [loginId, setLoginId] = useState(user?.login_id || '');
 
   const load = () => family.get().then(setData).catch(() => setData({ code: null, members: [] }));
   useEffect(() => { load(); }, []);
@@ -29,6 +30,10 @@ export default function Family() {
   const join = async () => {
     try { await family.join(code); await refreshUser(); await load(); setCode(''); toast({ title: '家族をつなぎました' }); }
     catch (e: any) { toast({ title: 'つなげませんでした', description: e.message, variant: 'destructive' }); }
+  };
+  const saveId = async () => {
+    try { await auth.profile({ login_id: loginId }); await refreshUser(); toast({ title: 'IDを変えました' }); }
+    catch (e: any) { toast({ title: '変えられませんでした', description: e.message, variant: 'destructive' }); }
   };
   const saveName = async () => {
     try { await auth.profile({ name }); await refreshUser(); toast({ title: '名前を変えました' }); }
@@ -73,7 +78,7 @@ export default function Family() {
         <ul className="divide-y">
           {(data?.members || []).map((m) => (
             <li key={m.id} className="py-2 flex items-center justify-between text-sm">
-              <span>{m.name || '（名前なし）'}{m.id === user.id && <span className="ml-1 text-xs text-brand-600">あなた</span>}</span>
+              <span>{m.name || '（名前なし）'}{m.login_id && <span className="ml-1 text-xs text-stone-400">ID: {m.login_id}</span>}{m.id === user.id && <span className="ml-1 text-xs text-brand-600">あなた</span>}</span>
               <span className="text-stone-500">{ROLE_LABEL[m.role as Role]}</span>
             </li>
           ))}
@@ -95,6 +100,15 @@ export default function Family() {
           <Input value={name} onChange={(e) => setName(e.target.value)} />
           <Button variant="outline" onClick={saveName}>変える</Button>
         </div>
+      </section>
+
+      <section className="bg-white rounded-2xl border border-stone-200 p-5 space-y-2">
+        <div className="text-sm font-semibold text-stone-600">あなたのID（ログインに使う名前）</div>
+        <div className="flex gap-2">
+          <Input value={loginId} onChange={(e) => setLoginId(e.target.value)} maxLength={20} placeholder="例: さとうはなこ" />
+          <Button variant="outline" onClick={saveId} disabled={!idOk(loginId) || loginId === (user.login_id || '')}>変える</Button>
+        </div>
+        <p className="text-xs text-stone-500">{ID_HINT}</p>
       </section>
     </div>
   );

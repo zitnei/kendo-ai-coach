@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import { useAuth } from '@/lib/AuthContext';
-import { admin, entities, ROLE_LABEL, pwOk, PW_HINT, type Role, type User } from '@/lib/api';
+import { admin, entities, ROLE_LABEL, pwOk, PW_HINT, idOk, ID_HINT, type Role, type User } from '@/lib/api';
 
 const TABS = [
   { key: 'users', label: '利用者', icon: Users },
@@ -71,14 +71,14 @@ function UsersTab() {
   };
 
   const shown = useMemo(() => (users || []).filter((u) =>
-    !q || `${u.name} ${u.email} ${u.family_code || ''}`.toLowerCase().includes(q.toLowerCase())), [users, q]);
+    !q || `${u.name} ${u.login_id || ''} ${u.email} ${u.family_code || ''}`.toLowerCase().includes(q.toLowerCase())), [users, q]);
 
   if (!users) return <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-stone-300" /></div>;
   return (
     <div className="space-y-3">
       <div className="relative max-w-sm">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
-        <Input className="pl-9" placeholder="名前・メール・家族コードで探す" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Input className="pl-9" placeholder="名前・ID・メール・家族コードで探す" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       <div className="bg-white rounded-2xl border border-stone-200 divide-y">
         {shown.map((u) => (
@@ -86,7 +86,7 @@ function UsersTab() {
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex-1 min-w-[12rem]">
                 <div className="font-semibold text-stone-900">{u.name || '（名前なし）'}{u.id === me?.id && <span className="ml-1 text-xs text-brand-600">あなた</span>}</div>
-                <div className="text-xs text-stone-500">{u.email}　登録 {fmt(u.created_date)}　最後のログイン {fmt(u.last_login)}</div>
+                <div className="text-xs text-stone-500">ID: {u.login_id || '（なし）'}　{u.email}　登録 {fmt(u.created_date)}　最後のログイン {fmt(u.last_login)}</div>
               </div>
               <select value={u.role} disabled={u.id === me?.id}
                 onChange={(e) => run(() => admin.updateUser(u.id, { role: e.target.value as Role }), '立場を変えました')}
@@ -113,6 +113,7 @@ function UsersTab() {
 function UserDetail({ u, players, isMe, run }: { u: User; players: any[]; isMe: boolean; run: (f: () => Promise<unknown>, ok: string) => void }) {
   const [code, setCode] = useState(u.family_code || '');
   const [pw, setPw] = useState('');
+  const [lid, setLid] = useState(u.login_id || '');
   const [picked, setPicked] = useState<string[]>(u.player_ids || []);
   return (
     <div className="mt-3 grid gap-3 sm:grid-cols-2 bg-stone-50 rounded-xl p-3 text-sm">
@@ -140,6 +141,15 @@ function UserDetail({ u, players, isMe, run }: { u: User; players: any[]; isMe: 
           <Button size="sm" onClick={() => run(() => admin.updateUser(u.id, { player_ids: picked }), '担当を保存しました')}>担当を保存</Button>
         </div>
       )}
+      <div className="space-y-1">
+        <div className="font-semibold">IDを変える</div>
+        <div className="flex gap-2">
+          <Input value={lid} onChange={(e) => setLid(e.target.value)} maxLength={20} className="h-9" />
+          <Button size="sm" variant="outline" disabled={!idOk(lid) || lid === (u.login_id || '')}
+            onClick={() => run(() => admin.updateUser(u.id, { login_id: lid }), 'IDを変えました')}>変える</Button>
+        </div>
+        <p className="text-xs text-stone-500">{ID_HINT}</p>
+      </div>
       <div className="space-y-1">
         <div className="font-semibold flex items-center gap-1"><KeyRound className="h-4 w-4" />仮のパスワードを決める</div>
         <div className="flex gap-2">

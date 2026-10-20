@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { UserPlus, Loader2, Users, User as UserIcon } from 'lucide-react';
 import AuthLayout from '@/components/AuthLayout';
 import GoogleSignIn from '@/components/GoogleSignIn';
-import { auth, pwOk, PW_HINT } from '@/lib/api';
+import { auth, pwOk, PW_HINT, idOk, ID_HINT } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 
 export default function Register() {
@@ -19,6 +19,7 @@ export default function Register() {
   const [role, setRole] = useState<'parent' | 'child' | ''>('');
   const [name, setName] = useState(sp.get('name') || '');
   const [email, setEmail] = useState(sp.get('email') || '');
+  const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
@@ -30,17 +31,19 @@ export default function Register() {
     e.preventDefault();
     setError('');
     if (!role) { setError('「親」か「子ども（選手）」を選んでください'); return; }
+    if (!name.trim()) { setError('名前を入れてください'); return; }
+    if (!idOk(loginId)) { setError(`IDは${ID_HINT}`); return; }
     if (!viaGoogle && !pwOk(password)) { setError(`パスワードは${PW_HINT}にしてください`); return; }
     setLoading(true);
     try {
       if (viaGoogle) {
         const idToken = sessionStorage.getItem('google_id_token') || '';
-        const r = await auth.google({ id_token: idToken, role, name, family_code: code || undefined });
+        const r = await auth.google({ id_token: idToken, role, name, login_id: loginId, family_code: code || undefined });
         if (r.needRegister) throw new Error('Google の確認からやり直してください');
         sessionStorage.removeItem('google_id_token');
         finish(r.user);
       } else {
-        finish(await auth.register({ email, password, name, role, family_code: code || undefined }));
+        finish(await auth.register({ email, login_id: loginId, password, name, role, family_code: code || undefined }));
       }
     } catch (err: any) {
       setError(err.message || '登録できませんでした');
@@ -85,8 +88,13 @@ export default function Register() {
           </div>
         </div>
         <div className="space-y-2">
-          <Label htmlFor="name">お名前</Label>
-          <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="例: 佐藤 花子" className="h-12" required />
+          <Label htmlFor="name">お名前（ひらがな・漢字も使えます）</Label>
+          <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="例: 佐藤 花子" className="h-12" maxLength={30} required />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="login_id">ID（ログインに使う名前）</Label>
+          <Input id="login_id" value={loginId} onChange={(e) => setLoginId(e.target.value)} placeholder="例: さとうはなこ / hanako01" className="h-12" maxLength={20} autoComplete="username" required />
+          <p className="text-xs text-muted-foreground">{ID_HINT}。ほかの人と同じIDは使えません。ログインのときは、メールアドレスかこのIDを入れます。</p>
         </div>
         {!viaGoogle && (
           <>

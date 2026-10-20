@@ -12,7 +12,7 @@ const TOKEN_KEY = 'kendo_token';
 
 export type Role = 'admin' | 'staff' | 'parent' | 'child';
 export type User = {
-  id: string; email: string; name: string; full_name: string; role: Role;
+  id: string; email: string; login_id: string | null; name: string; full_name: string; role: Role;
   family_id: string | null; family_code: string | null; has_password: boolean; has_google: boolean;
   created_date: string; last_login?: string; player_ids?: string[];
 };
@@ -20,6 +20,10 @@ export type User = {
 // パスワードの決まり（サーバーの check_pw_rule と同じ）: 8文字以上・英字と数字・大文字1つ以上
 export const PW_HINT = '8文字以上・英字と数字を両方・大文字を1つ以上';
 export const pwOk = (pw: string) => pw.length >= 8 && /[A-Za-z]/.test(pw) && /[0-9]/.test(pw) && /[A-Z]/.test(pw);
+
+// ID の決まり（サーバーの norm_login_id と同じ）。ひらがな・カタカナ・漢字も使える
+export const ID_HINT = '3〜20文字。ひらがな・カタカナ・漢字・英字・数字と「_ - .」が使えます';
+export const idOk = (v: string) => { const s = v.normalize('NFKC').trim(); return s.length >= 3 && s.length <= 20 && /^[\p{L}\p{N}_.\-]+$/u.test(s); };
 
 export const ROLE_LABEL: Record<Role, string> = { admin: '管理者', staff: 'スタッフ', parent: '親', child: '子ども（選手）' };
 
@@ -71,11 +75,12 @@ const keep = (s: Session) => { setToken(s.token); return s.user; };
 export const auth = {
   config: () => api<{ google_client_id: string | null; mail_enabled: boolean }>('GET', '/auth/config'),
   me: () => api<User>('GET', '/auth/me'),
-  login: async (email: string, password: string) => keep(await api<Session>('POST', '/auth/login', { email, password })),
-  register: async (b: { email: string; password: string; name: string; role: 'parent' | 'child'; family_code?: string }) =>
+  /** login はメールアドレスか ID（@ があればメールアドレスとして探す） */
+  login: async (login: string, password: string) => keep(await api<Session>('POST', '/auth/login', { login, password })),
+  register: async (b: { email: string; login_id: string; password: string; name: string; role: 'parent' | 'child'; family_code?: string }) =>
     keep(await api<Session>('POST', '/auth/register', b)),
   /** Google で入る。初めての人は need_register が返るので、親か子どもかを選んで、もう一度送る */
-  google: async (b: { id_token: string; role?: string; name?: string; family_code?: string }) => {
+  google: async (b: { id_token: string; role?: string; name?: string; login_id?: string; family_code?: string }) => {
     const r = await api<any>('POST', '/auth/google', b);
     if (r.need_register) return { needRegister: true as const, email: r.email as string, name: r.name as string };
     return { needRegister: false as const, user: keep(r) };
@@ -83,17 +88,17 @@ export const auth = {
   logout: async () => { try { await api('POST', '/auth/logout'); } catch { /* もう切れていても良い */ } setToken(null); },
   forgot: (email: string) => api('POST', '/auth/forgot', { email }),
   reset: (token: string, password: string) => api('POST', '/auth/reset', { token, password }),
-  profile: (b: { name?: string; password?: string; new_password?: string }) => api<User>('POST', '/auth/profile', b),
+  profile: (b: { name?: string; login_id?: string; password?: string; new_password?: string }) => api<User>('POST', '/auth/profile', b),
 };
 
 export const family = {
-  get: () => api<{ code: string | null; members: { id: string; name: string; role: Role; email: string }[] }>('GET', '/family'),
+  get: () => api<{ code: string | null; members: { id: string; name: string; login_id?: string | null; role: Role; email: string }[] }>('GET', '/family'),
   join: (code: string) => api('POST', '/family/join', { code }),
 };
 
 export const admin = {
   users: () => api<User[]>('GET', '/admin/users'),
-  updateUser: (id: string, b: { role?: Role; family_code?: string; player_ids?: string[] }) => api<User>('PUT', `/admin/users/${id}`, b),
+  updateUser: (id: string, b: { role?: Role; login_id?: string; name?: string; family_code?: string; player_ids?: string[] }) => api<User>('PUT', `/admin/users/${id}`, b),
   deleteUser: (id: string) => api('DELETE', `/admin/users/${id}`),
   resetPassword: (id: string, password: string) => api('POST', `/admin/users/${id}/reset-password`, { password }),
   families: () => api<any[]>('GET', '/admin/families'),

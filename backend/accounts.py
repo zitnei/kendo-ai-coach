@@ -35,6 +35,7 @@ import smtplib
 import sqlite3
 import threading
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 import uuid
@@ -127,9 +128,38 @@ def init_db() -> None:
     os.makedirs(UPLOAD_DIR, exist_ok=True)
     with db() as c:
         c.executescript(SCHEMA)
+        # ID（ログイン用の名前）。あとから足した列なので、古い DB には足してから索引を作る
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(users)")}
+        if "login_id" not in cols:
+            c.execute("ALTER TABLE users ADD COLUMN login_id TEXT")
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_login_id ON users(login_id COLLATE NOCASE)")
 
 
 # ---- パスワード・トークン ----
+
+
+ID_RULE = "IDは3〜20文字で、ひらがな・カタカナ・漢字・英字・数字と「_ - .」が使えます"
+
+
+def norm_login_id(v) -> str:
+    """ID の形をそろえて確かめる。全角英数は半角に（NFKC）。日本語の文字も使える。"""
+    s = unicodedata.normalize("NFKC", str(v or "")).strip()
+    if not (3 <= len(s) <= 20) or not re.fullmatch(r"[\w.\-]+", s):
+        raise HTTPException(400, ID_RULE)
+    return s
+
+
+def norm_name(v) -> str:
+    s = unicodedata.normalize("NFKC", str(v or "")).strip()
+    if not s:
+        raise HTTPException(400, "名前を入れてください")
+    if len(s) > 30:
+        raise HTTPException(400, "名前は30文字までにしてください")
+    return s
+
+
+def _id_taken(c, login_id: str, except_uid: str = "") -> bool:
+    return bool(c.execute("SELECT 1 FROM users WHERE login_id=? COLLATE NOCASE AND id<>?", (login_id, except_uid)).fetchone())
 
 
 PW_RULE = "パスワードは8文字以上で、英字と数字を両方、大文字を1つ以上入れてください"
@@ -196,7 +226,7 @@ def public_user(u: sqlite3.Row, c: sqlite3.Connection) -> dict:
         f = c.execute("SELECT code FROM families WHERE id=?", (u["family_id"],)).fetchone()
         fam = f["code"] if f else None
     return {
-        "id": u["id"], "email": u["email"], "full_name": u["name"], "name": u["name"],
+        "id": u["id"], "email": u["email"], "login_id": u["login_id"], "full_name": u["name"], "name": u["name"],
         "role": u["role"], "family_id": u["family_id"], "family_code": fam,
         "has_password": bool(u["password_hash"]), "has_google": bool(u["google_sub"]),
         "created_date": u["created_at"],
@@ -235,12 +265,17 @@ def require_admin(user: dict = Depends(current_user)) -> dict:
     return user
 
 
-def _create_user(c, email, name, role, password=None, google_sub=None, family_code=None) -> sqlite3.Row:
+def _create_user(c, email, name, role, password=None, google_sub=None, family_code=None, login_id=None) -> sqlite3.Row:
     email = (email or "").strip().lower()
     if not EMAIL_RE.match(email):
         raise HTTPException(400, "メールアドレスの形が正しくありません")
     if c.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
         raise HTTPException(409, "このメールアドレスはもう登録されています。ログインしてください")
+    name = norm_name(name)
+    if login_id is not None:
+        login_id = norm_login_id(login_id)
+        if _id_taken(c, login_id):
+            raise HTTPException(409, "このIDはもう使われています。ほかのIDにしてください")
     if email in ADMIN_EMAILS:
         role = "admin"
     elif role not in ("parent", "child"):
@@ -259,14 +294,14 @@ def _create_user(c, email, name, role, password=None, google_sub=None, family_co
             fam_id = uuid.uuid4().hex
             c.execute("INSERT INTO families(id,code,created_at) VALUES(?,?,?)", (fam_id, new_family_code(), now_iso()))
     uid = uuid.uuid4().hex
-    c.execute("INSERT INTO users(id,email,name,role,password_hash,google_sub,family_id,created_at) VALUES(?,?,?,?,?,?,?,?)",
-              (uid, email, (name or "").strip()[:60], role, hash_password(password) if password else None,
+    c.execute("INSERT INTO users(id,email,login_id,name,role,password_hash,google_sub,family_id,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+              (uid, email, login_id, name, role, hash_password(password) if password else None,
                google_sub, fam_id, now_iso()))
     # 子ども（選手）は、登録した時点で自分の選手カードを1枚持つ
     if role == "child":
         pid = uuid.uuid4().hex
         c.execute("INSERT INTO players(id,family_id,user_id,created_by,data,created_date,updated_date) VALUES(?,?,?,?,?,?,?)",
-                  (pid, fam_id, uid, uid, json.dumps({"name": (name or "").strip()}, ensure_ascii=False), now_iso(), now_iso()))
+                  (pid, fam_id, uid, uid, json.dumps({"name": name}, ensure_ascii=False), now_iso(), now_iso()))
     return c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
 
 
@@ -284,7 +319,7 @@ async def register(request: Request):
     check_pw_rule(pw)
     with _lock, db() as c:
         u = _create_user(c, b.get("email"), b.get("name") or "", b.get("role") or "", password=pw,
-                         family_code=b.get("family_code"))
+                         family_code=b.get("family_code"), login_id=b.get("login_id") or "")
         token = issue_session(c, u["id"])
         return {"token": token, "user": public_user(u, c)}
 
@@ -292,16 +327,21 @@ async def register(request: Request):
 @router.post("/auth/login")
 async def login(request: Request):
     b = await request.json()
-    email = str(b.get("email") or "").strip().lower()
-    if _too_many(email):
+    # メールアドレスか ID のどちらでもログインできる（@ があればメールアドレス）
+    ident = unicodedata.normalize("NFKC", str(b.get("login") or b.get("email") or "")).strip()
+    key = ident.lower()
+    if _too_many(key):
         raise HTTPException(429, "失敗が続いたため、しばらく待ってからお試しください")
     with db() as c:
-        u = c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+        if "@" in ident:
+            u = c.execute("SELECT * FROM users WHERE email=?", (key,)).fetchone()
+        else:
+            u = c.execute("SELECT * FROM users WHERE login_id=? COLLATE NOCASE", (ident,)).fetchone()
         if not u or not check_password(str(b.get("password") or ""), u["password_hash"]):
-            _note_fail(email)
-            raise HTTPException(401, "メールアドレスかパスワードが違います")
-        _fail.pop(email, None)
-        if email in ADMIN_EMAILS and u["role"] != "admin":
+            _note_fail(key)
+            raise HTTPException(401, "メールアドレス（またはID）かパスワードが違います")
+        _fail.pop(key, None)
+        if u["email"] in ADMIN_EMAILS and u["role"] != "admin":
             c.execute("UPDATE users SET role='admin' WHERE id=?", (u["id"],))
             u = c.execute("SELECT * FROM users WHERE id=?", (u["id"],)).fetchone()
         return {"token": issue_session(c, u["id"]), "user": public_user(u, c)}
@@ -336,7 +376,8 @@ async def google_login(request: Request):
                 # 初めての人は、親か子どもかを選んでもらってから登録する
                 return {"need_register": True, "email": email, "name": info.get("name") or ""}
             u = _create_user(c, email, b.get("name") or info.get("name") or "", b.get("role") or "",
-                             google_sub=info["sub"], family_code=b.get("family_code"))
+                             google_sub=info["sub"], family_code=b.get("family_code"),
+                             login_id=b.get("login_id") if b.get("role") else None)
         u = c.execute("SELECT * FROM users WHERE id=?", (u["id"],)).fetchone()
         return {"token": issue_session(c, u["id"]), "user": public_user(u, c)}
 
@@ -358,7 +399,12 @@ async def update_profile(request: Request, user: dict = Depends(current_user)):
     b = await request.json()
     with db() as c:
         if "name" in b:
-            c.execute("UPDATE users SET name=? WHERE id=?", (str(b["name"]).strip()[:60], user["id"]))
+            c.execute("UPDATE users SET name=? WHERE id=?", (norm_name(b["name"]), user["id"]))
+        if "login_id" in b:
+            lid = norm_login_id(b["login_id"])
+            if _id_taken(c, lid, user["id"]):
+                raise HTTPException(409, "このIDはもう使われています。ほかのIDにしてください")
+            c.execute("UPDATE users SET login_id=? WHERE id=?", (lid, user["id"]))
         if b.get("new_password"):
             u = c.execute("SELECT password_hash FROM users WHERE id=?", (user["id"],)).fetchone()
             if u["password_hash"] and not check_password(str(b.get("password") or ""), u["password_hash"]):
@@ -433,7 +479,7 @@ def family(user: dict = Depends(current_user)):
     if not user["family_id"]:
         return {"code": None, "members": []}
     with db() as c:
-        rows = c.execute("SELECT id,name,role,email FROM users WHERE family_id=? ORDER BY role, created_at", (user["family_id"],)).fetchall()
+        rows = c.execute("SELECT id,name,login_id,role,email FROM users WHERE family_id=? ORDER BY role, created_at", (user["family_id"],)).fetchall()
         return {"code": user["family_code"], "members": [dict(r) for r in rows]}
 
 
@@ -742,6 +788,13 @@ async def admin_update_user(uid: str, request: Request, user: dict = Depends(req
                     raise HTTPException(404, "その家族コードは見つかりません")
                 fam = f["id"]
             c.execute("UPDATE users SET family_id=? WHERE id=?", (fam, uid))
+        if "login_id" in b:
+            lid = norm_login_id(b["login_id"])
+            if _id_taken(c, lid, uid):
+                raise HTTPException(409, "このIDはもう使われています")
+            c.execute("UPDATE users SET login_id=? WHERE id=?", (lid, uid))
+        if "name" in b:
+            c.execute("UPDATE users SET name=? WHERE id=?", (norm_name(b["name"]), uid))
         if "player_ids" in b:   # スタッフの担当の選手
             c.execute("DELETE FROM staff_players WHERE staff_id=?", (uid,))
             for pid in b["player_ids"] or []:
@@ -767,7 +820,7 @@ def admin_families(user: dict = Depends(require_admin)):
         fams = c.execute("SELECT * FROM families ORDER BY created_at DESC").fetchall()
         out = []
         for f in fams:
-            members = [dict(r) for r in c.execute("SELECT id,name,role,email FROM users WHERE family_id=?", (f["id"],))]
+            members = [dict(r) for r in c.execute("SELECT id,name,login_id,role,email FROM users WHERE family_id=?", (f["id"],))]
             players = [{"id": r["id"], "name": json.loads(r["data"]).get("name", "")}
                        for r in c.execute("SELECT id,data FROM players WHERE family_id=?", (f["id"],))]
             out.append({"id": f["id"], "code": f["code"], "members": members, "players": players})
