@@ -1,13 +1,15 @@
-# main に送ると、エックスサーバー（https://ai-coach.saishikan.com）の画面も自動で更新する。
-# Vercel と同じように、GitHub に送るだけでよい。
+# main に送ると、エックスサーバーにも画面を自動で置く。Vercel と同じように、GitHub に送るだけでよい。
 #
-# 送り先: saishikan.com/public_html/ai-coach/app/（ai-coach.saishikan.com の本当の箱の中の app/）
-#   直下の .htaccess はここでは触らない（手で置いたものをそのまま使う）。
+# 置くもの（どちらの送り先も同じ形）:
+#   .htaccess … どのアドレスで来ても app/ の中の画面を出す（frontend/scripts/make_xserver_upload.py の ROOT_HTACCESS）
+#   app/      … 画面一式（npm run build の dist）
 #
-# GitHub の Settings → Secrets and variables → Actions に、次の3つを入れておく（値はチャットに貼らない）
-#   XSERVER_FTP_SERVER    … sv13044.xserver.jp
-#   XSERVER_FTP_USERNAME  … 接続先が /home/colorfulkz/saishikan.com/public_html/ai-coach/ の FTP アカウント
-#   XSERVER_FTP_PASSWORD  … その FTP アカウントのパスワード
+# 送り先は2つ。GitHub の Settings → Secrets and variables → Actions に登録する（値はチャットに貼らない）
+#   1. XSERVER_FTP_SERVER / XSERVER_FTP_USERNAME / XSERVER_FTP_PASSWORD
+#        いま登録してある FTP アカウント（つながり先 ai-coach.saishikan.com/public_html/）
+#   2. XSERVER_SITE_FTP_USERNAME / XSERVER_SITE_FTP_PASSWORD（サーバー名は 1 と同じ）
+#        サイトが実際に見ているフォルダ（saishikan.com/public_html/ai-coach/）につながる FTP アカウント。
+#        登録していなければ、この送り先は飛ばす
 name: エックスサーバーに出す
 
 on:
@@ -22,6 +24,9 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      # 送り先2（サイトのフォルダ）が登録してあるか。step の if からは secrets を直接見られないため
+      SITE_USER: ${{ secrets.XSERVER_SITE_FTP_USERNAME }}
     steps:
       - uses: actions/checkout@v4
 
@@ -43,12 +48,31 @@ jobs:
           rm -f dist/_redirects dist/.htaccess
           rm -rf dist/presets
 
-      - name: エックスサーバーに送る（変わったファイルだけ）
+      - name: 送るものをそろえる（.htaccess ＋ app/）
+        run: |
+          mkdir -p xserver
+          cp -r frontend/dist xserver/app
+          python3 -c "import sys; sys.path.insert(0, 'frontend/scripts'); import make_xserver_upload as m; open('xserver/.htaccess', 'w', newline='\n').write(m.ROOT_HTACCESS)"
+          cat xserver/.htaccess
+          ls xserver xserver/app | head -20
+
+      - name: 送り先1に送る（ai-coach.saishikan.com/public_html・変わったファイルだけ）
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.XSERVER_FTP_SERVER }}
           username: ${{ secrets.XSERVER_FTP_USERNAME }}
           password: ${{ secrets.XSERVER_FTP_PASSWORD }}
           protocol: ftps
-          local-dir: frontend/dist/
-          server-dir: app/
+          local-dir: xserver/
+          server-dir: ./
+
+      - name: 送り先2に送る（サイトのフォルダ saishikan.com/public_html/ai-coach・登録してあれば）
+        if: env.SITE_USER != ''
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.XSERVER_FTP_SERVER }}
+          username: ${{ secrets.XSERVER_SITE_FTP_USERNAME }}
+          password: ${{ secrets.XSERVER_SITE_FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: xserver/
+          server-dir: ./
