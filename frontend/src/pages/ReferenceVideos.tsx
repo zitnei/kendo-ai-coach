@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
+import { useAuth } from '@/lib/AuthContext';
 import { isYouTubePlaylist, getYouTubeId, isSlideFile } from '@/components/kendo/VideoThumbnail';
 import VideoCard from '@/components/kendo/VideoCard';
 import { extractPose } from '@/lib/poseBackend';
@@ -330,6 +331,9 @@ export default function ReferenceVideos() {
 
   const [activeMaster, setActiveMaster] = useState('');
   const [showUploadForm, setShowUploadForm] = useState(false);
+  // お手本の登録・削除・基準テンプレ作りは、管理者とスタッフだけ（サーバーも同じ決まり）
+  const { isAdmin, isStaff } = useAuth();
+  const canEdit = isAdmin || isStaff;
   const [viewerDeck, setViewerDeck] = useState<any>(null);
 
   useEffect(() => {
@@ -378,19 +382,21 @@ export default function ReferenceVideos() {
           <h1 className="text-2xl font-bold text-stone-900 mb-1">お手本動画/スライド資料管理</h1>
           <p className="text-stone-500 text-sm">権利確認済みのお手本動画/スライド資料を登録・管理します</p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setShowUploadForm(!showUploadForm)}
-          className="gap-1.5">
+        {canEdit && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowUploadForm(!showUploadForm)}
+            className="gap-1.5">
 
-          <Upload className="h-4 w-4" />
-          {showUploadForm ? '閉じる' : '新規登録'}
-        </Button>
+            <Upload className="h-4 w-4" />
+            {showUploadForm ? '閉じる' : '新規登録'}
+          </Button>
+        )}
       </div>
 
       {/* Upload Form — collapsible */}
-      {showUploadForm &&
+      {canEdit && showUploadForm &&
       <section className="bg-white rounded-2xl border border-stone-100 p-6">
         <h2 className="font-semibold text-stone-900 mb-4">新規登録</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
@@ -558,8 +564,8 @@ export default function ReferenceVideos() {
                     key={video.id}
                     video={video}
                     techniqueLabel={TECHNIQUE_LABELS[video.technique_type] || video.technique_type}
-                    onDelete={video._static ? undefined : handleDelete}
-                    onMakeTemplate={video._static ? undefined : handleMakeTemplate}
+                    onDelete={video._static || !canEdit ? undefined : handleDelete}
+                    onMakeTemplate={video._static || !canEdit ? undefined : handleMakeTemplate}
                     templateBusy={templateBusy === video.id}
                     templateLines={templateLines[video.id]}
                     onOpenSlides={setViewerDeck}
@@ -592,7 +598,7 @@ export default function ReferenceVideos() {
                 key={video.id}
                 video={video}
                 techniqueLabel={TECHNIQUE_LABELS[video.technique_type] || video.technique_type}
-                onDelete={video._staticSlides ? undefined : handleDelete}
+                onDelete={video._staticSlides || !canEdit ? undefined : handleDelete}
                 onMakeTemplate={undefined}
                 templateBusy={false}
                 templateLines={undefined}

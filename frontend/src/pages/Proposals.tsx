@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { ClipboardList, MessageSquare, Send, Trash2, ChevronDown, ChevronRight, Plus, Loader2 } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
+import { useAuth } from '@/lib/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -142,13 +143,17 @@ function ProposalCard({ p, name, onName, run }: {
 }) {
   const [open, setOpen] = useState(p.comments.length > 0);
   const [text, setText] = useState('');
+  // 消せるのは出した（書いた）本人と管理者。この端末だけに保存しているときは、その端末の人が全部消せる
+  const { user, isAdmin } = useAuth();
+  const local = storageMode() === 'local';
+  const canDelete = (by?: string) => local || isAdmin || (!!user && by === user.id);
 
   const send = () => {
     if (!text.trim()) return;
     const body = text;
     setText('');
     setOpen(true);
-    run(() => addComment(p, { author: name || '名前なし', body }));
+    run(() => addComment(p, { author: name || '名前なし', body, user_id: user?.id }));
   };
 
   return (
@@ -168,11 +173,13 @@ function ProposalCard({ p, name, onName, run }: {
         <div className="flex items-center gap-3 mt-3 text-xs text-stone-400">
           <span>{p.author}・{fmt(p.created_date)}</span>
           <div className="flex-1" />
-          <button
-            onClick={() => { if (window.confirm(`「${p.title}」を削除しますか？コメントも消えます。`)) run(() => deleteProposal(p)); }}
-            className="inline-flex items-center gap-1 hover:text-red-600">
-            <Trash2 className="h-3.5 w-3.5" /> 削除
-          </button>
+          {canDelete(p.created_by) && (
+            <button
+              onClick={() => { if (window.confirm(`「${p.title}」を削除しますか？コメントも消えます。`)) run(() => deleteProposal(p)); }}
+              className="inline-flex items-center gap-1 hover:text-red-600">
+              <Trash2 className="h-3.5 w-3.5" /> 削除
+            </button>
+          )}
         </div>
       </div>
 
@@ -189,9 +196,11 @@ function ProposalCard({ p, name, onName, run }: {
                   <span className="font-bold text-stone-700">{c.author}</span>
                   <span>{fmt(c.at)}</span>
                   <div className="flex-1" />
-                  <button onClick={() => run(() => deleteComment(p, c.id))} aria-label="コメントを削除" className="hover:text-red-600">
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {canDelete(c.user_id) && (
+                    <button onClick={() => { if (window.confirm('このコメントを削除しますか？')) run(() => deleteComment(p, c.id)); }} aria-label="コメントを削除" className="hover:text-red-600">
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
                 <p className="text-sm text-stone-700 whitespace-pre-wrap leading-relaxed">{c.body}</p>
               </div>
