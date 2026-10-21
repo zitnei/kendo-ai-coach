@@ -57,7 +57,7 @@ export default function Register() {
     setError('');
     try {
       const r = await auth.google({ id_token: idToken });
-      if (!r.needRegister) { signedIn(r.user); navigate('/tutorial'); return; }
+      if (!r.needRegister) { signedIn(r.user); navigate('/home'); return; }
       sessionStorage.setItem('google_id_token', idToken);
       navigate(`/register?google=1&email=${encodeURIComponent(r.email)}&name=${encodeURIComponent(r.name)}`);
     } catch (err: any) { setError(err.message || 'Google で登録できませんでした'); }

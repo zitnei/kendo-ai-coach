@@ -38,10 +38,10 @@ import LabelTeacher from '@/pages/LabelTeacher';
 import LabelFix from '@/pages/LabelFix';
 import Proposals from '@/pages/Proposals';
 
-// 最初はログイン画面。ログインしていればチュートリアル（サイドの「チュートリアル」）へ。
+// 最初はログイン画面。ログインしていればホームへ（チュートリアルはサイドの「チュートリアル」から）。
 const GuideRedirect = () => {
   const { isAuthenticated } = useAuth();
-  return <Navigate to={isAuthenticated ? '/tutorial' : '/login'} replace />;
+  return <Navigate to={isAuthenticated ? '/home' : '/login'} replace />;
 };
 
 const AuthenticatedApp = () => {

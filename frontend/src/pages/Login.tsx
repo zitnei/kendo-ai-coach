@@ -24,7 +24,7 @@ export default function Login() {
     setLoading(true);
     try {
       signedIn(await auth.login(email, password));
-      navigate('/tutorial');
+      navigate('/home');
     } catch (err: any) {
       setError(err.message || 'ログインできませんでした');
     } finally {
@@ -43,7 +43,7 @@ export default function Login() {
         return;
       }
       signedIn(r.user);
-      navigate('/tutorial');
+      navigate('/home');
     } catch (err: any) {
       setError(err.message || 'Google でログインできませんでした');
     }
