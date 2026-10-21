@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import PasswordInput from '@/components/PasswordInput';
 import { Label } from '@/components/ui/label';
 import { UserPlus, Loader2, Users, User as UserIcon } from 'lucide-react';
 import AuthLayout from '@/components/AuthLayout';
@@ -104,7 +105,7 @@ export default function Register() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="password">パスワード（{PW_HINT}）</Label>
-              <Input id="password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-12" minLength={8} placeholder="例: Kendo2026" required />
+              <PasswordInput id="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-12" minLength={8} placeholder="例: Kendo2026" required />
             </div>
           </>
         )}

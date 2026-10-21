@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import PasswordInput from '@/components/PasswordInput';
 import { Label } from '@/components/ui/label';
 import { KeyRound, Loader2 } from 'lucide-react';
 import AuthLayout from '@/components/AuthLayout';
@@ -39,11 +40,11 @@ export default function ResetPassword() {
           {error && <div className="p-3 rounded-lg bg-destructive/10 text-destructive text-sm">{error}</div>}
           <div className="space-y-2">
             <Label htmlFor="pw">新しいパスワード（{PW_HINT}）</Label>
-            <Input id="pw" type="password" autoComplete="new-password" minLength={8} value={pw} onChange={(e) => setPw(e.target.value)} className="h-12" required />
+            <PasswordInput id="pw" autoComplete="new-password" minLength={8} value={pw} onChange={(e) => setPw(e.target.value)} className="h-12" required />
           </div>
           <div className="space-y-2">
             <Label htmlFor="pw2">もう一度</Label>
-            <Input id="pw2" type="password" autoComplete="new-password" minLength={8} value={pw2} onChange={(e) => setPw2(e.target.value)} className="h-12" required />
+            <PasswordInput id="pw2" autoComplete="new-password" minLength={8} value={pw2} onChange={(e) => setPw2(e.target.value)} className="h-12" required />
           </div>
           <Button type="submit" className="w-full h-12" disabled={loading}>
             {loading ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />変えています…</> : 'パスワードを変える'}
