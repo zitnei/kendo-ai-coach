@@ -73,7 +73,7 @@ export default function Login() {
             <Link to="/forgot-password" className="text-xs text-primary hover:underline">パスワードを忘れた</Link>
           </div>
           <div className="relative">
-            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" aria-hidden="true" />
+            <Lock className="absolute left-3 top-6 -translate-y-1/2 w-4 h-4 text-muted-foreground z-10" aria-hidden="true" />
             <PasswordInput id="password" autoComplete="current-password" placeholder="パスワード"
               value={password} onChange={(e) => setPassword(e.target.value)} className="pl-10 h-12" required />
           </div>

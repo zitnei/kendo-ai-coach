@@ -158,6 +158,20 @@ def norm_name(v) -> str:
     return s
 
 
+def kana_swap(s: str) -> str:
+    """ひらがな⇔カタカナを入れかえる（ID を「からふる」と入れても「カラフル」で見つかるように）。"""
+    out = []
+    for ch in s:
+        o = ord(ch)
+        if 0x3041 <= o <= 0x3096:
+            out.append(chr(o + 0x60))
+        elif 0x30A1 <= o <= 0x30F6:
+            out.append(chr(o - 0x60))
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 def _id_taken(c, login_id: str, except_uid: str = "") -> bool:
     return bool(c.execute("SELECT 1 FROM users WHERE login_id=? COLLATE NOCASE AND id<>?", (login_id, except_uid)).fetchone())
 
@@ -337,7 +351,12 @@ async def login(request: Request):
             u = c.execute("SELECT * FROM users WHERE email=?", (key,)).fetchone()
         else:
             u = c.execute("SELECT * FROM users WHERE login_id=? COLLATE NOCASE", (ident,)).fetchone()
-        if not u or not check_password(str(b.get("password") or ""), u["password_hash"]):
+            if not u:   # ひらがなとカタカナのちがいは同じ ID とみなす
+                u = c.execute("SELECT * FROM users WHERE login_id=? COLLATE NOCASE", (kana_swap(ident),)).fetchone()
+        # 日本語入力のまま打って全角（＃１２など）になったパスワードも、半角に直して確かめる
+        pw = str(b.get("password") or "")
+        pw_half = unicodedata.normalize("NFKC", pw)
+        if not u or not (check_password(pw, u["password_hash"]) or (pw_half != pw and check_password(pw_half, u["password_hash"]))):
             _note_fail(key)
             raise HTTPException(401, "メールアドレス（またはID）かパスワードが違います")
         _fail.pop(key, None)
