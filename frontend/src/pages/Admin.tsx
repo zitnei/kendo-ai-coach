@@ -2,7 +2,7 @@
 // 家族コードでつなぎ直す、スタッフに担当の選手を割り当てる、仮のパスワードを決める、利用状況を見る。
 // 見える範囲の決まりはサーバー（backend/accounts.py）が守る。この画面は操作の入口だけ。
 import React, { useEffect, useMemo, useState } from 'react';
-import { ShieldCheck, Users, Home, BarChart3, Loader2, Trash2, KeyRound, Search, UserPlus } from 'lucide-react';
+import { ShieldCheck, Users, Home, BarChart3, Loader2, Trash2, KeyRound, Search, UserPlus, UserCog } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
@@ -11,6 +11,7 @@ import { admin, entities, ROLE_LABEL, pwOk, PW_HINT, idOk, ID_HINT, type Role, t
 
 const TABS = [
   { key: 'users', label: '利用者', icon: Users },
+  { key: 'staff', label: 'スタッフ', icon: UserCog },
   { key: 'families', label: '家族', icon: Home },
   { key: 'stats', label: '利用状況', icon: BarChart3 },
 ] as const;
@@ -42,14 +43,17 @@ export default function Admin() {
           </button>
         ))}
       </div>
-      {tab === 'users' && <UsersTab />}
+      {tab === 'users' && <UsersTab mode="users" />}
+      {tab === 'staff' && <UsersTab mode="staff" />}
       {tab === 'families' && <FamiliesTab />}
       {tab === 'stats' && <StatsTab />}
     </div>
   );
 }
 
-function UsersTab() {
+// 利用者の一覧。mode="users" は管理者・親・子ども、mode="staff" はスタッフだけ（担当の選手も出す）
+function UsersTab({ mode }: { mode: 'users' | 'staff' }) {
+  const staffMode = mode === 'staff';
   const { toast } = useToast();
   const { user: me } = useAuth();
   const [users, setUsers] = useState<User[] | null>(null);
@@ -72,8 +76,10 @@ function UsersTab() {
     catch (e: any) { toast({ title: 'できませんでした', description: e.message, variant: 'destructive' }); }
   };
 
-  const shown = useMemo(() => (users || []).filter((u) => (roleFilter === 'all' || u.role === roleFilter) &&
-    (!q || `${u.name} ${u.login_id || ''} ${u.email} ${u.family_code || ''}`.toLowerCase().includes(q.toLowerCase()))), [users, q, roleFilter]);
+  const inTab = useMemo(() => (users || []).filter((u) => (u.role === 'staff') === staffMode), [users, staffMode]);
+  const shown = useMemo(() => inTab.filter((u) => (roleFilter === 'all' || u.role === roleFilter) &&
+    (!q || `${u.name} ${u.login_id || ''} ${u.email} ${u.family_code || ''}`.toLowerCase().includes(q.toLowerCase()))), [inTab, q, roleFilter]);
+  const playerName = (id: string) => players.find((p) => p.id === id)?.name || '（消えた選手）';
   const count = (r: Role) => (users || []).filter((u) => u.role === r).length;
 
   if (!users) return <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-stone-300" /></div>;
@@ -83,19 +89,26 @@ function UsersTab() {
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
         <Input className="pl-9" placeholder="名前・ID・メール・家族コードで探す" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
-      {/* 立場でしぼる */}
+      {/* 立場でしぼる（利用者のタブだけ）／追加ボタン */}
       <div className="flex flex-wrap items-center gap-1.5">
-        {(['all', 'admin', 'staff', 'parent', 'child'] as const).map((r) => (
+        {staffMode ? (
+          <span className="text-sm font-semibold text-stone-700">スタッフ（{inTab.length}人）</span>
+        ) : (['all', 'admin', 'parent', 'child'] as const).map((r) => (
           <button key={r} onClick={() => setRoleFilter(r)}
             className={`rounded-full px-3 py-1.5 text-sm font-semibold border ${roleFilter === r ? 'bg-stone-900 border-stone-900 text-white' : 'bg-white border-[#ddd2bf] text-stone-700 hover:border-brand-400'}`}>
-            {r === 'all' ? `すべて（${users.length}）` : `${ROLE_LABEL[r]}（${count(r)}）`}
+            {r === 'all' ? `すべて（${inTab.length}）` : `${ROLE_LABEL[r]}（${count(r)}）`}
           </button>
         ))}
         <div className="flex-1" />
-        <Button size="sm" onClick={() => setAdding(!adding)} className="gap-1.5"><UserPlus className="h-4 w-4" />{adding ? '閉じる' : '利用者を追加'}</Button>
+        <Button size="sm" onClick={() => setAdding(!adding)} className="gap-1.5"><UserPlus className="h-4 w-4" />{adding ? '閉じる' : staffMode ? 'スタッフを追加' : '利用者を追加'}</Button>
       </div>
-      {adding && <AddUser players={players} onDone={() => { setAdding(false); load(); }} />}
-      <div className="bg-white rounded-2xl border border-stone-200 divide-y">
+      {adding && <AddUser players={players} roles={staffMode ? ['staff'] : ['parent', 'child', 'admin']} onDone={() => { setAdding(false); load(); }} />}
+      {shown.length === 0 && (
+        <p className="text-sm text-stone-500 bg-white rounded-2xl border border-stone-200 p-4">
+          {staffMode ? 'まだスタッフはいません。「スタッフを追加」で作れます。' : '当てはまる人はいません。'}
+        </p>
+      )}
+      <div className={`bg-white rounded-2xl border border-stone-200 divide-y ${shown.length ? '' : 'hidden'}`}>
         {shown.map((u) => (
           <div key={u.id} className="p-3 sm:p-4">
             <div className="flex flex-wrap items-center gap-2">
@@ -108,7 +121,13 @@ function UsersTab() {
                 className="border rounded-md px-2 py-1.5 text-sm bg-white">
                 {(Object.keys(ROLE_LABEL) as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
               </select>
-              <span className="text-xs text-stone-500 w-28">{u.family_code ? `家族 ${u.family_code}` : '家族なし'}</span>
+              {staffMode ? (
+                <span className="text-xs text-stone-600 max-w-[16rem]">
+                  担当：{(u.player_ids || []).length ? (u.player_ids || []).map(playerName).join('、') : 'まだいません'}
+                </span>
+              ) : (
+                <span className="text-xs text-stone-500 w-28">{u.family_code ? `家族 ${u.family_code}` : '家族なし'}</span>
+              )}
               <Button size="sm" variant="outline" onClick={() => setOpen(open === u.id ? null : u.id)}>くわしく</Button>
             </div>
             {open === u.id && (
@@ -118,17 +137,18 @@ function UsersTab() {
         ))}
       </div>
       <p className="text-xs text-stone-500">
-        立場の意味: 管理者＝すべて見られる／スタッフ＝担当の選手だけ／親・子ども＝自分の家族だけ。新しく登録した人は「親」か「子ども」になります。
-        スタッフにしたい人は、ここで立場を「スタッフ」に変えて、担当の選手を選んでください。
+        {staffMode
+          ? 'スタッフは、担当の選手だけを見られます。「くわしく」で担当の選手を選びなおせます。立場をスタッフ以外に変えると「利用者」のタブに移ります。'
+          : '立場の意味: 管理者＝すべて見られる／親・子ども＝自分の家族だけ。新しく登録した人は「親」か「子ども」になります。立場を「スタッフ」に変えると「スタッフ」のタブに移ります。'}
       </p>
     </div>
   );
 }
 
 // 管理者が利用者を作る。立場（親・子ども・スタッフ・管理者）を選ぶ。最初のパスワードは管理者が決めて、本人に直接伝える
-function AddUser({ players, onDone }: { players: any[]; onDone: () => void }) {
+function AddUser({ players, onDone, roles = ['parent', 'child', 'staff', 'admin'] }: { players: any[]; onDone: () => void; roles?: Role[] }) {
   const { toast } = useToast();
-  const [role, setRole] = useState<Role>('parent');
+  const [role, setRole] = useState<Role>(roles[0]);
   const [name, setName] = useState('');
   const [loginId, setLoginId] = useState('');
   const [email, setEmail] = useState('');
@@ -152,11 +172,11 @@ function AddUser({ players, onDone }: { players: any[]; onDone: () => void }) {
 
   return (
     <div className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 space-y-3 text-sm">
-      <div className="font-bold text-stone-900">利用者を追加</div>
+      <div className="font-bold text-stone-900">{roles.length === 1 ? `${ROLE_LABEL[roles[0]]}を追加` : '利用者を追加'}</div>
       <div className="space-y-1">
-        <div className="font-semibold">立場</div>
-        <div className="flex flex-wrap gap-2">
-          {(['parent', 'child', 'staff', 'admin'] as Role[]).map((r) => (
+        <div className={`font-semibold ${roles.length === 1 ? 'hidden' : ''}`}>立場</div>
+        <div className={`flex flex-wrap gap-2 ${roles.length === 1 ? 'hidden' : ''}`}>
+          {roles.map((r) => (
             <button key={r} type="button" onClick={() => setRole(r)}
               className={`rounded-lg border-2 px-3 py-2 font-semibold ${role === r ? 'border-primary bg-primary/5 text-stone-900' : 'border-[#ddd2bf] text-stone-600'}`}>
               {ROLE_LABEL[r]}
