@@ -9,7 +9,6 @@ import { Button } from '@/components/ui/button';
 import logo from '@/assets/logo1.png';
 import Kenta from '@/components/kendo/Kenta';
 import { useKids } from '@/lib/kids';
-import { applyTheme } from '@/lib/theme';
 
 const NAV_ITEMS = [
   { path: '/home', label: 'ホーム', kid: 'はじめのページ', icon: Home },
@@ -34,8 +33,8 @@ export default function AppLayout() {
   const location = useLocation();
   // デザイン（元の色・金・黒・加賀五彩）。全ページ共通。この端末に覚えておく
   const [theme, setTheme] = useTheme();
-  // こどもモード（小学生向けのかわいい見た目）。「おとな」に戻すと、前の色のテーマに戻る
-  const [kids, setKids] = useKids((on) => { if (!on) applyTheme(theme); });
+  // こどもモード（小学生向けのかわいい見た目）。色のテーマとは別のスイッチで、こどもモードでも色を選べる
+  const [kids, setKids] = useKids();
 
   const { user, logout } = useAuth();
   const handleLogout = () => logout(true);
@@ -68,7 +67,7 @@ export default function AppLayout() {
               <button type="button" onClick={() => setKids(true)} aria-pressed={kids}
                 className={`rounded-full px-2.5 py-1 ${kids ? 'kids-on' : 'text-stone-500 hover:text-stone-800'}`}>こども</button>
             </div>
-            {!kids && <ThemePicker theme={theme} onChange={setTheme} />}
+            <ThemePicker theme={theme} onChange={setTheme} />
             <Button variant="ghost" size="sm" onClick={handleLogout} className="text-stone-400 hover:text-stone-600 shrink-0">
               <LogOut className="h-4 w-4" />
             </Button>

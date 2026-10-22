@@ -1,6 +1,6 @@
 // 子どもモード（小学生向けの、かわいい見た目）。右上の「こども／おとな」で切りかえる。
 // <html data-kids="1"> を付け外しし、見た目は index.css の html[data-kids] に書いてある。
-// 子どもモードの間は色のテーマ（金・黒など）をいったん外し、「おとな」に戻すと前のテーマに戻る。
+// 色のテーマ（元の色・金・黒・加賀五彩）とは別のスイッチ。子どもモードでも色を選べ、色ごとに子ども向けの色合いになる。
 // 選んだモードはこの端末に覚えておく。
 import { useEffect, useState } from 'react';
 
@@ -25,7 +25,6 @@ export function applyKids(on: boolean): void {
   if (on) {
     loadFont();
     root.dataset.kids = '1';
-    delete root.dataset.theme;   // 色のテーマは子どもモードの間だけ外す（覚えている設定はそのまま）
   } else {
     delete root.dataset.kids;
   }
