@@ -267,14 +267,13 @@ html[data-kids] :is(h1, h2, h3, h4, button, input, textarea, select, label, p, s
   font-family: 'M PLUS Rounded 1c', 'Hiragino Maru Gothic ProN', 'Kosugi Maru', system-ui, sans-serif !important;
 }
 html[data-kids] body { background: #fff8e7; }
-/* そら色からクリーム色・ももいろへのグラデーションに、星・ハート・水玉をちらす */
+/* そら色からクリーム色・ももいろへのグラデーションに、うすい水玉 */
 html[data-kids] .app-bg {
   background-color: #fff6db !important;
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cg opacity='.4'%3E%3Cpath d='M30 20l4 9 10 1-7 7 2 10-9-5-9 5 2-10-7-7 10-1z' fill='%23ffd84d'/%3E%3Cpath d='M160 60c-6-8-18-2-14 8 3 6 14 12 14 12s11-6 14-12c4-10-8-16-14-8z' fill='%23ff8fb1'/%3E%3Ccircle cx='90' cy='150' r='9' fill='%236cc7ff'/%3E%3Cpath d='M180 170l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z' fill='%23c38bff'/%3E%3Ccircle cx='40' cy='190' r='5' fill='%237fd88f'/%3E%3Cpath d='M110 40c-3-4-9-1-7 4 1 3 7 6 7 6s6-3 7-6c2-5-4-8-7-4z' fill='%23ffb067'/%3E%3C/g%3E%3C/svg%3E"),
     radial-gradient(circle at 20px 20px, rgba(255, 143, 177, 0.14) 5px, transparent 6px),
     linear-gradient(180deg, #e3f5ff 0%, #fff6db 45%, #ffeef5 100%) !important;
-  background-size: 220px 220px, 44px 44px, 100% 100% !important;
+  background-size: 44px 44px, 100% 100% !important;
   background-attachment: fixed;
 }
 /* 上の帯: 白に、下のふちに7色のにじ */
@@ -320,9 +319,8 @@ html[data-kids] .app-nav:hover { transform: translateY(-2px) rotate(-1deg); }
 html[data-kids] .app-nav.is-active { background: var(--kc) !important; color: #fff !important; }
 html[data-kids] .app-nav.is-active svg { color: #fff; animation: kids-wiggle 1.4s ease-in-out infinite; }
 
-/* 中身: 見出しはピンクに星、カードはまるく太いふち、ボタンはまるいキャンディ色 */
+/* 中身: 見出しはピンク、カードはまるく太いふち、ボタンはまるいキャンディ色 */
 html[data-kids] .app-content h1 { color: #ff5c8a !important; }
-html[data-kids] .app-content h1::before { content: '★'; color: #ffc928; margin-right: 0.3em; }
 html[data-kids] .app-content :is(h2, h3) { color: #4a3b66; }
 html[data-kids] .app-content :is(.rounded-xl, .rounded-2xl, .rounded-3xl)[class*="bg-white"] {
   border: 3px solid #ffd6e6 !important;
@@ -350,13 +348,12 @@ html[data-kids] .app-content :is(input:not([type="checkbox"]):not([type="radio"]
 @media print { html[data-kids] .app-bg { background: #fff !important; } }
 
 /* ---- こどもモード × 色のテーマ（右上の「デザイン」）。こどもモードの見た目のまま、色合いだけ変える ---- */
-/* 金 → おひさま: 黄色〜オレンジに、白とオレンジの星 */
+/* 金 → おひさま: 黄色〜オレンジ */
 html[data-kids][data-theme="gold"] .app-bg {
   background-color: #ffe9a8 !important;
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cg opacity='.55'%3E%3Cpath d='M30 20l4 9 10 1-7 7 2 10-9-5-9 5 2-10-7-7 10-1z' fill='%23fff'/%3E%3Ccircle cx='150' cy='60' r='12' fill='%23ffb347'/%3E%3Cpath d='M170 150l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z' fill='%23ff8a3d'/%3E%3Ccircle cx='70' cy='150' r='6' fill='%23fff'/%3E%3C/g%3E%3C/svg%3E"),
     linear-gradient(180deg, #fff3c4 0%, #ffd77a 55%, #ffb877 100%) !important;
-  background-size: 200px 200px, 100% 100% !important;
+  background-size: 100% 100% !important;
 }
 html[data-kids][data-theme="gold"] .app-header { background-color: rgba(255, 249, 226, 0.95) !important; }
 html[data-kids][data-theme="gold"] .app-side { background: #fff9e2 !important; border-right-color: #ffb347 !important; }
@@ -365,14 +362,13 @@ html[data-kids][data-theme="gold"] .app-content :is(button, a):is([class*="bg-st
   background: linear-gradient(90deg, #f59e0b, #ea580c) !important; box-shadow: 0 4px 0 #b45309 !important;
 }
 
-/* 黒 → よぞら: こん色の夜空に、黄色と白の星。メニューのボタンは白いまま */
+/* 黒 → よぞら: こん色の夜空。メニューのボタンは白いまま */
 html[data-kids][data-theme="black"] body { background: #1b2246; }
 html[data-kids][data-theme="black"] .app-bg {
   background-color: #1b2246 !important;
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cg%3E%3Cpath d='M30 20l4 9 10 1-7 7 2 10-9-5-9 5 2-10-7-7 10-1z' fill='%23ffe066' opacity='.9'/%3E%3Ccircle cx='150' cy='50' r='2.5' fill='%23fff'/%3E%3Ccircle cx='90' cy='110' r='1.8' fill='%23fff'/%3E%3Cpath d='M180 160l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z' fill='%23fff' opacity='.85'/%3E%3Ccircle cx='50' cy='180' r='2' fill='%23ffe066'/%3E%3Cpath d='M120 190a14 14 0 1 0 10-24 11 11 0 1 1-10 24z' fill='%23fff3b0' opacity='.9'/%3E%3C/g%3E%3C/svg%3E"),
     linear-gradient(180deg, #141a3a 0%, #23285a 55%, #3a2a66 100%) !important;
-  background-size: 220px 220px, 100% 100% !important;
+  background-size: 100% 100% !important;
 }
 html[data-kids][data-theme="black"] .app-header { background-color: rgba(20, 26, 58, 0.95) !important; }
 html[data-kids][data-theme="black"] .app-header .text-stone-800 { color: #ffe066 !important; }
