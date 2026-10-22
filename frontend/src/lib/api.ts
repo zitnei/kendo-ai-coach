@@ -98,6 +98,9 @@ export const family = {
 
 export const admin = {
   users: () => api<User[]>('GET', '/admin/users'),
+  /** 管理者が利用者を作る（立場を選べる。最初のパスワードは管理者が決めて本人に伝える） */
+  createUser: (b: { role: Role; name: string; login_id: string; email: string; password: string; family_code?: string; player_ids?: string[] }) =>
+    api<User>('POST', '/admin/users', b),
   updateUser: (id: string, b: { role?: Role; login_id?: string; name?: string; family_code?: string; player_ids?: string[] }) => api<User>('PUT', `/admin/users/${id}`, b),
   deleteUser: (id: string) => api('DELETE', `/admin/users/${id}`),
   resetPassword: (id: string, password: string) => api('POST', `/admin/users/${id}/reset-password`, { password }),

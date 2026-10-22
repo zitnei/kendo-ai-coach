@@ -279,7 +279,9 @@ def require_admin(user: dict = Depends(current_user)) -> dict:
     return user
 
 
-def _create_user(c, email, name, role, password=None, google_sub=None, family_code=None, login_id=None) -> sqlite3.Row:
+def _create_user(c, email, name, role, password=None, google_sub=None, family_code=None, login_id=None,
+                 any_role: bool = False) -> sqlite3.Row:
+    """any_role=True は管理者が作るとき（スタッフ・管理者も選べる）。"""
     email = (email or "").strip().lower()
     if not EMAIL_RE.match(email):
         raise HTTPException(400, "メールアドレスの形が正しくありません")
@@ -292,6 +294,9 @@ def _create_user(c, email, name, role, password=None, google_sub=None, family_co
             raise HTTPException(409, "このIDはもう使われています。ほかのIDにしてください")
     if email in ADMIN_EMAILS:
         role = "admin"
+    elif any_role:
+        if role not in ROLES:
+            raise HTTPException(400, "立場が正しくありません")
     elif role not in ("parent", "child"):
         raise HTTPException(400, "登録できるのは「親」か「子ども（選手）」です")
     fam_id = None
@@ -767,6 +772,21 @@ def get_file(name: str):
 
 
 # ---- 管理者 ----
+
+@router.post("/admin/users")
+async def admin_create_user(request: Request, user: dict = Depends(require_admin)):
+    """管理者が利用者を作る。立場（管理者・スタッフ・親・子ども）を選べる。最初のパスワードは管理者が決めて本人に伝える。"""
+    b = await request.json()
+    pw = str(b.get("password") or "")
+    check_pw_rule(pw)
+    with _lock, db() as c:
+        u = _create_user(c, b.get("email"), b.get("name") or "", b.get("role") or "", password=pw,
+                         family_code=b.get("family_code"), login_id=b.get("login_id") or "", any_role=True)
+        if u["role"] == "staff" and b.get("player_ids"):
+            for pid in b["player_ids"]:
+                c.execute("INSERT OR IGNORE INTO staff_players(staff_id,player_id) VALUES(?,?)", (u["id"], str(pid)))
+        return public_user(u, c)
+
 
 @router.get("/admin/users")
 def admin_users(user: dict = Depends(require_admin)):

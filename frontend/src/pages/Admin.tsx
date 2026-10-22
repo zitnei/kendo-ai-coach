@@ -2,7 +2,7 @@
 // 家族コードでつなぎ直す、スタッフに担当の選手を割り当てる、仮のパスワードを決める、利用状況を見る。
 // 見える範囲の決まりはサーバー（backend/accounts.py）が守る。この画面は操作の入口だけ。
 import React, { useEffect, useMemo, useState } from 'react';
-import { ShieldCheck, Users, Home, BarChart3, Loader2, Trash2, KeyRound, Search } from 'lucide-react';
+import { ShieldCheck, Users, Home, BarChart3, Loader2, Trash2, KeyRound, Search, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
@@ -56,6 +56,8 @@ function UsersTab() {
   const [players, setPlayers] = useState<any[]>([]);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  const [roleFilter, setRoleFilter] = useState<Role | 'all'>('all');
+  const [adding, setAdding] = useState(false);
 
   const load = async () => {
     try {
@@ -70,8 +72,9 @@ function UsersTab() {
     catch (e: any) { toast({ title: 'できませんでした', description: e.message, variant: 'destructive' }); }
   };
 
-  const shown = useMemo(() => (users || []).filter((u) =>
-    !q || `${u.name} ${u.login_id || ''} ${u.email} ${u.family_code || ''}`.toLowerCase().includes(q.toLowerCase())), [users, q]);
+  const shown = useMemo(() => (users || []).filter((u) => (roleFilter === 'all' || u.role === roleFilter) &&
+    (!q || `${u.name} ${u.login_id || ''} ${u.email} ${u.family_code || ''}`.toLowerCase().includes(q.toLowerCase()))), [users, q, roleFilter]);
+  const count = (r: Role) => (users || []).filter((u) => u.role === r).length;
 
   if (!users) return <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-stone-300" /></div>;
   return (
@@ -80,6 +83,18 @@ function UsersTab() {
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
         <Input className="pl-9" placeholder="名前・ID・メール・家族コードで探す" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
+      {/* 立場でしぼる */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {(['all', 'admin', 'staff', 'parent', 'child'] as const).map((r) => (
+          <button key={r} onClick={() => setRoleFilter(r)}
+            className={`rounded-full px-3 py-1.5 text-sm font-semibold border ${roleFilter === r ? 'bg-stone-900 border-stone-900 text-white' : 'bg-white border-[#ddd2bf] text-stone-700 hover:border-brand-400'}`}>
+            {r === 'all' ? `すべて（${users.length}）` : `${ROLE_LABEL[r]}（${count(r)}）`}
+          </button>
+        ))}
+        <div className="flex-1" />
+        <Button size="sm" onClick={() => setAdding(!adding)} className="gap-1.5"><UserPlus className="h-4 w-4" />{adding ? '閉じる' : '利用者を追加'}</Button>
+      </div>
+      {adding && <AddUser players={players} onDone={() => { setAdding(false); load(); }} />}
       <div className="bg-white rounded-2xl border border-stone-200 divide-y">
         {shown.map((u) => (
           <div key={u.id} className="p-3 sm:p-4">
@@ -106,6 +121,89 @@ function UsersTab() {
         立場の意味: 管理者＝すべて見られる／スタッフ＝担当の選手だけ／親・子ども＝自分の家族だけ。新しく登録した人は「親」か「子ども」になります。
         スタッフにしたい人は、ここで立場を「スタッフ」に変えて、担当の選手を選んでください。
       </p>
+    </div>
+  );
+}
+
+// 管理者が利用者を作る。立場（親・子ども・スタッフ・管理者）を選ぶ。最初のパスワードは管理者が決めて、本人に直接伝える
+function AddUser({ players, onDone }: { players: any[]; onDone: () => void }) {
+  const { toast } = useToast();
+  const [role, setRole] = useState<Role>('parent');
+  const [name, setName] = useState('');
+  const [loginId, setLoginId] = useState('');
+  const [email, setEmail] = useState('');
+  const [pw, setPw] = useState('');
+  const [code, setCode] = useState('');
+  const [picked, setPicked] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const family = role === 'parent' || role === 'child';
+  const ready = !!name.trim() && idOk(loginId) && /@/.test(email) && pwOk(pw);
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await admin.createUser({ role, name, login_id: loginId, email, password: pw,
+        family_code: family && code ? code : undefined, player_ids: role === 'staff' ? picked : undefined });
+      toast({ title: `${ROLE_LABEL[role]}の「${name}」さんを作りました`, description: 'IDとパスワードを本人に直接伝えてください' });
+      onDone();
+    } catch (e: any) { toast({ title: '作れませんでした', description: e.message, variant: 'destructive' }); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 space-y-3 text-sm">
+      <div className="font-bold text-stone-900">利用者を追加</div>
+      <div className="space-y-1">
+        <div className="font-semibold">立場</div>
+        <div className="flex flex-wrap gap-2">
+          {(['parent', 'child', 'staff', 'admin'] as Role[]).map((r) => (
+            <button key={r} type="button" onClick={() => setRole(r)}
+              className={`rounded-lg border-2 px-3 py-2 font-semibold ${role === r ? 'border-primary bg-primary/5 text-stone-900' : 'border-[#ddd2bf] text-stone-600'}`}>
+              {ROLE_LABEL[r]}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-stone-500">
+          {role === 'parent' && '親：自分の家族の分析や結果を見ます。'}
+          {role === 'child' && '子ども（選手）：自分の家族の分析や結果を見ます。選手カードが自動でできます。'}
+          {role === 'staff' && 'スタッフ：担当の選手だけを見ます。'}
+          {role === 'admin' && '管理者：すべての家族と選手を見られ、利用者の管理ができます。'}
+        </p>
+      </div>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <label className="space-y-1"><span className="font-semibold">お名前</span>
+          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={30} placeholder="例: 佐藤 花子" /></label>
+        <label className="space-y-1"><span className="font-semibold">ID（ログインに使う名前）</span>
+          <Input value={loginId} onChange={(e) => setLoginId(e.target.value)} maxLength={20} placeholder="例: さとうはなこ" />
+          <span className="block text-xs text-stone-500">{ID_HINT}</span></label>
+        <label className="space-y-1"><span className="font-semibold">メールアドレス</span>
+          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="例: hanako@example.com" />
+          <span className="block text-xs text-stone-500">パスワードを忘れたときのメールが、ここに届きます。</span></label>
+        <label className="space-y-1"><span className="font-semibold">最初のパスワード</span>
+          <Input type="text" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="例: Kendo2026" autoComplete="off" />
+          <span className="block text-xs text-stone-500">{PW_HINT}。本人に直接伝えてください。</span></label>
+        {family && (
+          <label className="space-y-1 sm:col-span-2"><span className="font-semibold">家族コード（あれば）</span>
+            <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="例: K7Q3-XP9M" className="tracking-widest" />
+            <span className="block text-xs text-stone-500">同じ家族の人がもう登録していれば、その家族コードを入れます。空なら新しい家族ができます。</span></label>
+        )}
+        {role === 'staff' && (
+          <div className="space-y-1 sm:col-span-2">
+            <div className="font-semibold">担当の選手（{picked.length}人）</div>
+            <div className="max-h-40 overflow-auto bg-stone-50 border rounded-lg p-2 grid sm:grid-cols-3 gap-1">
+              {players.length === 0 && <span className="text-xs text-stone-500">まだ選手がいません。あとからでも選べます。</span>}
+              {players.map((p) => (
+                <label key={p.id} className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={picked.includes(p.id)}
+                    onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} />
+                  {p.name || '（名前なし）'}
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+      <Button onClick={save} disabled={!ready || busy}>{busy ? '作っています…' : `${ROLE_LABEL[role]}として作る`}</Button>
     </div>
   );
 }

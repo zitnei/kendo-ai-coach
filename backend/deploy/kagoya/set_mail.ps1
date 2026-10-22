@@ -26,7 +26,7 @@ $lines = @(
 ) -join "`n"
 
 # 古いメールの設定を消して、新しい設定を足し、サーバーを入れなおす（設定は標準入力で送る）
-$remote = "umask 077; cp -p /etc/kendo-backend.env /etc/kendo-backend.env.bak-mail; grep -v -E '^(SMTP_|MAIL_FROM=)' /etc/kendo-backend.env > /tmp/k.env; cat >> /tmp/k.env; echo >> /tmp/k.env; cat /tmp/k.env > /etc/kendo-backend.env; rm -f /tmp/k.env; systemctl restart kendo-backend; sleep 6; curl -s http://127.0.0.1:8000/api/auth/config"
+$remote = "umask 077; cp -p /etc/kendo-backend.env /etc/kendo-backend.env.bak-mail; grep -v -E '^(SMTP_|MAIL_FROM=)' /etc/kendo-backend.env > /tmp/k.env; sed 's/^\xEF\xBB\xBF//' >> /tmp/k.env; echo >> /tmp/k.env; cat /tmp/k.env > /etc/kendo-backend.env; rm -f /tmp/k.env; systemctl restart kendo-backend; sleep 6; curl -s http://127.0.0.1:8000/api/auth/config"
 $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $out = $lines | & ssh.exe -i $Key -o BatchMode=yes -p $Port "root@$Ip" $remote
 $pw = $null; $pwq = $null; $lines = $null
