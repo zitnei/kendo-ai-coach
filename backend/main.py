@@ -649,7 +649,8 @@ def chat_post(request: Request, payload: dict = Body(...)):
         return {"ok": False, "error": "短い時間に送りすぎです。少し時間をおいてからお試しください。"}
     device = _chat_device(payload.get("device")) or f"ip:{ip}"
     try:
-        return chat_ai.chat(payload.get("messages"), device, ip)
+        persona = payload.get("persona") if payload.get("persona") in chat_ai.PERSONAS else "coach"
+        return chat_ai.chat(payload.get("messages"), device, ip, persona, str(payload.get("memo") or ""))
     except Exception as e:      # ここで落ちてもアプリの画面は止めない
         return {"ok": False, "error": f"内部エラー（{type(e).__name__}）"}
 

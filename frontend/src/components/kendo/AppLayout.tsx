@@ -8,6 +8,7 @@ import { useTheme } from '@/lib/theme';
 import { Button } from '@/components/ui/button';
 import logo from '@/assets/logo1.png';
 import Kenta from '@/components/kendo/Kenta';
+import ChatWidget from '@/components/kendo/ChatWidget';
 import { useKids } from '@/lib/kids';
 
 const NAV_ITEMS = [
@@ -17,7 +18,7 @@ const NAV_ITEMS = [
   { path: '/players', label: '選手管理', kid: 'せんしゅカード', icon: Users },
   { path: '/analyses', label: '分析一覧', kid: 'けっかを みよう！', icon: ListChecks },
   { path: '/reference-videos', label: 'お手本動画/スライド資料', kid: 'おてほんを みよう', icon: Video },
-  { path: '/chat', label: 'AIチャット', kid: 'AIに きいてみよう', icon: MessageCircle },
+  { path: '/chat', label: 'AIチャット', kid: 'けんたくんAIに きいてみよう', kidLines: ['けんたくんAIに', 'きいてみよう'], icon: MessageCircle },
   { path: '/kengo', label: '剣豪・古文書', kid: 'むかしの めいじん', icon: Scroll },
   // 名前が長いので、区切りのよい所で2行にする
   { path: '/by-age', label: 'イラストでわかる年代別剣道', lines: ['イラストでわかる', '年代別剣道'], kid: 'えで わかる けんどう', icon: PersonStanding },
@@ -27,7 +28,7 @@ const NAV_ITEMS = [
   { path: '/family', label: '家族', kid: 'わたしの かぞく', icon: House, roles: ['parent', 'child'] },
   // 管理者だけ: 利用者・家族・スタッフの担当
   { path: '/admin', label: '管理者', kid: 'かんりしゃ', icon: ShieldCheck, roles: ['admin'] },
-] as { path: string; label: string; kid: string; icon: any; lines?: string[]; roles?: string[] }[];
+] as { path: string; label: string; kid: string; kidLines?: string[]; icon: any; lines?: string[]; roles?: string[] }[];
 
 export default function AppLayout() {
   const location = useLocation();
@@ -93,7 +94,11 @@ export default function AppLayout() {
               >
                 <Icon className="h-5 w-5 shrink-0" />
                 {kids ? (
-                  <span className="hidden md:inline whitespace-nowrap">{item.kid}</span>
+                  item.kidLines ? (
+                    <span className="hidden md:inline leading-snug">
+                      {item.kidLines.map((l, i) => <span key={i} className="block whitespace-nowrap">{l}</span>)}
+                    </span>
+                  ) : <span className="hidden md:inline whitespace-nowrap">{item.kid}</span>
                 ) : item.lines ? (
                   <span className="hidden md:inline leading-snug">
                     {item.lines.map((l, i) => <span key={i} className="block whitespace-nowrap">{l}</span>)}
@@ -113,6 +118,9 @@ export default function AppLayout() {
           <Outlet />
         </div>
       </main>
+
+      {/* 右下にいつもいるチャット（開く・閉じる） */}
+      <ChatWidget />
     </div>
   );
 }

@@ -42,3 +42,14 @@ export function useKids(onChange?: (on: boolean) => void): [boolean, (on: boolea
   }, [kids]);
   return [kids, setKids];
 }
+
+/** こどもモードかどうかを、どの画面からでも知る（右上の切りかえにすぐ合わせる） */
+export function useIsKids(): boolean {
+  const [on, setOn] = useState<boolean>(() => !!document.documentElement.dataset.kids);
+  useEffect(() => {
+    const ob = new MutationObserver(() => setOn(!!document.documentElement.dataset.kids));
+    ob.observe(document.documentElement, { attributes: true, attributeFilter: ['data-kids'] });
+    return () => ob.disconnect();
+  }, []);
+  return on;
+}

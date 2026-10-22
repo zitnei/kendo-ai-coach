@@ -33,14 +33,15 @@ export interface ChatReply {
   error: string | null;
 }
 
-export async function askCoach(messages: ChatTurn[]): Promise<ChatReply> {
+/** persona: coach＝AIコーチ（おとな）、kenta＝けんたくん（こども）。memo: 本人が覚えておいてほしいこと */
+export async function askCoach(messages: ChatTurn[], opts: { persona?: 'coach' | 'kenta'; memo?: string } = {}): Promise<ChatReply> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 60000);
   try {
     const res = await fetch(`${BACKEND}/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device: deviceId(), messages: messages.slice(-16) }),
+      body: JSON.stringify({ device: deviceId(), messages: messages.slice(-16), persona: opts.persona || 'coach', memo: opts.memo || '' }),
       signal: ctl.signal,
     });
     const body = await res.json().catch(() => ({}));

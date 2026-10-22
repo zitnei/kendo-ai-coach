@@ -147,6 +147,10 @@ def init_db() -> None:
             id TEXT PRIMARY KEY, family_id TEXT, created_by TEXT, data TEXT NOT NULL,
             created_date TEXT NOT NULL, updated_date TEXT NOT NULL)""")
         c.execute("CREATE INDEX IF NOT EXISTS my_refs_family ON my_refs(family_id)")
+        # AIチャットの記録（本人だけ。人格ごとに1つ）
+        c.execute("""CREATE TABLE IF NOT EXISTS chat_history (
+            user_id TEXT NOT NULL, persona TEXT NOT NULL, messages TEXT NOT NULL DEFAULT '[]',
+            memo TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL, PRIMARY KEY (user_id, persona))""")
 
 
 # ---- パスワード・トークン ----
@@ -894,6 +898,50 @@ def delete_my_ref(iid: str, user: dict = Depends(current_user)):
         _get_my_ref(c, user, iid)
         c.execute("DELETE FROM my_refs WHERE id=?", (iid,))
     return {"ok": True}
+
+
+# ---- AIチャットの記録（自分専用。人格ごと: coach＝AIコーチ、kenta＝けんたくん） ----
+# 続きから見られるように、会話と「覚えておいてほしいこと」を本人のアカウントに残す。見られるのは本人だけ。
+CHAT_PERSONAS = ("coach", "kenta")
+CHAT_KEEP = 200          # 残す発言の数（古いものから消す）
+CHAT_MSG_CHARS = 4000
+CHAT_MEMO_CHARS = 1000
+
+
+def _chat_row(c, uid, persona):
+    return c.execute("SELECT * FROM chat_history WHERE user_id=? AND persona=?", (uid, persona)).fetchone()
+
+
+@router.get("/chat_history/{persona}")
+def get_chat_history(persona: str, user: dict = Depends(current_user)):
+    if persona not in CHAT_PERSONAS:
+        raise HTTPException(404, "見つかりません")
+    with db() as c:
+        r = _chat_row(c, user["id"], persona)
+        return {"messages": json.loads(r["messages"]) if r else [], "memo": r["memo"] if r else ""}
+
+
+@router.put("/chat_history/{persona}")
+async def put_chat_history(persona: str, request: Request, user: dict = Depends(current_user)):
+    if persona not in CHAT_PERSONAS:
+        raise HTTPException(404, "見つかりません")
+    b = await request.json()
+    with db() as c:
+        r = _chat_row(c, user["id"], persona)
+        msgs = json.loads(r["messages"]) if r else []
+        memo = r["memo"] if r else ""
+        if "messages" in b:
+            clean = []
+            for m in (b.get("messages") or [])[-CHAT_KEEP:]:
+                if isinstance(m, dict) and m.get("role") in ("user", "assistant") and str(m.get("content") or "").strip():
+                    clean.append({"role": m["role"], "content": str(m["content"])[:CHAT_MSG_CHARS], **({"error": True} if m.get("error") else {})})
+            msgs = clean
+        if "memo" in b:
+            memo = str(b.get("memo") or "").strip()[:CHAT_MEMO_CHARS]
+        c.execute("INSERT INTO chat_history(user_id,persona,messages,memo,updated_at) VALUES(?,?,?,?,?) "
+                  "ON CONFLICT(user_id,persona) DO UPDATE SET messages=excluded.messages, memo=excluded.memo, updated_at=excluded.updated_at",
+                  (user["id"], persona, json.dumps(msgs, ensure_ascii=False), memo, now_iso()))
+        return {"ok": True, "count": len(msgs)}
 
 
 @router.post("/files")
