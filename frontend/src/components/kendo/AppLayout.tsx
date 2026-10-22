@@ -7,6 +7,9 @@ import ThemePicker from '@/components/kendo/ThemePicker';
 import { useTheme } from '@/lib/theme';
 import { Button } from '@/components/ui/button';
 import logo from '@/assets/logo1.png';
+import Kenta from '@/components/kendo/Kenta';
+import { useKids } from '@/lib/kids';
+import { applyTheme } from '@/lib/theme';
 
 const NAV_ITEMS = [
   { path: '/home', label: 'ホーム', icon: Home },
@@ -31,6 +34,8 @@ export default function AppLayout() {
   const location = useLocation();
   // デザイン（元の色・金・黒・加賀五彩）。全ページ共通。この端末に覚えておく
   const [theme, setTheme] = useTheme();
+  // こどもモード（小学生向けのかわいい見た目）。「おとな」に戻すと、前の色のテーマに戻る
+  const [kids, setKids] = useKids((on) => { if (!on) applyTheme(theme); });
 
   const { user, logout } = useAuth();
   const handleLogout = () => logout(true);
@@ -43,6 +48,7 @@ export default function AppLayout() {
       <header className="app-header sticky top-0 z-50 bg-[#f6f1e7]/85 backdrop-blur-lg border-b border-[#e3dac7]">
         <div className="flex items-center justify-between h-14 px-3 sm:px-6">
           <Link to="/home" className="flex items-center gap-2 min-w-0">
+            {kids && <Kenta className="kids-mascot h-10 w-10 sm:h-11 sm:w-11 shrink-0" />}
             <img src={logo} alt="剣道AIコーチ" className="h-8 sm:h-9 w-auto shrink-0" />
             <span className="font-display font-bold text-base sm:text-lg tracking-wide text-stone-800 truncate">
               剣道AIコーチ
@@ -56,7 +62,13 @@ export default function AppLayout() {
                 {user.name || user.email}（{ROLE_LABEL[user.role]}）
               </span>
             )}
-            <ThemePicker theme={theme} onChange={setTheme} />
+            <div role="group" aria-label="見た目" className="kids-toggle flex rounded-full border border-[#ddd2bf] bg-white/70 p-0.5 text-xs font-bold">
+              <button type="button" onClick={() => setKids(false)} aria-pressed={!kids}
+                className={`rounded-full px-2.5 py-1 ${!kids ? 'bg-stone-800 text-white' : 'text-stone-500 hover:text-stone-800'}`}>おとな</button>
+              <button type="button" onClick={() => setKids(true)} aria-pressed={kids}
+                className={`rounded-full px-2.5 py-1 ${kids ? 'kids-on' : 'text-stone-500 hover:text-stone-800'}`}>こども</button>
+            </div>
+            {!kids && <ThemePicker theme={theme} onChange={setTheme} />}
             <Button variant="ghost" size="sm" onClick={handleLogout} className="text-stone-400 hover:text-stone-600 shrink-0">
               <LogOut className="h-4 w-4" />
             </Button>
@@ -65,7 +77,7 @@ export default function AppLayout() {
       </header>
 
       {/* 左サイドバー — 常に表示。スマホはアイコンのみの細い列、PCはラベル付きの幅広 */}
-      <aside className="fixed left-0 top-14 bottom-0 z-40 w-14 md:w-60 flex flex-col px-1.5 md:px-3 pt-3 md:pt-4 pb-4 bg-[#2b2926]/95 backdrop-blur-md border-r border-black/30 shadow-lg shadow-black/20">
+      <aside className="app-side fixed left-0 top-14 bottom-0 z-40 w-14 md:w-60 flex flex-col px-1.5 md:px-3 pt-3 md:pt-4 pb-4 bg-[#2b2926]/95 backdrop-blur-md border-r border-black/30 shadow-lg shadow-black/20">
         <nav className="flex-1 space-y-2">
           {navItems.map(item => {
             const Icon = item.icon;
@@ -75,7 +87,7 @@ export default function AppLayout() {
                 key={item.path}
                 to={item.path}
                 title={item.label}
-                className={`flex items-center justify-center md:justify-start gap-3 min-h-11 md:py-1.5 rounded-lg px-0 md:px-3 text-sm font-semibold border shadow-sm transition-all active:translate-y-px
+                className={`app-nav ${active ? 'is-active' : ''} flex items-center justify-center md:justify-start gap-3 min-h-11 md:py-1.5 rounded-lg px-0 md:px-3 text-sm font-semibold border shadow-sm transition-all active:translate-y-px
                   ${active
                     ? 'bg-brand-600 border-brand-500 text-white shadow-black/20'
                     : 'bg-white/10 border-white/10 text-stone-100 hover:bg-white/20 hover:border-brand-400/60 hover:text-white hover:shadow'}`}

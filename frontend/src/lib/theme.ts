@@ -25,7 +25,8 @@ function read(): Theme {
 }
 
 export function applyTheme(t: Theme): void {
-  if (t === 'default') delete document.documentElement.dataset.theme;
+  // 子どもモードの間は色のテーマを当てない（「おとな」に戻したときに当てなおす。lib/kids.ts）
+  if (t === 'default' || document.documentElement.dataset.kids) delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = t;
 }
 
