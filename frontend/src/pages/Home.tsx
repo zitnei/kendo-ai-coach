@@ -4,6 +4,7 @@ import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3, Users,
 import logo from '@/assets/logo1.png';
 import kendokaLeft from '@/assets/kendoka-left.webp';
 import kendokaRight from '@/assets/kendoka-right.webp';
+import kendokaKids from '@/assets/kendoka-kids.webp';
 import { KENGO_TEACHINGS } from '@/lib/kengoData';
 import { TRIVIA } from '@/lib/kendoTrivia';
 
@@ -67,9 +68,14 @@ export default function Home() {
             大きさは、画面の端からはみ出さないよう画面の幅に合わせて変える */}
         <div className="relative w-full max-w-md sm:max-w-2xl md:max-w-3xl">
         <img src={kendokaLeft} alt="" aria-hidden
-          className="pointer-events-none select-none hidden xl:block fixed right-[calc(50%+204px)] top-1/2 -translate-y-1/2 z-20 h-[130px] min-[1400px]:h-[170px] 2xl:h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
+          className="adult-only pointer-events-none select-none hidden xl:block fixed right-[calc(50%+204px)] top-1/2 -translate-y-1/2 z-20 h-[130px] min-[1400px]:h-[170px] 2xl:h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
+        {/* こどもモードのときだけ、かわいい剣道の子に変える（右は左右反転して向かい合う。出し分けは index.css の kids-only / adult-only） */}
+        <img src={kendokaKids} alt="" aria-hidden
+          className="kids-only pointer-events-none select-none hidden xl:block fixed right-[calc(50%+204px)] top-1/2 -translate-y-1/2 z-20 h-[130px] min-[1400px]:h-[170px] 2xl:h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
         <img src={kendokaRight} alt="" aria-hidden
-          className="pointer-events-none select-none hidden xl:block fixed left-[calc(50%+444px)] top-1/2 -translate-y-1/2 z-20 h-[130px] min-[1400px]:h-[170px] 2xl:h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
+          className="adult-only pointer-events-none select-none hidden xl:block fixed left-[calc(50%+444px)] top-1/2 -translate-y-1/2 z-20 h-[130px] min-[1400px]:h-[170px] 2xl:h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
+        <img src={kendokaKids} alt="" aria-hidden
+          className="kids-only -scale-x-100 pointer-events-none select-none hidden xl:block fixed left-[calc(50%+444px)] top-1/2 -translate-y-1/2 z-20 h-[130px] min-[1400px]:h-[170px] 2xl:h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
         <section className="hero-panel relative z-10 w-full max-w-md sm:max-w-2xl md:max-w-3xl overflow-hidden rounded-2xl border border-[#c9a24a]/70 bg-gradient-to-br from-white/45 via-white/30 to-white/25 px-4 py-7 sm:px-10 sm:py-9 shadow-[0_14px_36px_-16px_rgba(110,80,20,0.55)]">
           {/* 内側の細い金の線と、上の金の帯（飾り） */}
           <span aria-hidden className="pointer-events-none absolute inset-2 rounded-xl border border-[#c9a24a]/35" />

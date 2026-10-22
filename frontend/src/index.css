@@ -403,3 +403,7 @@ html[data-kids][data-theme="kaga"] .app-content :is(button, a):is([class*="bg-st
   background: linear-gradient(90deg, #9e2a2b, #6c4675) !important; box-shadow: 0 4px 0 #5a1d22 !important;
 }
 html[data-kids][data-theme="black"] .app-content button[class*="border-input"] { background: #fff !important; color: #4a3b66 !important; }
+
+/* おとな用とこども用の出し分け（ホームの剣道の人の絵など） */
+html:not([data-kids]) .kids-only { display: none !important; }
+html[data-kids] .adult-only { display: none !important; }
