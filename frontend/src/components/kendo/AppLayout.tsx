@@ -12,23 +12,23 @@ import { useKids } from '@/lib/kids';
 import { applyTheme } from '@/lib/theme';
 
 const NAV_ITEMS = [
-  { path: '/home', label: 'ホーム', icon: Home },
-  { path: '/tutorial', label: 'チュートリアル', icon: BookOpen },
-  { path: '/upload', label: '動画アップロード', icon: Upload },
-  { path: '/players', label: '選手管理', icon: Users },
-  { path: '/analyses', label: '分析一覧', icon: ListChecks },
-  { path: '/reference-videos', label: 'お手本動画/スライド資料', icon: Video },
-  { path: '/chat', label: 'AIチャット', icon: MessageCircle },
-  { path: '/kengo', label: '剣豪・古文書', icon: Scroll },
+  { path: '/home', label: 'ホーム', kid: 'はじめのページ', icon: Home },
+  { path: '/tutorial', label: 'チュートリアル', kid: 'つかいかた', icon: BookOpen },
+  { path: '/upload', label: '動画アップロード', kid: 'どうがを いれよう！', icon: Upload },
+  { path: '/players', label: '選手管理', kid: 'せんしゅカード', icon: Users },
+  { path: '/analyses', label: '分析一覧', kid: 'けっかを みよう！', icon: ListChecks },
+  { path: '/reference-videos', label: 'お手本動画/スライド資料', kid: 'おてほんを みよう', icon: Video },
+  { path: '/chat', label: 'AIチャット', kid: 'AIに きいてみよう', icon: MessageCircle },
+  { path: '/kengo', label: '剣豪・古文書', kid: 'むかしの めいじん', icon: Scroll },
   // 名前が長いので、区切りのよい所で2行にする
-  { path: '/by-age', label: 'イラストでわかる年代別剣道', lines: ['イラストでわかる', '年代別剣道'], icon: PersonStanding },
-  { path: '/trivia', label: '豆知識', icon: Lightbulb },
-  { path: '/proposals', label: '提案', icon: ClipboardList },
+  { path: '/by-age', label: 'イラストでわかる年代別剣道', lines: ['イラストでわかる', '年代別剣道'], kid: 'えで わかる けんどう', icon: PersonStanding },
+  { path: '/trivia', label: '豆知識', kid: 'けんどう まめちしき', icon: Lightbulb },
+  { path: '/proposals', label: '提案', kid: 'アイデアを おくろう', icon: ClipboardList },
   // 親と子どもだけ: 家族コードと家族の人
-  { path: '/family', label: '家族', icon: House, roles: ['parent', 'child'] },
+  { path: '/family', label: '家族', kid: 'わたしの かぞく', icon: House, roles: ['parent', 'child'] },
   // 管理者だけ: 利用者・家族・スタッフの担当
-  { path: '/admin', label: '管理者', icon: ShieldCheck, roles: ['admin'] },
-] as { path: string; label: string; icon: any; lines?: string[]; roles?: string[] }[];
+  { path: '/admin', label: '管理者', kid: 'かんりしゃ', icon: ShieldCheck, roles: ['admin'] },
+] as { path: string; label: string; kid: string; icon: any; lines?: string[]; roles?: string[] }[];
 
 export default function AppLayout() {
   const location = useLocation();
@@ -86,14 +86,16 @@ export default function AppLayout() {
               <Link
                 key={item.path}
                 to={item.path}
-                title={item.label}
+                title={kids ? item.kid : item.label}
                 className={`app-nav ${active ? 'is-active' : ''} flex items-center justify-center md:justify-start gap-3 min-h-11 md:py-1.5 rounded-lg px-0 md:px-3 text-sm font-semibold border shadow-sm transition-all active:translate-y-px
                   ${active
                     ? 'bg-brand-600 border-brand-500 text-white shadow-black/20'
                     : 'bg-white/10 border-white/10 text-stone-100 hover:bg-white/20 hover:border-brand-400/60 hover:text-white hover:shadow'}`}
               >
                 <Icon className="h-5 w-5 shrink-0" />
-                {item.lines ? (
+                {kids ? (
+                  <span className="hidden md:inline whitespace-nowrap">{item.kid}</span>
+                ) : item.lines ? (
                   <span className="hidden md:inline leading-snug">
                     {item.lines.map((l, i) => <span key={i} className="block whitespace-nowrap">{l}</span>)}
                   </span>
