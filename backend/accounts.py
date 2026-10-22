@@ -142,6 +142,11 @@ def init_db() -> None:
             author_id TEXT, author_name TEXT, author_role TEXT, body TEXT NOT NULL,
             created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
         c.execute("CREATE INDEX IF NOT EXISTS analysis_notes_a ON analysis_notes(analysis_id)")
+        # わたしの師匠動画（親・子どもが自分の家族だけのために登録する動画。ほかの家族には見えない）
+        c.execute("""CREATE TABLE IF NOT EXISTS my_refs (
+            id TEXT PRIMARY KEY, family_id TEXT, created_by TEXT, data TEXT NOT NULL,
+            created_date TEXT NOT NULL, updated_date TEXT NOT NULL)""")
+        c.execute("CREATE INDEX IF NOT EXISTS my_refs_family ON my_refs(family_id)")
 
 
 # ---- パスワード・トークン ----
@@ -537,6 +542,7 @@ async def family_join(request: Request, user: dict = Depends(current_user)):
         if old and not c.execute("SELECT 1 FROM users WHERE family_id=? AND id<>?", (old, user["id"])).fetchone():
             c.execute("UPDATE players SET family_id=? WHERE family_id=?", (f["id"], old))
             c.execute("UPDATE analyses SET family_id=? WHERE family_id=?", (f["id"], old))
+            c.execute("UPDATE my_refs SET family_id=? WHERE family_id=?", (f["id"], old))
             c.execute("DELETE FROM families WHERE id=?", (old,))
     return {"ok": True}
 
@@ -827,13 +833,77 @@ _simple_table("proposals", ROLES, delete_own_only=True)
 
 # ---- ファイル（お手本動画・スライドなど） ----
 
+# ---- わたしの師匠動画（親・子ども専用。自分の家族だけが見られる） ----
+VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".webm")
+
+
+def _my_refs_where(user) -> tuple:
+    if user["role"] == "admin":
+        return "1=1", []
+    if user["role"] in ("parent", "child"):
+        if user["family_id"]:
+            return "family_id=?", [user["family_id"]]
+        return "created_by=?", [user["id"]]
+    return "1=0", []   # スタッフは見ない
+
+
+def _get_my_ref(c, user, iid):
+    w, a = _my_refs_where(user)
+    r = c.execute(f"SELECT * FROM my_refs WHERE id=? AND ({w})", [iid] + a).fetchone()
+    if not r:
+        raise HTTPException(404, "見つかりません")
+    return r
+
+
+@router.get("/my_refs")
+def list_my_refs(user: dict = Depends(current_user)):
+    w, a = _my_refs_where(user)
+    with db() as c:
+        return [_row_out(r) for r in c.execute(f"SELECT * FROM my_refs WHERE {w} ORDER BY created_date DESC", a)]
+
+
+@router.post("/my_refs")
+async def create_my_ref(request: Request, user: dict = Depends(current_user)):
+    if user["role"] not in ("parent", "child"):
+        raise HTTPException(403, "わたしの師匠動画を登録できるのは、親と子どもだけです")
+    b = _clean(await request.json())
+    if not str(b.get("title") or "").strip():
+        raise HTTPException(400, "タイトルを入れてください")
+    if not (b.get("video_url") or b.get("source_url")):
+        raise HTTPException(400, "動画のファイルか、YouTube のアドレスを入れてください")
+    i, now = uuid.uuid4().hex, now_iso()
+    with db() as c:
+        c.execute("INSERT INTO my_refs(id,family_id,created_by,data,created_date,updated_date) VALUES(?,?,?,?,?,?)",
+                  (i, user["family_id"], user["id"], json.dumps(b, ensure_ascii=False), now, now))
+        return _row_out(c.execute("SELECT * FROM my_refs WHERE id=?", (i,)).fetchone())
+
+
+@router.put("/my_refs/{iid}")
+async def update_my_ref(iid: str, request: Request, user: dict = Depends(current_user)):
+    b = _clean(await request.json())
+    with db() as c:
+        r = _get_my_ref(c, user, iid)
+        d = json.loads(r["data"]); d.update(b)
+        c.execute("UPDATE my_refs SET data=?, updated_date=? WHERE id=?", (json.dumps(d, ensure_ascii=False), now_iso(), iid))
+        return _row_out(c.execute("SELECT * FROM my_refs WHERE id=?", (iid,)).fetchone())
+
+
+@router.delete("/my_refs/{iid}")
+def delete_my_ref(iid: str, user: dict = Depends(current_user)):
+    with db() as c:
+        _get_my_ref(c, user, iid)
+        c.execute("DELETE FROM my_refs WHERE id=?", (iid,))
+    return {"ok": True}
+
+
 @router.post("/files")
 async def upload_file(file: UploadFile = File(...), user: dict = Depends(current_user)):
-    if user["role"] not in ("admin", "staff"):
-        raise HTTPException(403, "ファイルを置けるのは管理者とスタッフだけです")
     ext = os.path.splitext(file.filename or "")[1].lower()[:10]
     if not re.match(r"^\.[a-z0-9]+$", ext or ".bin"):
         ext = ".bin"
+    # 親・子どもは「わたしの師匠動画」用に、動画のファイルだけ置ける
+    if user["role"] not in ("admin", "staff") and ext not in VIDEO_EXTS:
+        raise HTTPException(403, "置けるのは動画のファイル（mp4・mov・m4v・webm）だけです")
     name = uuid.uuid4().hex + ext
     path = os.path.join(UPLOAD_DIR, name)
     size = 0

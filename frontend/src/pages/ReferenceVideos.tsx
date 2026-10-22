@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { base44 } from '@/api/base44Client';
-import { Upload, Video, Loader2, Presentation, ScrollText, School } from 'lucide-react';
+import { Upload, Video, Loader2, Presentation, ScrollText, School, Heart } from 'lucide-react';
 import SchoolVideos from '@/components/kendo/SchoolVideos';
 import { SCHOOL_VIDEO_COUNT } from '@/lib/schoolVideos';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,7 @@ import { buildTemplate, describeTemplate, saveTemplate, listTemplates } from '@/
 import { KENGO } from '@/lib/kengoData';
 import { KengoGrid } from '@/components/kendo/KengoCard';
 import SlideDeckViewer from '@/components/kendo/SlideDeckViewer';
+import MyMentorVideos from '@/components/kendo/MyMentorVideos';
 
 // 大会・審査のまとまり（先生の名前ではないタブ）。先生のタブとは別の段に並べる
 const EVENT_GROUPS = ['八段選抜大会（全剣連公式）', '範士八段の部（東京剣道祭）', '八段審査 合格者の立合', '再生リスト'];
@@ -320,9 +321,12 @@ export default function ReferenceVideos() {
   const eventTabs = EVENT_GROUPS.filter(n => (groupedVideos[n] || []).length > 0);
   const videoCount = masterNames.reduce((s, n) => s + (groupedVideos[n] || []).length, 0);
 
-  // いちばん上の切り替え: 動画 / 強豪校・監督 / スライド資料 / 剣豪・古文書
-  const [section, setSection] = useState<'video' | 'school' | 'slides' | 'kengo'>('video');
-  const SECTIONS = [
+  // いちばん上の切り替え: 動画 / 強豪校・監督 / スライド資料 / 剣豪・古文書 /（親・子どもだけ）わたしの師匠動画
+  const [section, setSection] = useState<'video' | 'school' | 'slides' | 'kengo' | 'mine'>('video');
+  const { user: viewer } = useAuth();
+  const familyMember = viewer?.role === 'parent' || viewer?.role === 'child';
+  const SECTIONS: { key: 'video' | 'school' | 'slides' | 'kengo' | 'mine'; label: string; short: string; count: number | null; Icon: any }[] = [
+    ...(familyMember ? [{ key: 'mine' as const, label: 'わたしの師匠動画', short: '師匠', count: null, Icon: Heart }] : []),
     { key: 'video' as const, label: 'お手本動画', short: '動画', count: videoCount, Icon: Video },
     { key: 'school' as const, label: '強豪校・監督', short: '強豪校', count: SCHOOL_VIDEO_COUNT, Icon: School },
     { key: 'slides' as const, label: 'スライド資料', short: 'スライド', count: slideItems.length, Icon: Presentation },
@@ -586,6 +590,8 @@ export default function ReferenceVideos() {
       )}
 
       {section === 'school' && <SchoolVideos />}
+
+      {section === 'mine' && familyMember && <MyMentorVideos />}
 
       {section === 'slides' && (
         <section>

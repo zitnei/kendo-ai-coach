@@ -138,6 +138,14 @@ export const entities = {
   Proposal: table('proposals'),
 };
 
+/** わたしの師匠動画（親・子ども専用。自分の家族だけが見られる） */
+export const myRefs = {
+  list: () => api<any[]>('GET', '/my_refs'),
+  create: (data: any) => api<any>('POST', '/my_refs', data),
+  update: (id: string, data: any) => api<any>('PUT', `/my_refs/${id}`, data),
+  remove: (id: string) => api('DELETE', `/my_refs/${id}`),
+};
+
 export async function uploadFile(file: File): Promise<{ file_url: string }> {
   const fd = new FormData();
   fd.append('file', file);
