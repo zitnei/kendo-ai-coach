@@ -71,14 +71,14 @@ export default function Home() {
             剣士は額の手前に重ねる（額を白くしても竹刀がはっきり見えるように）。
             大きさは、画面の端からはみ出さないよう画面の幅に合わせて変える */}
         <div className="relative w-full max-w-md sm:max-w-2xl md:max-w-3xl">
-        <img src={kendokaLeft} alt="" aria-hidden
+        <img src={kendokaLeft} alt="" aria-hidden loading="lazy" decoding="async"
           className="adult-only pointer-events-none select-none hidden xl:block fixed right-[calc(50%+204px)] top-1/2 -translate-y-1/2 z-20 h-[130px] min-[1400px]:h-[170px] 2xl:h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
         {/* こどもモードのときだけ、かわいい剣道の子に変える（面あり／面なしで絵を切りかえ。向かい合うように片方は反転。出し分けは index.css の kids-only / adult-only） */}
-        <img src={men ? kendokaKidsMen : kendokaKids} alt="" aria-hidden
+        <img src={men ? kendokaKidsMen : kendokaKids} alt="" aria-hidden loading="lazy" decoding="async"
           className={`kids-only ${men ? '-scale-x-100' : ''} pointer-events-none select-none hidden xl:block fixed right-[calc(50%+204px)] top-1/2 -translate-y-1/2 z-20 h-[130px] min-[1400px]:h-[170px] 2xl:h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]`} />
-        <img src={kendokaRight} alt="" aria-hidden
+        <img src={kendokaRight} alt="" aria-hidden loading="lazy" decoding="async"
           className="adult-only pointer-events-none select-none hidden xl:block fixed left-[calc(50%+444px)] top-1/2 -translate-y-1/2 z-20 h-[130px] min-[1400px]:h-[170px] 2xl:h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
-        <img src={men ? kendokaKidsMen : kendokaKids} alt="" aria-hidden
+        <img src={men ? kendokaKidsMen : kendokaKids} alt="" aria-hidden loading="lazy" decoding="async"
           className={`kids-only ${men ? '' : '-scale-x-100'} pointer-events-none select-none hidden xl:block fixed left-[calc(50%+444px)] top-1/2 -translate-y-1/2 z-20 h-[130px] min-[1400px]:h-[170px] 2xl:h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]`} />
         {/* こどもモードのときだけ: 剣道の子の「面あり／面なし」の切りかえ（剣道の子が出る広い画面だけ） */}
         <div className="kids-only hidden xl:flex absolute -top-11 right-0 z-30 rounded-full border-2 border-[#ffd0e0] bg-white p-0.5 text-xs font-bold shadow-sm" role="group" aria-label="剣道の子の面">

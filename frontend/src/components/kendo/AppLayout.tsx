@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { ROLE_LABEL } from '@/lib/api';
@@ -115,7 +115,10 @@ export default function AppLayout() {
       {/* コンテンツ — サイドバー分だけ左に余白（スマホは細い列分、PCは幅広分） */}
       <main className="pl-14 md:pl-60">
         <div className="app-content max-w-7xl mx-auto px-3 sm:px-6 py-6">
-          <Outlet />
+          {/* ページは開いたときに読みこむ。その間もメニューは出したまま、中だけくるくるを出す */}
+          <Suspense fallback={<div className="flex justify-center py-16" aria-label="読みこみ中"><div className="w-7 h-7 border-4 border-stone-200 border-t-stone-700 rounded-full animate-spin"></div></div>}>
+            <Outlet />
+          </Suspense>
         </div>
       </main>
 
