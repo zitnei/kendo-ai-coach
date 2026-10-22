@@ -331,9 +331,9 @@ export default function ReferenceVideos() {
 
   const [activeMaster, setActiveMaster] = useState('');
   const [showUploadForm, setShowUploadForm] = useState(false);
-  // お手本の登録・削除・基準テンプレ作りは、管理者とスタッフだけ（サーバーも同じ決まり）
-  const { isAdmin, isStaff } = useAuth();
-  const canEdit = isAdmin || isStaff;
+  // お手本教材の登録・削除・基準テンプレ作りは、管理者だけ（サーバーも同じ決まり）
+  const { isAdmin } = useAuth();
+  const canEdit = isAdmin;
   const [viewerDeck, setViewerDeck] = useState<any>(null);
 
   useEffect(() => {

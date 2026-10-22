@@ -133,6 +133,15 @@ def init_db() -> None:
         if "login_id" not in cols:
             c.execute("ALTER TABLE users ADD COLUMN login_id TEXT")
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_login_id ON users(login_id COLLATE NOCASE)")
+        # 停止（管理者がアカウントを止める。消さずにログインできなくする）
+        if "disabled" not in cols:
+            c.execute("ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0")
+        # 指導者（管理者・スタッフ）の補足コメント。分析ごと・場所ごと（AIコメント／練習メニュー）
+        c.execute("""CREATE TABLE IF NOT EXISTS analysis_notes (
+            id TEXT PRIMARY KEY, analysis_id TEXT NOT NULL, section TEXT NOT NULL,
+            author_id TEXT, author_name TEXT, author_role TEXT, body TEXT NOT NULL,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+        c.execute("CREATE INDEX IF NOT EXISTS analysis_notes_a ON analysis_notes(analysis_id)")
 
 
 # ---- パスワード・トークン ----
@@ -243,7 +252,7 @@ def public_user(u: sqlite3.Row, c: sqlite3.Connection) -> dict:
         "id": u["id"], "email": u["email"], "login_id": u["login_id"], "full_name": u["name"], "name": u["name"],
         "role": u["role"], "family_id": u["family_id"], "family_code": fam,
         "has_password": bool(u["password_hash"]), "has_google": bool(u["google_sub"]),
-        "created_date": u["created_at"],
+        "created_date": u["created_at"], "disabled": bool(u["disabled"]) if "disabled" in u.keys() else False,
     }
 
 
@@ -268,6 +277,8 @@ def current_user(request: Request) -> dict:
         u = c.execute("SELECT * FROM users WHERE id=?", (s["user_id"],)).fetchone()
         if not u:
             raise HTTPException(401, "利用者が見つかりません")
+        if u["disabled"]:
+            raise HTTPException(401, "このアカウントは止められています。管理者に聞いてください")
         out = public_user(u, c)
         out["_token_hash"] = sha(token)
         return out
@@ -365,6 +376,8 @@ async def login(request: Request):
             _note_fail(key)
             raise HTTPException(401, "メールアドレス（またはID）かパスワードが違います")
         _fail.pop(key, None)
+        if u["disabled"]:
+            raise HTTPException(403, "このアカウントは止められています。管理者に聞いてください")
         if u["email"] in ADMIN_EMAILS and u["role"] != "admin":
             c.execute("UPDATE users SET role='admin' WHERE id=?", (u["id"],))
             u = c.execute("SELECT * FROM users WHERE id=?", (u["id"],)).fetchone()
@@ -403,6 +416,8 @@ async def google_login(request: Request):
                              google_sub=info["sub"], family_code=b.get("family_code"),
                              login_id=b.get("login_id") if b.get("role") else None)
         u = c.execute("SELECT * FROM users WHERE id=?", (u["id"],)).fetchone()
+        if u["disabled"]:
+            raise HTTPException(403, "このアカウントは止められています。管理者に聞いてください")
         return {"token": issue_session(c, u["id"]), "user": public_user(u, c)}
 
 
@@ -647,6 +662,79 @@ def _get_analysis(c, user, aid):
     return r
 
 
+# ---- 指導者の補足コメント（AIコメント・練習メニューに付ける） ----
+# 書けるのは管理者とスタッフ（スタッフは担当の選手の分析だけ）。親・子どもは読むだけ。
+NOTE_SECTIONS = ("ai_comment", "practice_menu")
+
+
+def _note_out(r) -> dict:
+    return {"id": r["id"], "analysis_id": r["analysis_id"], "section": r["section"], "author_id": r["author_id"],
+            "author_name": r["author_name"], "author_role": r["author_role"], "body": r["body"],
+            "created_date": r["created_at"], "updated_date": r["updated_at"]}
+
+
+@router.get("/analyses/{aid}/notes")
+def list_notes(aid: str, user: dict = Depends(current_user)):
+    with db() as c:
+        _get_analysis(c, user, aid)   # 見てよい分析か
+        return [_note_out(r) for r in c.execute(
+            "SELECT * FROM analysis_notes WHERE analysis_id=? ORDER BY created_at", (aid,))]
+
+
+@router.post("/analyses/{aid}/notes")
+async def add_note(aid: str, request: Request, user: dict = Depends(current_user)):
+    if user["role"] not in ("admin", "staff"):
+        raise HTTPException(403, "コメントを書けるのは管理者とスタッフだけです")
+    b = await request.json()
+    section = str(b.get("section") or "")
+    body = str(b.get("body") or "").strip()
+    if section not in NOTE_SECTIONS:
+        raise HTTPException(400, "コメントを付ける場所が正しくありません")
+    if not body:
+        raise HTTPException(400, "コメントを入れてください")
+    if len(body) > 2000:
+        raise HTTPException(400, "コメントは2000文字までにしてください")
+    with db() as c:
+        _get_analysis(c, user, aid)
+        i, now = uuid.uuid4().hex, now_iso()
+        c.execute("INSERT INTO analysis_notes(id,analysis_id,section,author_id,author_name,author_role,body,created_at,updated_at) "
+                  "VALUES(?,?,?,?,?,?,?,?,?)", (i, aid, section, user["id"], user["name"], user["role"], body, now, now))
+        return _note_out(c.execute("SELECT * FROM analysis_notes WHERE id=?", (i,)).fetchone())
+
+
+def _own_note(c, user, aid, nid):
+    if user["role"] not in ("admin", "staff"):
+        raise HTTPException(403, "コメントを変えられるのは管理者とスタッフだけです")
+    _get_analysis(c, user, aid)
+    r = c.execute("SELECT * FROM analysis_notes WHERE id=? AND analysis_id=?", (nid, aid)).fetchone()
+    if not r:
+        raise HTTPException(404, "コメントが見つかりません")
+    if user["role"] != "admin" and r["author_id"] != user["id"]:
+        raise HTTPException(403, "直したり消したりできるのは、書いた本人と管理者だけです")
+    return r
+
+
+@router.put("/analyses/{aid}/notes/{nid}")
+async def edit_note(aid: str, nid: str, request: Request, user: dict = Depends(current_user)):
+    body = str((await request.json()).get("body") or "").strip()
+    if not body:
+        raise HTTPException(400, "コメントを入れてください")
+    if len(body) > 2000:
+        raise HTTPException(400, "コメントは2000文字までにしてください")
+    with db() as c:
+        _own_note(c, user, aid, nid)
+        c.execute("UPDATE analysis_notes SET body=?, updated_at=? WHERE id=?", (body, now_iso(), nid))
+        return _note_out(c.execute("SELECT * FROM analysis_notes WHERE id=?", (nid,)).fetchone())
+
+
+@router.delete("/analyses/{aid}/notes/{nid}")
+def delete_note(aid: str, nid: str, user: dict = Depends(current_user)):
+    with db() as c:
+        _own_note(c, user, aid, nid)
+        c.execute("DELETE FROM analysis_notes WHERE id=?", (nid,))
+    return {"ok": True}
+
+
 @router.get("/analyses/{aid}")
 def get_analysis(aid: str, user: dict = Depends(current_user)):
     with db() as c:
@@ -731,7 +819,8 @@ def _simple_table(name: str, write_roles: tuple, delete_own_only: bool = False):
         return {"ok": True}
 
 
-_simple_table("reference_videos", ("admin", "staff"))
+# お手本教材（動画・スライド）の登録・変更・削除は管理者だけ
+_simple_table("reference_videos", ("admin",))
 # 提案: ログインしている人なら誰でも出せて、コメント（更新）できる。消せるのは出した本人と管理者
 _simple_table("proposals", ROLES, delete_own_only=True)
 
@@ -809,6 +898,12 @@ async def admin_update_user(uid: str, request: Request, user: dict = Depends(req
         u = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
         if not u:
             raise HTTPException(404, "利用者が見つかりません")
+        if "disabled" in b:
+            if uid == user["id"]:
+                raise HTTPException(400, "自分を止めることはできません")
+            c.execute("UPDATE users SET disabled=? WHERE id=?", (1 if b["disabled"] else 0, uid))
+            if b["disabled"]:
+                c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))   # ログイン中の人もすぐ外す
         if "role" in b:
             role = b["role"]
             if role not in ROLES:

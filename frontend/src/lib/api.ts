@@ -14,7 +14,7 @@ export type Role = 'admin' | 'staff' | 'parent' | 'child';
 export type User = {
   id: string; email: string; login_id: string | null; name: string; full_name: string; role: Role;
   family_id: string | null; family_code: string | null; has_password: boolean; has_google: boolean;
-  created_date: string; last_login?: string; player_ids?: string[];
+  created_date: string; last_login?: string; player_ids?: string[]; disabled?: boolean;
 };
 
 // パスワードの決まり（サーバーの check_pw_rule と同じ）: 8文字以上・英字と数字・大文字1つ以上
@@ -24,6 +24,17 @@ export const pwOk = (pw: string) => pw.length >= 8 && /[A-Za-z]/.test(pw) && /[0
 // ID の決まり（サーバーの norm_login_id と同じ）。ひらがな・カタカナ・漢字も使える
 export const ID_HINT = '3〜20文字。ひらがな・カタカナ・漢字・英字・数字と「_ - .」が使えます';
 export const idOk = (v: string) => { const s = v.normalize('NFKC').trim(); return s.length >= 3 && s.length <= 20 && /^[\p{L}\p{N}_.\-]+$/u.test(s); };
+
+// 指導者（管理者・スタッフ）の補足コメント
+export type NoteSection = 'ai_comment' | 'practice_menu';
+export type AnalysisNote = { id: string; analysis_id: string; section: NoteSection; author_id: string; author_name: string;
+  author_role: string; body: string; created_date: string; updated_date: string };
+export const notes = {
+  list: (aid: string) => api<AnalysisNote[]>('GET', `/analyses/${aid}/notes`),
+  add: (aid: string, section: NoteSection, body: string) => api<AnalysisNote>('POST', `/analyses/${aid}/notes`, { section, body }),
+  edit: (aid: string, nid: string, body: string) => api<AnalysisNote>('PUT', `/analyses/${aid}/notes/${nid}`, { body }),
+  remove: (aid: string, nid: string) => api('DELETE', `/analyses/${aid}/notes/${nid}`),
+};
 
 export const ROLE_LABEL: Record<Role, string> = { admin: '管理者', staff: 'スタッフ', parent: '親', child: '子ども（選手）' };
 
@@ -101,7 +112,7 @@ export const admin = {
   /** 管理者が利用者を作る（立場を選べる。最初のパスワードは管理者が決めて本人に伝える） */
   createUser: (b: { role: Role; name: string; login_id: string; email: string; password: string; family_code?: string; player_ids?: string[] }) =>
     api<User>('POST', '/admin/users', b),
-  updateUser: (id: string, b: { role?: Role; login_id?: string; name?: string; family_code?: string; player_ids?: string[] }) => api<User>('PUT', `/admin/users/${id}`, b),
+  updateUser: (id: string, b: { disabled?: boolean; role?: Role; login_id?: string; name?: string; family_code?: string; player_ids?: string[] }) => api<User>('PUT', `/admin/users/${id}`, b),
   deleteUser: (id: string) => api('DELETE', `/admin/users/${id}`),
   resetPassword: (id: string, password: string) => api('POST', `/admin/users/${id}/reset-password`, { password }),
   families: () => api<any[]>('GET', '/admin/families'),

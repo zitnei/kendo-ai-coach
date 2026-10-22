@@ -113,7 +113,7 @@ function UsersTab({ mode }: { mode: 'users' | 'staff' }) {
           <div key={u.id} className="p-3 sm:p-4">
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex-1 min-w-[12rem]">
-                <div className="font-semibold text-stone-900">{u.name || '（名前なし）'}{u.id === me?.id && <span className="ml-1 text-xs text-brand-600">あなた</span>}</div>
+                <div className="font-semibold text-stone-900">{u.name || '（名前なし）'}{u.id === me?.id && <span className="ml-1 text-xs text-brand-600">あなた</span>}{u.disabled && <span className="ml-1.5 rounded bg-red-100 px-1.5 py-0.5 text-xs font-bold text-red-700">停止中</span>}</div>
                 <div className="text-xs text-stone-500">ID: {u.login_id || '（なし）'}　{u.email}　登録 {fmt(u.created_date)}　最後のログイン {fmt(u.last_login)}</div>
               </div>
               <select value={u.role} disabled={u.id === me?.id}
@@ -128,6 +128,13 @@ function UsersTab({ mode }: { mode: 'users' | 'staff' }) {
               ) : (
                 <span className="text-xs text-stone-500 w-28">{u.family_code ? `家族 ${u.family_code}` : '家族なし'}</span>
               )}
+              {u.id !== me?.id && (
+                <Button size="sm" variant="outline" className={u.disabled ? 'text-emerald-700' : 'text-red-600'}
+                  onClick={() => { if (u.disabled || window.confirm(`${u.name || u.email} さんを停止しますか？（ログインできなくなります。データは消えません）`))
+                    run(() => admin.updateUser(u.id, { disabled: !u.disabled }), u.disabled ? '再開しました' : '停止しました'); }}>
+                  {u.disabled ? '再開' : '停止'}
+                </Button>
+              )}
               <Button size="sm" variant="outline" onClick={() => setOpen(open === u.id ? null : u.id)}>くわしく</Button>
             </div>
             {open === u.id && (
@@ -138,7 +145,7 @@ function UsersTab({ mode }: { mode: 'users' | 'staff' }) {
       </div>
       <p className="text-xs text-stone-500">
         {staffMode
-          ? 'スタッフは、担当の選手だけを見られます。「くわしく」で担当の選手を選びなおせます。立場をスタッフ以外に変えると「利用者」のタブに移ります。'
+          ? 'スタッフは、担当の選手の情報・点数・成長の記録を見て、AIコメントや練習メニューに補足コメントを書けます。「くわしく」で担当の選手を選びなおせます。「停止」でログインできなくなります（データは消えません。「再開」でもどります）。'
           : '立場の意味: 管理者＝すべて見られる／親・子ども＝自分の家族だけ。新しく登録した人は「親」か「子ども」になります。立場を「スタッフ」に変えると「スタッフ」のタブに移ります。'}
       </p>
     </div>
