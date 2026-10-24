@@ -22,6 +22,8 @@ export interface ProposalComment {
   author: string;
   body: string;
   at: string;
+  /** 書いた人（ログインしているとき）。消せるのは本人と管理者 */
+  user_id?: string;
 }
 
 export interface Proposal {
@@ -32,6 +34,8 @@ export interface Proposal {
   status: ProposalStatus;
   created_date: string;
   comments: ProposalComment[];
+  /** 出した人（サーバーに保存したとき）。消せるのは本人と管理者 */
+  created_by?: string;
 }
 
 const KEY = 'kendo_proposals_v1';
@@ -61,6 +65,7 @@ const normalize = (r: any): Proposal => ({
   id: r.id, title: r.title || '', body: r.body || '', author: r.author || '',
   status: r.status || 'open', created_date: r.created_date || r.created_at || now(),
   comments: Array.isArray(r.comments) ? r.comments : [],
+  created_by: r.created_by,
 });
 
 /** 新しい順 */
@@ -92,8 +97,8 @@ async function patch(p: Proposal, change: Partial<Proposal>): Promise<void> {
 
 export const setProposalStatus = (p: Proposal, status: ProposalStatus) => patch(p, { status });
 
-export const addComment = (p: Proposal, c: { author: string; body: string }) =>
-  patch(p, { comments: [...p.comments, { id: newId(), author: c.author.trim(), body: c.body.trim(), at: now() }] });
+export const addComment = (p: Proposal, c: { author: string; body: string; user_id?: string }) =>
+  patch(p, { comments: [...p.comments, { id: newId(), author: c.author.trim(), body: c.body.trim(), at: now(), ...(c.user_id ? { user_id: c.user_id } : {}) }] });
 
 export const deleteComment = (p: Proposal, commentId: string) =>
   patch(p, { comments: p.comments.filter((c) => c.id !== commentId) });

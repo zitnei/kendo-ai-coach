@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { listPlayers, savePlayer, deletePlayer } from '@/lib/store';
+import { useAuth } from '@/lib/AuthContext';
+import { admin as adminApi } from '@/lib/api';
 import type { Player } from '@/lib/types';
 // GASで答えた人を自動で選手にする → lib/intakePlayers.ts
 import {
@@ -27,6 +29,14 @@ const EMPTY_FORM = {
 export default function Players() {
   const { toast } = useToast();
   const [players, setPlayers] = useState<Player[]>([]);
+  // 管理者だけ: プルダウンで、表示する選手を切り替える（家族コードも添えて出す）
+  const { isAdmin } = useAuth();
+  const [pick, setPick] = useState('');
+  const [famCodes, setFamCodes] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!isAdmin) return;
+    adminApi.families().then((fs) => setFamCodes(Object.fromEntries(fs.map((f: any) => [f.id, f.code])))).catch(() => {});
+  }, [isAdmin]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -48,6 +58,8 @@ export default function Players() {
       const rows = await fetchIntakePlayers();
       setIntake(rows);
       setIntakeError('');
+      // 自動登録は管理者だけ（親・子ども・スタッフの所に、ほかの人の選手カードを作らない）
+      if (!isAdmin) return;
       // サンプル選手（「（例）」）は一覧に出ていなくても、同じ名前を作らない
       const added = await registerMissingPlayers([...list, ...visibleDemoPlayers()], rows);
       if (added > 0) {
@@ -120,7 +132,8 @@ export default function Players() {
   const set = (key, val) => setForm(prev => ({ ...prev, [key]: val }));
 
   // ふつうの選手と、サンプル（名前が「（例）」で終わる人・最初から入っている見本）を分ける
-  const realPlayers = players.filter((p) => !isDemoId(p.id) && !isSampleName(p.name));
+  const allReal = players.filter((p) => !isDemoId(p.id) && !isSampleName(p.name));
+  const realPlayers = isAdmin && pick ? allReal.filter((p) => p.id === pick) : allReal;
   const samples: Player[] = [];
   for (const p of [...visibleDemoPlayers() as Player[], ...players.filter((x) => !isDemoId(x.id) && isSampleName(x.name))]) {
     if (!samples.some((q) => nameKey(q.name) === nameKey(p.name))) samples.push(p);
@@ -206,6 +219,20 @@ export default function Players() {
             </Button>
           </div>
         </section>
+      )}
+
+      {isAdmin && allReal.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 bg-white rounded-xl border border-stone-200 px-4 py-3">
+          <span className="text-sm font-semibold text-stone-700">表示する選手（管理者）</span>
+          <select value={pick} onChange={(e) => setPick(e.target.value)} className="flex-1 min-w-[14rem] border rounded-md px-2 py-1.5 text-sm bg-white">
+            <option value="">全員（{allReal.length}人）</option>
+            {[...allReal].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ja')).map((p) => {
+              const fam = (p as any).family_id ? famCodes[(p as any).family_id] : '';
+              return <option key={p.id} value={p.id}>{p.name || '（名前なし）'}{fam ? `　家族 ${fam}` : ''}</option>;
+            })}
+          </select>
+          {pick && <button className="text-xs text-stone-500 underline" onClick={() => setPick('')}>全員に戻す</button>}
+        </div>
       )}
 
       {intakeError && (

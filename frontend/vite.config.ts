@@ -11,7 +11,8 @@ export default defineConfig({
       legacySDKImports: process.env.BASE44_LEGACY_SDK_IMPORTS === 'true',
       hmrNotifier: true,
       navigationNotifier: true,
-      analyticsTracker: true,
+      // ログインとデータは VPS に移したので、Base44 への利用記録は送らない
+      analyticsTracker: false,
       visualEditAgent: true
     }),
     react(),

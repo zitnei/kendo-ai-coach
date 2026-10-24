@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, lazy, Suspense } from 'react';
 import { Toaster } from "@/components/ui/toaster"
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
@@ -12,35 +12,46 @@ import { runMigration } from '@/lib/migrate';
 import AppLayout from '@/components/kendo/AppLayout';
 import Login from '@/pages/Login';
 import Register from '@/pages/Register';
-import ForgotPassword from '@/pages/ForgotPassword';
-import ResetPassword from '@/pages/ResetPassword';
+const ForgotPassword = lazy(() => import('@/pages/ForgotPassword'));
+const ResetPassword = lazy(() => import('@/pages/ResetPassword'));
+// ホームは、ログインしたあと最初に出るので、最初から読みこんでおく（あとから読むと表示が遅れる）
 import Home from '@/pages/Home';
-import VideoUpload from '@/pages/VideoUpload';
-import ReferenceVideos from '@/pages/ReferenceVideos';
-import AnalysisList from '@/pages/AnalysisList';
-import AnalysisDetail from '@/pages/AnalysisDetail';
-import Players from '@/pages/Players';
-import Kengo from '@/pages/Kengo';
-import Trivia from '@/pages/Trivia';
-import ByAge from '@/pages/ByAge';
+const VideoUpload = lazy(() => import('@/pages/VideoUpload'));
+const ReferenceVideos = lazy(() => import('@/pages/ReferenceVideos'));
+const AnalysisList = lazy(() => import('@/pages/AnalysisList'));
+const AnalysisDetail = lazy(() => import('@/pages/AnalysisDetail'));
+const Players = lazy(() => import('@/pages/Players'));
+const Kengo = lazy(() => import('@/pages/Kengo'));
+const Trivia = lazy(() => import('@/pages/Trivia'));
+const ByAge = lazy(() => import('@/pages/ByAge'));
+// ページは、開いたときにそのページの分だけ読みこむ（React.lazy）。最初に全部を読みこまないので速い
 // 「成長推移」ページは「分析一覧」に統合済み（/progress は互換のためリダイレクト）
-import Chat from '@/pages/Chat';
-import Admin from '@/pages/Admin';
-import Karte from '@/pages/Karte';
-import Label from '@/pages/Label';
-import LabelStrikes from '@/pages/LabelStrikes';
-import LabelTracking from '@/pages/LabelTracking';
-import LabelCheck from '@/pages/LabelCheck';
-import LabelYoutube from '@/pages/LabelYoutube';
-import LabelTeacher from '@/pages/LabelTeacher';
-import LabelFix from '@/pages/LabelFix';
-import Proposals from '@/pages/Proposals';
+const Chat = lazy(() => import('@/pages/Chat'));
+const Admin = lazy(() => import('@/pages/Admin'));
+const Family = lazy(() => import('@/pages/Family'));
+const Tutorial = lazy(() => import('@/pages/Tutorial'));
+const Karte = lazy(() => import('@/pages/Karte'));
+const Label = lazy(() => import('@/pages/Label'));
+const LabelStrikes = lazy(() => import('@/pages/LabelStrikes'));
+const LabelTracking = lazy(() => import('@/pages/LabelTracking'));
+const LabelCheck = lazy(() => import('@/pages/LabelCheck'));
+const LabelYoutube = lazy(() => import('@/pages/LabelYoutube'));
+const LabelTeacher = lazy(() => import('@/pages/LabelTeacher'));
+const LabelFix = lazy(() => import('@/pages/LabelFix'));
+const Proposals = lazy(() => import('@/pages/Proposals'));
 
-// 最初の画面は使い方ガイド（public/guide.html）。/ にアクセスしたらガイドへ。
+// 最初はログイン画面。ログインしていればホームへ（チュートリアルはサイドの「チュートリアル」から）。
 const GuideRedirect = () => {
-  useEffect(() => { window.location.replace('/guide.html'); }, []);
-  return null;
+  const { isAuthenticated } = useAuth();
+  return <Navigate to={isAuthenticated ? '/home' : '/login'} replace />;
 };
+
+// ページを読みこんでいる間に出す、小さなくるくる
+export const PageLoading = () => (
+  <div className="flex justify-center py-16" aria-label="読みこみ中">
+    <div className="w-7 h-7 border-4 border-stone-200 border-t-stone-700 rounded-full animate-spin"></div>
+  </div>
+);
 
 const AuthenticatedApp = () => {
   const { isLoadingAuth, isLoadingPublicSettings, isAuthenticated } = useAuth();
@@ -57,8 +68,9 @@ const AuthenticatedApp = () => {
     );
   }
 
-  // Render the main app
+  // Render the main app（メニューのない画面のぶんの読みこみ中表示。メニューのある画面は AppLayout の中で出す）
   return (
+    <Suspense fallback={<PageLoading />}>
     <Routes>
       <Route path="/" element={<GuideRedirect />} />
       <Route path="/login" element={<Login />} />
@@ -70,6 +82,7 @@ const AuthenticatedApp = () => {
           ログインするとサーバー保存に切り替わり、端末内の分は migrate.ts が移す。 */}
       <Route element={<AppLayout />}>
           <Route path="/home" element={<Home />} />
+          <Route path="/tutorial" element={<Tutorial />} />
           <Route path="/upload" element={<VideoUpload />} />
           <Route path="/reference-videos" element={<ReferenceVideos />} />
           <Route path="/players" element={<Players />} />
@@ -82,6 +95,7 @@ const AuthenticatedApp = () => {
           <Route path="/by-age" element={<ByAge />} />
           <Route path="/chat" element={<Chat />} />
           <Route path="/admin" element={<Admin />} />
+          <Route path="/family" element={<Family />} />
       </Route>
       {/* 選手1人の心技体の結果。アプリのメニューを出さない別の画面（印刷・共有用） */}
       <Route path="/karte" element={<Karte />} />
@@ -96,6 +110,7 @@ const AuthenticatedApp = () => {
       <Route path="/label/fix" element={<LabelFix />} />
       <Route path="*" element={<PageNotFound />} />
     </Routes>
+    </Suspense>
   );
 };
 

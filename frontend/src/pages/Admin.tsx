@@ -1,450 +1,332 @@
-import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import {
-  Lock, ShieldCheck, LogOut, Loader2, Users, BarChart3, Database, Video, Trash2, Download,
-} from 'lucide-react';
+// 管理者ページ（管理者だけ）。利用者の立場（管理者・スタッフ・親・子ども）を変える、
+// 家族コードでつなぎ直す、スタッフに担当の選手を割り当てる、仮のパスワードを決める、利用状況を見る。
+// 見える範囲の決まりはサーバー（backend/accounts.py）が守る。この画面は操作の入口だけ。
+import React, { useEffect, useMemo, useState } from 'react';
+import { ShieldCheck, Users, Home, BarChart3, Loader2, Trash2, KeyRound, Search, UserPlus, UserCog } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
-import { base44 } from '@/api/base44Client';
-import {
-  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-} from 'recharts';
-
-// 管理者ゲート。合い言葉の照合はサーバー（base44/functions/adminData）で行う。
-// クライアントに合い言葉を埋めるとビルド後のJSから読めてしまうため、ここには持たない。
-// 全ユーザー横断の読み取りも同じ関数がサービスロールで行う（RLSは自分の行しか通さない）。
-//
-// 合い言葉はタブを閉じるまで sessionStorage に置く。以降の呼び出しに毎回添えるため。
-const SESSION_KEY = 'kendo_admin_pw';
+import { useAuth } from '@/lib/AuthContext';
+import { admin, entities, ROLE_LABEL, pwOk, PW_HINT, idOk, ID_HINT, type Role, type User } from '@/lib/api';
 
 const TABS = [
-  { key: 'dashboard', label: '利用状況', icon: BarChart3 },
-  { key: 'users', label: 'ユーザー', icon: Users },
-  { key: 'analyses', label: '分析データ', icon: Database },
-  { key: 'videos', label: 'お手本動画/スライド資料', icon: Video },
-];
+  { key: 'users', label: '利用者', icon: Users },
+  { key: 'staff', label: 'スタッフ', icon: UserCog },
+  { key: 'families', label: '家族', icon: Home },
+  { key: 'stats', label: '利用状況', icon: BarChart3 },
+] as const;
 
-const TAB_BASE = 'px-4 py-2 rounded-lg text-sm font-semibold border shadow-sm transition-all active:translate-y-px inline-flex items-center gap-1.5';
-const TAB_ON = 'bg-brand-600 border-brand-700 text-white';
-const TAB_OFF = 'bg-white/80 border-[#ddd2bf] text-stone-700 hover:bg-white hover:border-brand-400 hover:text-brand-700 hover:shadow';
-
-const AGE_LABELS: Record<string, string> = { adult: '大人', child: '子供', unknown: '未設定' };
-const TECH_LABELS: Record<string, string> = { men: '面', kote: '小手', do: '胴', tsuki: '突き', unknown: '未設定' };
-
-// Base44 をやめる前に、全部のデータを手元に残すための書き出し（表ごとに 200 件ずつ取り出してまとめる）
-const EXPORT_ENTITIES = ['User', 'Player', 'Analysis', 'Proposal', 'ReferenceVideo', 'UserVideo'];
-
-async function exportAllData(onProgress: (text: string) => void) {
-  const out: Record<string, any[]> = {};
-  for (const entity of EXPORT_ENTITIES) {
-    const rows: any[] = [];
-    for (let skip = 0; skip < 100000; skip += 200) {
-      onProgress(`${entity}: ${rows.length} 件…`);
-      const page = await callAdmin('exportPage', { entity, skip });
-      rows.push(...(page?.rows || []));
-      if (page?.done || !page?.rows?.length) break;
-    }
-    out[entity] = rows;
-  }
-  const counts = Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.length]));
-  const body = { kind: 'base44_export', exported_at: new Date().toISOString(), counts, data: out };
-  const blob = new Blob([JSON.stringify(body)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `kendo-base44-全データ_${new Date().toISOString().slice(0, 10)}.json`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
-  return counts;
-}
-
-function callAdmin(action: string, params: Record<string, any> = {}) {
-  const password = sessionStorage.getItem(SESSION_KEY) || '';
-  return base44.functions.invoke('adminData', { password, action, ...params });
-}
-
-/** サーバーが返す理由（合い言葉未設定など）をそのまま見せる */
-function errText(err: any): string {
-  return err?.data?.error || err?.message || '通信に失敗しました';
-}
-
-function fmtDate(iso: string | null): string {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleDateString('ja-JP');
-}
-
-function Stat({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div className="bg-white rounded-xl border border-stone-100 p-4">
-      <p className="text-xs text-stone-400">{label}</p>
-      <p className="text-2xl font-bold text-stone-900 mt-1">{value}</p>
-    </div>
-  );
-}
-
-function Breakdown({ title, data, labels }: { title: string; data: Record<string, number>; labels: Record<string, string> }) {
-  const entries = Object.entries(data || {}).sort((a, b) => b[1] - a[1]);
-  const total = entries.reduce((s, [, n]) => s + n, 0);
-  return (
-    <div className="bg-white rounded-xl border border-stone-100 p-4">
-      <p className="text-sm font-semibold text-stone-900 mb-3">{title}</p>
-      {entries.length === 0 ? (
-        <p className="text-stone-400 text-sm">データがありません</p>
-      ) : (
-        <div className="space-y-2">
-          {entries.map(([k, n]) => (
-            <div key={k}>
-              <div className="flex justify-between text-xs text-stone-600 mb-1">
-                <span>{labels[k] || k}</span>
-                <span>{n}件</span>
-              </div>
-              <div className="h-1.5 bg-stone-100 rounded-full overflow-hidden">
-                <div className="h-full bg-brand-500 rounded-full" style={{ width: `${total ? (n / total) * 100 : 0}%` }} />
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-const Spinner = () => (
-  <div className="flex justify-center py-12">
-    <Loader2 className="h-6 w-6 animate-spin text-stone-300" />
-  </div>
-);
+const fmt = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('ja-JP') : '—');
 
 export default function Admin() {
-  const { toast } = useToast();
-  const [authed, setAuthed] = useState<boolean>(() => !!sessionStorage.getItem(SESSION_KEY));
-  const [pw, setPw] = useState('');
-  const [checking, setChecking] = useState(false);
-
-  const [tab, setTab] = useState('dashboard');
-  const [loading, setLoading] = useState(false);
-  const [exporting, setExporting] = useState('');   // 全データ書き出しの途中経過
-  const [stats, setStats] = useState<any>(null);
-  const [users, setUsers] = useState<any>(null);
-  const [analyses, setAnalyses] = useState<any[] | null>(null);
-  const [ownerFilter, setOwnerFilter] = useState('all');
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setChecking(true);
-    try {
-      sessionStorage.setItem(SESSION_KEY, pw);
-      await callAdmin('verify');
-      setAuthed(true);
-      setPw('');
-      toast({ title: '管理者ページに入りました' });
-    } catch (err: any) {
-      sessionStorage.removeItem(SESSION_KEY);
-      setPw('');
-      toast({ title: errText(err), variant: 'destructive' });
-    }
-    setChecking(false);
-  };
-
-  const lock = () => {
-    sessionStorage.removeItem(SESSION_KEY);
-    setAuthed(false);
-    setStats(null);
-    setUsers(null);
-    setAnalyses(null);
-    toast({ title: 'ロックしました' });
-  };
-
-  // タブを開いたときにそのタブの分だけ取りに行く
-  useEffect(() => {
-    if (!authed) return;
-    let cancelled = false;
-    const load = async () => {
-      if (tab === 'videos') return;
-      if (tab === 'dashboard' && stats) return;
-      if (tab === 'users' && users) return;
-      if (tab === 'analyses' && analyses) return;
-      setLoading(true);
-      try {
-        const data = await callAdmin(tab);
-        if (cancelled) return;
-        if (tab === 'dashboard') setStats(data);
-        if (tab === 'users') setUsers(data);
-        if (tab === 'analyses') setAnalyses(data.analyses);
-      } catch (err: any) {
-        if (!cancelled) toast({ title: errText(err), variant: 'destructive' });
-      }
-      if (!cancelled) setLoading(false);
-    };
-    load();
-    return () => { cancelled = true; };
-  }, [authed, tab]);
-
-  const handleDeleteSelected = async () => {
-    if (selected.size === 0) return;
-    if (!confirm(`${selected.size}件の分析を削除しますか？この操作は取り消せません。`)) return;
-    setLoading(true);
-    try {
-      for (const id of selected) await callAdmin('deleteAnalysis', { analysis_id: id });
-      setSelected(new Set());
-      const data = await callAdmin('analyses');
-      setAnalyses(data.analyses);
-      setStats(null); // 件数が変わるので集計を取り直させる
-      toast({ title: '削除しました' });
-    } catch (err: any) {
-      toast({ title: errText(err), variant: 'destructive' });
-    }
-    setLoading(false);
-  };
-
-  const exportCsv = () => {
-    if (!analyses) return;
-    const head = ['日時', '所有者', 'タイトル', '総合', '心', '技', '体', '年齢', '技'];
-    const rows = analyses.map((a) => [
-      a.performed_or_created || '', a.created_by || '', a.title || '',
-      a.total_score ?? '', a.shin_score ?? '', a.gi_score ?? '', a.tai_score ?? '',
-      AGE_LABELS[a.age_category] || '', TECH_LABELS[a.technique_type] || '',
-    ]);
-    const csv = [head, ...rows]
-      .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
-      .join('\n');
-    // Excel が UTF-8 と判定できるように BOM を付ける
-    const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `kendo-analyses-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-  };
-
-  if (!authed) {
-    return (
-      <div className="max-w-sm mx-auto mt-8 sm:mt-12">
-        <div className="bg-white rounded-2xl border border-stone-100 p-6 sm:p-8 text-center shadow-sm">
-          <div className="w-14 h-14 rounded-full bg-brand-100 flex items-center justify-center mx-auto mb-4">
-            <Lock className="h-7 w-7 text-brand-600" />
-          </div>
-          <h1 className="text-xl font-bold text-stone-900 mb-1">管理者ページ</h1>
-          <p className="text-sm text-stone-500 mb-6">合い言葉を入力してください</p>
-          <form onSubmit={submit} className="space-y-3">
-            <Input
-              type="password"
-              value={pw}
-              onChange={(e) => setPw(e.target.value)}
-              placeholder="合い言葉"
-              autoFocus
-              className="text-center"
-            />
-            <Button type="submit" disabled={checking} className="w-full bg-brand-600 hover:bg-brand-700 text-white">
-              {checking ? <Loader2 className="h-4 w-4 animate-spin" /> : '入室する'}
-            </Button>
-          </form>
-        </div>
-      </div>
-    );
+  const { user, isAdmin } = useAuth();
+  const [tab, setTab] = useState<(typeof TABS)[number]['key']>('users');
+  if (!isAdmin) {
+    return <div className="max-w-xl mx-auto text-center py-16 text-stone-500">このページは管理者だけが使えます。</div>;
   }
-
-  const owners = analyses ? Array.from(new Set(analyses.map((a) => a.created_by || '不明'))).sort() : [];
-  const shownAnalyses = analyses
-    ? ownerFilter === 'all' ? analyses : analyses.filter((a) => (a.created_by || '不明') === ownerFilter)
-    : [];
-
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 min-w-0">
-          <ShieldCheck className="h-6 w-6 text-brand-600 shrink-0" />
-          <h1 className="text-2xl font-bold text-stone-900 truncate">管理者ページ</h1>
+    <div className="max-w-6xl mx-auto space-y-5">
+      <div className="flex items-center gap-3">
+        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#1a2c47] to-[#0f1b30] flex items-center justify-center">
+          <ShieldCheck className="h-5 w-5 text-[#e9c87a]" />
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Button variant="outline" size="sm" disabled={!!exporting} className="gap-1.5"
-            onClick={async () => {
-              setExporting('準備しています…');
-              try {
-                const c = await exportAllData(setExporting);
-                toast({ title: '全データを書き出しました', description: Object.entries(c).map(([k, n]) => `${k} ${n}件`).join(' / ') });
-              } catch (err: any) {
-                toast({ title: `書き出せませんでした: ${errText(err)}`, variant: 'destructive' });
-              } finally {
-                setExporting('');
-              }
-            }}>
-            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-            {exporting || '全データを書き出す（保存用）'}
-          </Button>
-          <Button variant="outline" size="sm" onClick={lock} className="gap-1.5">
-            <LogOut className="h-4 w-4" />
-            ロックする
-          </Button>
+        <div>
+          <h1 className="text-2xl font-bold text-stone-900">管理者</h1>
+          <p className="text-sm text-stone-500">{user?.name || user?.email} さん（管理者）</p>
         </div>
       </div>
-
       <div className="flex flex-wrap gap-2">
-        {TABS.map((t) => {
-          const Icon = t.icon;
-          return (
-            <button key={t.key} onClick={() => setTab(t.key)} className={`${TAB_BASE} ${tab === t.key ? TAB_ON : TAB_OFF}`}>
-              <Icon className="h-4 w-4" />
-              {t.label}
-            </button>
-          );
-        })}
+        {TABS.map(({ key, label, icon: Icon }) => (
+          <button key={key} onClick={() => setTab(key)}
+            className={`px-4 py-2 rounded-lg text-sm font-semibold border inline-flex items-center gap-1.5 ${tab === key ? 'bg-stone-900 border-stone-900 text-white' : 'bg-white border-[#ddd2bf] text-stone-700 hover:border-brand-400'}`}>
+            <Icon className="h-4 w-4" />{label}
+          </button>
+        ))}
       </div>
+      {tab === 'users' && <UsersTab mode="users" />}
+      {tab === 'staff' && <UsersTab mode="staff" />}
+      {tab === 'families' && <FamiliesTab />}
+      {tab === 'stats' && <StatsTab />}
+    </div>
+  );
+}
 
-      {loading && <Spinner />}
+// 利用者の一覧。mode="users" は管理者・親・子ども、mode="staff" はスタッフだけ（担当の選手も出す）
+function UsersTab({ mode }: { mode: 'users' | 'staff' }) {
+  const staffMode = mode === 'staff';
+  const { toast } = useToast();
+  const { user: me } = useAuth();
+  const [users, setUsers] = useState<User[] | null>(null);
+  const [players, setPlayers] = useState<any[]>([]);
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  const [roleFilter, setRoleFilter] = useState<Role | 'all'>('all');
+  const [adding, setAdding] = useState(false);
 
-      {/* 利用状況 */}
-      {!loading && tab === 'dashboard' && stats && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <Stat label="ユーザー" value={stats.totals.users} />
-            <Stat label="分析" value={stats.totals.analyses} />
-            <Stat label="選手" value={stats.totals.players} />
-            <Stat label="平均スコア" value={stats.avg_total_score ?? '—'} />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Stat label="直近7日の分析" value={stats.recent.last7} />
-            <Stat label="直近30日の分析" value={stats.recent.last30} />
-          </div>
+  const load = async () => {
+    try {
+      const [u, p] = await Promise.all([admin.users(), entities.Player.list()]);
+      setUsers(u); setPlayers(p);
+    } catch (e: any) { toast({ title: '読み込めませんでした', description: e.message, variant: 'destructive' }); }
+  };
+  useEffect(() => { load(); }, []);
 
-          <div className="bg-white rounded-2xl border border-stone-100 p-4 sm:p-5">
-            <p className="text-sm font-semibold text-stone-900 mb-3">日別の分析件数（直近30日）</p>
-            <div className="h-56">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={stats.daily}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f0ebe0" />
-                  <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#a8a29e' }} tickFormatter={(d) => d.slice(5)} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: '#a8a29e' }} />
-                  <Tooltip />
-                  <Line type="monotone" dataKey="count" stroke="#a87c38" strokeWidth={2} dot={false} name="分析" />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
+  const run = async (f: () => Promise<unknown>, ok: string) => {
+    try { await f(); toast({ title: ok }); await load(); }
+    catch (e: any) { toast({ title: 'できませんでした', description: e.message, variant: 'destructive' }); }
+  };
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Breakdown title="年齢カテゴリー別" data={stats.by_age_category} labels={AGE_LABELS} />
-            <Breakdown title="技別" data={stats.by_technique} labels={TECH_LABELS} />
-          </div>
-        </div>
+  const inTab = useMemo(() => (users || []).filter((u) => (u.role === 'staff') === staffMode), [users, staffMode]);
+  const shown = useMemo(() => inTab.filter((u) => (roleFilter === 'all' || u.role === roleFilter) &&
+    (!q || `${u.name} ${u.login_id || ''} ${u.email} ${u.family_code || ''}`.toLowerCase().includes(q.toLowerCase()))), [inTab, q, roleFilter]);
+  const playerName = (id: string) => players.find((p) => p.id === id)?.name || '（消えた選手）';
+  const count = (r: Role) => (users || []).filter((u) => u.role === r).length;
+
+  if (!users) return <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-stone-300" /></div>;
+  return (
+    <div className="space-y-3">
+      <div className="relative max-w-sm">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
+        <Input className="pl-9" placeholder="名前・ID・メール・家族コードで探す" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      {/* 立場でしぼる（利用者のタブだけ）／追加ボタン */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {staffMode ? (
+          <span className="text-sm font-semibold text-stone-700">スタッフ（{inTab.length}人）</span>
+        ) : (['all', 'admin', 'parent', 'child'] as const).map((r) => (
+          <button key={r} onClick={() => setRoleFilter(r)}
+            className={`rounded-full px-3 py-1.5 text-sm font-semibold border ${roleFilter === r ? 'bg-stone-900 border-stone-900 text-white' : 'bg-white border-[#ddd2bf] text-stone-700 hover:border-brand-400'}`}>
+            {r === 'all' ? `すべて（${inTab.length}）` : `${ROLE_LABEL[r]}（${count(r)}）`}
+          </button>
+        ))}
+        <div className="flex-1" />
+        <Button size="sm" onClick={() => setAdding(!adding)} className="gap-1.5"><UserPlus className="h-4 w-4" />{adding ? '閉じる' : staffMode ? 'スタッフを追加' : '利用者を追加'}</Button>
+      </div>
+      {adding && <AddUser players={players} roles={staffMode ? ['staff'] : ['parent', 'child', 'admin']} onDone={() => { setAdding(false); load(); }} />}
+      {shown.length === 0 && (
+        <p className="text-sm text-stone-500 bg-white rounded-2xl border border-stone-200 p-4">
+          {staffMode ? 'まだスタッフはいません。「スタッフを追加」で作れます。' : '当てはまる人はいません。'}
+        </p>
       )}
-
-      {/* ユーザー */}
-      {!loading && tab === 'users' && users && (
-        <div className="space-y-3">
-          {users.users.length === 0 ? (
-            <div className="text-center py-12 bg-white rounded-2xl border border-stone-100">
-              <Users className="h-10 w-10 text-stone-200 mx-auto mb-3" />
-              <p className="text-stone-400">ユーザーがいません</p>
-            </div>
-          ) : (
-            users.users.map((u: any) => (
-              <div key={u.id} className="bg-white rounded-xl border border-stone-100 p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-stone-900 truncate">{u.full_name || u.email}</p>
-                    <p className="text-xs text-stone-400 truncate">{u.email}</p>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p className="text-sm font-semibold text-stone-900">{u.analysis_count}件</p>
-                    <p className="text-xs text-stone-400">平均 {u.avg_total_score ?? '—'}</p>
-                  </div>
-                </div>
-                <div className="flex gap-4 mt-2 text-xs text-stone-400">
-                  <span>登録 {fmtDate(u.created_date)}</span>
-                  <span>最終利用 {fmtDate(u.last_analysis_date)}</span>
-                </div>
+      <div className={`bg-white rounded-2xl border border-stone-200 divide-y ${shown.length ? '' : 'hidden'}`}>
+        {shown.map((u) => (
+          <div key={u.id} className="p-3 sm:p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex-1 min-w-[12rem]">
+                <div className="font-semibold text-stone-900">{u.name || '（名前なし）'}{u.id === me?.id && <span className="ml-1 text-xs text-brand-600">あなた</span>}{u.disabled && <span className="ml-1.5 rounded bg-red-100 px-1.5 py-0.5 text-xs font-bold text-red-700">停止中</span>}</div>
+                <div className="text-xs text-stone-500">ID: {u.login_id || '（なし）'}　{u.email}　登録 {fmt(u.created_date)}　最後のログイン {fmt(u.last_login)}</div>
               </div>
-            ))
-          )}
-          {users.orphan_owners?.length > 0 && (
-            <p className="text-xs text-stone-400">
-              ユーザー一覧に無い所有者の分析があります: {users.orphan_owners.join(', ')}
-            </p>
-          )}
-        </div>
-      )}
-
-      {/* 分析データ */}
-      {!loading && tab === 'analyses' && analyses && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={ownerFilter}
-              onChange={(e) => setOwnerFilter(e.target.value)}
-              className="h-9 rounded-lg border border-[#ddd2bf] bg-white/80 px-3 text-sm text-stone-700"
-            >
-              <option value="all">すべての所有者（{analyses.length}件）</option>
-              {owners.map((o) => <option key={o} value={o}>{o}</option>)}
-            </select>
-            <Button variant="outline" size="sm" onClick={exportCsv} className="gap-1.5">
-              <Download className="h-4 w-4" />
-              CSV
-            </Button>
-            {selected.size > 0 && (
-              <Button size="sm" onClick={handleDeleteSelected} className="gap-1.5 bg-red-600 hover:bg-red-700 text-white">
-                <Trash2 className="h-4 w-4" />
-                {selected.size}件を削除
-              </Button>
+              <select value={u.role} disabled={u.id === me?.id}
+                onChange={(e) => run(() => admin.updateUser(u.id, { role: e.target.value as Role }), '立場を変えました')}
+                className="border rounded-md px-2 py-1.5 text-sm bg-white">
+                {(Object.keys(ROLE_LABEL) as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+              </select>
+              {staffMode ? (
+                <span className="text-xs text-stone-600 max-w-[16rem]">
+                  担当：{(u.player_ids || []).length ? (u.player_ids || []).map(playerName).join('、') : 'まだいません'}
+                </span>
+              ) : (
+                <span className="text-xs text-stone-500 w-28">{u.family_code ? `家族 ${u.family_code}` : '家族なし'}</span>
+              )}
+              {u.id !== me?.id && (
+                <Button size="sm" variant="outline" className={u.disabled ? 'text-emerald-700' : 'text-red-600'}
+                  onClick={() => { if (u.disabled || window.confirm(`${u.name || u.email} さんを停止しますか？（ログインできなくなります。データは消えません）`))
+                    run(() => admin.updateUser(u.id, { disabled: !u.disabled }), u.disabled ? '再開しました' : '停止しました'); }}>
+                  {u.disabled ? '再開' : '停止'}
+                </Button>
+              )}
+              <Button size="sm" variant="outline" onClick={() => setOpen(open === u.id ? null : u.id)}>くわしく</Button>
+            </div>
+            {open === u.id && (
+              <UserDetail u={u} players={players} isMe={u.id === me?.id} run={run} />
             )}
           </div>
+        ))}
+      </div>
+      <p className="text-xs text-stone-500">
+        {staffMode
+          ? 'スタッフは、担当の選手の情報・点数・成長の記録を見て、AIコメントや練習メニューに補足コメントを書けます。「くわしく」で担当の選手を選びなおせます。「停止」でログインできなくなります（データは消えません。「再開」でもどります）。'
+          : '立場の意味: 管理者＝すべて見られる／親・子ども＝自分の家族だけ。新しく登録した人は「親」か「子ども」になります。立場を「スタッフ」に変えると「スタッフ」のタブに移ります。'}
+      </p>
+    </div>
+  );
+}
 
-          <p className="text-xs text-stone-400">
-            削除できるのはサーバー上の分析結果です。動画は各利用者の端末内にあるため、ここからは消せません。
-          </p>
+// 管理者が利用者を作る。立場（親・子ども・スタッフ・管理者）を選ぶ。最初のパスワードは管理者が決めて、本人に直接伝える
+function AddUser({ players, onDone, roles = ['parent', 'child', 'staff', 'admin'] }: { players: any[]; onDone: () => void; roles?: Role[] }) {
+  const { toast } = useToast();
+  const [role, setRole] = useState<Role>(roles[0]);
+  const [name, setName] = useState('');
+  const [loginId, setLoginId] = useState('');
+  const [email, setEmail] = useState('');
+  const [pw, setPw] = useState('');
+  const [code, setCode] = useState('');
+  const [picked, setPicked] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const family = role === 'parent' || role === 'child';
+  const ready = !!name.trim() && idOk(loginId) && /@/.test(email) && pwOk(pw);
 
-          {shownAnalyses.length === 0 ? (
-            <div className="text-center py-12 bg-white rounded-2xl border border-stone-100">
-              <Database className="h-10 w-10 text-stone-200 mx-auto mb-3" />
-              <p className="text-stone-400">分析データがありません</p>
+  const save = async () => {
+    setBusy(true);
+    try {
+      await admin.createUser({ role, name, login_id: loginId, email, password: pw,
+        family_code: family && code ? code : undefined, player_ids: role === 'staff' ? picked : undefined });
+      toast({ title: `${ROLE_LABEL[role]}の「${name}」さんを作りました`, description: 'IDとパスワードを本人に直接伝えてください' });
+      onDone();
+    } catch (e: any) { toast({ title: '作れませんでした', description: e.message, variant: 'destructive' }); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 space-y-3 text-sm">
+      <div className="font-bold text-stone-900">{roles.length === 1 ? `${ROLE_LABEL[roles[0]]}を追加` : '利用者を追加'}</div>
+      <div className="space-y-1">
+        <div className={`font-semibold ${roles.length === 1 ? 'hidden' : ''}`}>立場</div>
+        <div className={`flex flex-wrap gap-2 ${roles.length === 1 ? 'hidden' : ''}`}>
+          {roles.map((r) => (
+            <button key={r} type="button" onClick={() => setRole(r)}
+              className={`rounded-lg border-2 px-3 py-2 font-semibold ${role === r ? 'border-primary bg-primary/5 text-stone-900' : 'border-[#ddd2bf] text-stone-600'}`}>
+              {ROLE_LABEL[r]}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-stone-500">
+          {role === 'parent' && '親：自分の家族の分析や結果を見ます。'}
+          {role === 'child' && '子ども（選手）：自分の家族の分析や結果を見ます。選手カードが自動でできます。'}
+          {role === 'staff' && 'スタッフ：担当の選手だけを見ます。'}
+          {role === 'admin' && '管理者：すべての家族と選手を見られ、利用者の管理ができます。'}
+        </p>
+      </div>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <label className="space-y-1"><span className="font-semibold">お名前</span>
+          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={30} placeholder="例: 佐藤 花子" /></label>
+        <label className="space-y-1"><span className="font-semibold">ID（ログインに使う名前）</span>
+          <Input value={loginId} onChange={(e) => setLoginId(e.target.value)} maxLength={20} placeholder="例: さとうはなこ" />
+          <span className="block text-xs text-stone-500">{ID_HINT}</span></label>
+        <label className="space-y-1"><span className="font-semibold">メールアドレス</span>
+          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="例: hanako@example.com" />
+          <span className="block text-xs text-stone-500">パスワードを忘れたときのメールが、ここに届きます。</span></label>
+        <label className="space-y-1"><span className="font-semibold">最初のパスワード</span>
+          <Input type="text" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="例: Kendo2026" autoComplete="off" />
+          <span className="block text-xs text-stone-500">{PW_HINT}。本人に直接伝えてください。</span></label>
+        {family && (
+          <label className="space-y-1 sm:col-span-2"><span className="font-semibold">家族コード（あれば）</span>
+            <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="例: K7Q3-XP9M" className="tracking-widest" />
+            <span className="block text-xs text-stone-500">同じ家族の人がもう登録していれば、その家族コードを入れます。空なら新しい家族ができます。</span></label>
+        )}
+        {role === 'staff' && (
+          <div className="space-y-1 sm:col-span-2">
+            <div className="font-semibold">担当の選手（{picked.length}人）</div>
+            <div className="max-h-40 overflow-auto bg-stone-50 border rounded-lg p-2 grid sm:grid-cols-3 gap-1">
+              {players.length === 0 && <span className="text-xs text-stone-500">まだ選手がいません。あとからでも選べます。</span>}
+              {players.map((p) => (
+                <label key={p.id} className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={picked.includes(p.id)}
+                    onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} />
+                  {p.name || '（名前なし）'}
+                </label>
+              ))}
             </div>
-          ) : (
-            shownAnalyses.map((a) => (
-              <label key={a.id} className="flex items-center gap-3 bg-white rounded-xl border border-stone-100 p-4 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={selected.has(a.id)}
-                  onChange={(e) => {
-                    const next = new Set(selected);
-                    if (e.target.checked) next.add(a.id); else next.delete(a.id);
-                    setSelected(next);
-                  }}
-                  className="h-4 w-4 accent-brand-600 shrink-0"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-stone-900 truncate">{a.title || '動画'}</p>
-                  <p className="text-xs text-stone-400 truncate">
-                    {a.created_by || '不明'}・{fmtDate(a.performed_or_created)}
-                    {a.technique_type ? `・${TECH_LABELS[a.technique_type]}` : ''}
-                    {a.age_category ? `・${AGE_LABELS[a.age_category]}` : ''}
-                  </p>
-                </div>
-                <div className="text-right shrink-0">
-                  <p className="text-sm font-semibold text-stone-900">{a.total_score ?? '—'}</p>
-                  <p className="text-xs text-stone-400">心{a.shin_score ?? '—'} 技{a.gi_score ?? '—'} 体{a.tai_score ?? '—'}</p>
-                </div>
-              </label>
-            ))
-          )}
-        </div>
-      )}
+          </div>
+        )}
+      </div>
+      <Button onClick={save} disabled={!ready || busy}>{busy ? '作っています…' : `${ROLE_LABEL[role]}として作る`}</Button>
+    </div>
+  );
+}
 
-      {/* お手本 */}
-      {!loading && tab === 'videos' && (
-        <div className="bg-white rounded-2xl border border-stone-100 p-6 sm:p-8 text-center">
-          <Video className="h-10 w-10 text-stone-200 mx-auto mb-3" />
-          <p className="text-stone-600 text-sm mb-1">お手本動画/スライド資料は全ユーザー共有です</p>
-          <p className="text-stone-400 text-xs mb-4">登録・削除は既存のページから行えます。</p>
-          <Link to="/reference-videos" className="text-brand-600 text-sm font-medium hover:underline">
-            お手本動画/スライド資料のページを開く →
-          </Link>
+function UserDetail({ u, players, isMe, run }: { u: User; players: any[]; isMe: boolean; run: (f: () => Promise<unknown>, ok: string) => void }) {
+  const [code, setCode] = useState(u.family_code || '');
+  const [pw, setPw] = useState('');
+  const [lid, setLid] = useState(u.login_id || '');
+  const [picked, setPicked] = useState<string[]>(u.player_ids || []);
+  return (
+    <div className="mt-3 grid gap-3 sm:grid-cols-2 bg-stone-50 rounded-xl p-3 text-sm">
+      {(u.role === 'parent' || u.role === 'child') && (
+        <div className="space-y-1">
+          <div className="font-semibold">家族コードでつなぎ直す</div>
+          <div className="flex gap-2">
+            <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="ABCD-EFGH" className="h-9" />
+            <Button size="sm" onClick={() => run(() => admin.updateUser(u.id, { family_code: code }), '家族を変えました')}>変える</Button>
+          </div>
         </div>
       )}
+      {u.role === 'staff' && (
+        <div className="space-y-1 sm:col-span-2">
+          <div className="font-semibold">担当の選手（{picked.length}人）</div>
+          <div className="max-h-48 overflow-auto bg-white border rounded-lg p-2 grid sm:grid-cols-3 gap-1">
+            {players.map((p) => (
+              <label key={p.id} className="flex items-center gap-1.5">
+                <input type="checkbox" checked={picked.includes(p.id)}
+                  onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} />
+                {p.name || '（名前なし）'}
+              </label>
+            ))}
+          </div>
+          <Button size="sm" onClick={() => run(() => admin.updateUser(u.id, { player_ids: picked }), '担当を保存しました')}>担当を保存</Button>
+        </div>
+      )}
+      <div className="space-y-1">
+        <div className="font-semibold">IDを変える</div>
+        <div className="flex gap-2">
+          <Input value={lid} onChange={(e) => setLid(e.target.value)} maxLength={20} className="h-9" />
+          <Button size="sm" variant="outline" disabled={!idOk(lid) || lid === (u.login_id || '')}
+            onClick={() => run(() => admin.updateUser(u.id, { login_id: lid }), 'IDを変えました')}>変える</Button>
+        </div>
+        <p className="text-xs text-stone-500">{ID_HINT}</p>
+      </div>
+      <div className="space-y-1">
+        <div className="font-semibold flex items-center gap-1"><KeyRound className="h-4 w-4" />仮のパスワードを決める</div>
+        <div className="flex gap-2">
+          <Input type="text" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="例: Kendo2026" className="h-9" />
+          <Button size="sm" variant="outline" disabled={!pwOk(pw)}
+            onClick={() => run(() => admin.resetPassword(u.id, pw), '仮のパスワードにしました。本人に伝えてください')}>決める</Button>
+        </div>
+        <p className="text-xs text-stone-500">{PW_HINT}。メールが届かない人のため。決めたら本人に直接伝えてください。</p>
+      </div>
+      {!isMe && (
+        <div className="flex items-end">
+          <Button size="sm" variant="outline" className="text-red-600"
+            onClick={() => { if (window.confirm(`${u.name || u.email} さんのアカウントを消しますか？（選手カードと分析は残ります）`)) run(() => admin.deleteUser(u.id), 'アカウントを消しました'); }}>
+            <Trash2 className="h-4 w-4 mr-1" />アカウントを消す
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FamiliesTab() {
+  const [fams, setFams] = useState<any[] | null>(null);
+  useEffect(() => { admin.families().then(setFams).catch(() => setFams([])); }, []);
+  if (!fams) return <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-stone-300" /></div>;
+  if (!fams.length) return <p className="text-sm text-stone-500">まだ家族はありません。</p>;
+  return (
+    <div className="grid sm:grid-cols-2 gap-3">
+      {fams.map((f) => (
+        <div key={f.id} className="bg-white rounded-2xl border border-stone-200 p-4 text-sm">
+          <div className="font-bold tracking-widest text-stone-900">{f.code}</div>
+          <div className="mt-2 text-stone-700">
+            {f.members.map((m: any) => <div key={m.id}>{ROLE_LABEL[m.role as Role]}：{m.name || m.email}</div>)}
+          </div>
+          <div className="mt-2 text-xs text-stone-500">選手カード: {f.players.map((p: any) => p.name || '（名前なし）').join('、') || 'なし'}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function StatsTab() {
+  const [s, setS] = useState<any>(null);
+  useEffect(() => { admin.stats().then(setS).catch(() => setS({})); }, []);
+  if (!s) return <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-stone-300" /></div>;
+  const box = (label: string, v: any) => (
+    <div className="bg-white rounded-xl border border-stone-100 p-4"><p className="text-xs text-stone-400">{label}</p><p className="text-2xl font-bold text-stone-900 mt-1">{v ?? 0}</p></div>
+  );
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {box('管理者', s.users?.admin)}{box('スタッフ', s.users?.staff)}{box('親', s.users?.parent)}{box('子ども', s.users?.child)}
+      {box('家族', s.families)}{box('選手カード', s.players)}{box('分析', s.analyses)}{box('お手本動画', s.reference_videos)}
     </div>
   );
 }

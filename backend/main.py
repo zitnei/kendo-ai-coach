@@ -65,6 +65,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# ログインとデータの保存（Base44 の代わり）。/api/... で受ける → accounts.py
+import accounts  # noqa: E402
+app.include_router(accounts.router)
+
 # OpenMMLab 公式 RTMPose ONNX（body7 = COCO17キーポイント）。初回使用時に自動ダウンロード＆キャッシュ。
 _BASE = "https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/"
 
@@ -645,7 +649,8 @@ def chat_post(request: Request, payload: dict = Body(...)):
         return {"ok": False, "error": "短い時間に送りすぎです。少し時間をおいてからお試しください。"}
     device = _chat_device(payload.get("device")) or f"ip:{ip}"
     try:
-        return chat_ai.chat(payload.get("messages"), device, ip)
+        persona = payload.get("persona") if payload.get("persona") in chat_ai.PERSONAS else "coach"
+        return chat_ai.chat(payload.get("messages"), device, ip, persona, str(payload.get("memo") or ""))
     except Exception as e:      # ここで落ちてもアプリの画面は止めない
         return {"ok": False, "error": f"内部エラー（{type(e).__name__}）"}
 

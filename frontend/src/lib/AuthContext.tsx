@@ -1,153 +1,82 @@
-import React, { createContext, useState, useContext, useEffect } from 'react';
-import { base44 } from '@/api/base44Client';
-import { appParams } from '@/lib/app-params';
-import { createAxiosClient } from '@base44/sdk/dist/utils/axios-client';
+// ログインの状態を画面全体に配る。ログインとデータは VPS（backend/accounts.py）で持つ（lib/api.ts）。
+// 立場（管理者・スタッフ・親・子ども）は user.role。画面ごとの出し分けに使う。
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { auth, getToken, type User } from '@/lib/api';
 import { setAuthState } from '@/lib/authState';
 
-const AuthContext = createContext<any>(null);
+type AuthValue = {
+  user: User | null;
+  isAuthenticated: boolean;
+  isLoadingAuth: boolean;
+  isLoadingPublicSettings: boolean;
+  authError: { type: string; message: string } | null;
+  authChecked: boolean;
+  isAdmin: boolean;
+  isStaff: boolean;
+  /** ログイン・登録の後に呼ぶ（画面の状態を新しい利用者にする） */
+  signedIn: (u: User) => void;
+  logout: (shouldRedirect?: boolean) => void;
+  navigateToLogin: () => void;
+  checkUserAuth: () => Promise<void>;
+  checkAppState: () => Promise<void>;
+  refreshUser: () => Promise<void>;
+};
 
-export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState<any>(null);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  // React の外（store.ts）からも保存先を判断できるようにする
-  useEffect(() => { setAuthState(isAuthenticated); }, [isAuthenticated]);
+const AuthContext = createContext<AuthValue | null>(null);
+
+export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
+  const [user, setUser] = useState<User | null>(null);
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
-  const [isLoadingPublicSettings, setIsLoadingPublicSettings] = useState(true);
-  const [authError, setAuthError] = useState<any>(null);
   const [authChecked, setAuthChecked] = useState(false);
-  const [appPublicSettings, setAppPublicSettings] = useState<any>(null); // Contains only { id, public_settings }
+  const [authError, setAuthError] = useState<AuthValue['authError']>(null);
 
-  useEffect(() => {
-    checkAppState();
+  const isAuthenticated = !!user;
+  // React の外（store.ts）からも保存先を判断できるようにする。
+  // 子の画面の useEffect（選手の読み込みなど）は親の useEffect より先に走るので、描画中に書く
+  setAuthState(isAuthenticated);
+
+  const checkUserAuth = useCallback(async () => {
+    setIsLoadingAuth(true);
+    if (!getToken()) {
+      setUser(null);
+      setAuthError({ type: 'auth_required', message: 'ログインしてください' });
+    } else {
+      try {
+        setUser(await auth.me());
+        setAuthError(null);
+      } catch (e: any) {
+        setUser(null);
+        setAuthError({ type: e?.status === 0 ? 'network' : 'auth_required', message: String(e?.message || e) });
+      }
+    }
+    setIsLoadingAuth(false);
+    setAuthChecked(true);
   }, []);
 
-  const checkAppState = async () => {
-    try {
-      setIsLoadingPublicSettings(true);
-      setAuthError(null);
-      
-      // First, check app public settings (with token if available)
-      // This will tell us if auth is required, user not registered, etc.
-      const appClient = createAxiosClient({
-        baseURL: `/api/apps/public`,
-        headers: {
-          'X-App-Id': appParams.appId
-        },
-        token: appParams.token, // Include token if available
-        interceptResponses: true
-      });
-      
-      try {
-        const publicSettings = await appClient.get(`/prod/public-settings/by-id/${appParams.appId}`);
-        setAppPublicSettings(publicSettings);
-        
-        // If we got the app public settings successfully, check if user is authenticated
-        if (appParams.token) {
-          await checkUserAuth();
-        } else {
-          setIsLoadingAuth(false);
-          setIsAuthenticated(false);
-          setAuthChecked(true);
-        }
-        setIsLoadingPublicSettings(false);
-      } catch (appError) {
-        console.error('App state check failed:', appError);
-        
-        // Handle app-level errors
-        if (appError.status === 403 && appError.data?.extra_data?.reason) {
-          const reason = appError.data.extra_data.reason;
-          if (reason === 'auth_required') {
-            setAuthError({
-              type: 'auth_required',
-              message: 'Authentication required'
-            });
-          } else if (reason === 'user_not_registered') {
-            setAuthError({
-              type: 'user_not_registered',
-              message: 'User not registered for this app'
-            });
-          } else {
-            setAuthError({
-              type: reason,
-              message: appError.message
-            });
-          }
-        } else {
-          setAuthError({
-            type: 'unknown',
-            message: appError.message || 'Failed to load app'
-          });
-        }
-        setIsLoadingPublicSettings(false);
-        setIsLoadingAuth(false);
-      }
-    } catch (error) {
-      console.error('Unexpected error:', error);
-      setAuthError({
-        type: 'unknown',
-        message: error.message || 'An unexpected error occurred'
-      });
-      setIsLoadingPublicSettings(false);
-      setIsLoadingAuth(false);
-    }
-  };
+  useEffect(() => { checkUserAuth(); }, [checkUserAuth]);
 
-  const checkUserAuth = async () => {
-    try {
-      // Now check if the user is authenticated
-      setIsLoadingAuth(true);
-      const currentUser = await base44.auth.me();
-      setUser(currentUser);
-      setIsAuthenticated(true);
-      setIsLoadingAuth(false);
-      setAuthChecked(true);
-    } catch (error) {
-      console.error('User auth check failed:', error);
-      setIsLoadingAuth(false);
-      setIsAuthenticated(false);
-      setAuthChecked(true);
-      
-      // If user auth fails, it might be an expired token
-      if (error.status === 401 || error.status === 403) {
-        setAuthError({
-          type: 'auth_required',
-          message: 'Authentication required'
-        });
-      }
-    }
+  const signedIn = (u: User) => {
+    setUser(u);
+    setAuthError(null);
+    setAuthChecked(true);
+    setIsLoadingAuth(false);
   };
 
   const logout = (shouldRedirect = true) => {
-    setUser(null);
-    setIsAuthenticated(false);
-    
-    if (shouldRedirect) {
-      // Use the SDK's logout method which handles token cleanup and redirect
-      base44.auth.logout(window.location.href);
-    } else {
-      // Just remove the token without redirect
-      base44.auth.logout();
-    }
-  };
-
-  const navigateToLogin = () => {
-    // Use the SDK's redirectToLogin method
-    base44.auth.redirectToLogin(window.location.href);
+    auth.logout().finally(() => {
+      setUser(null);
+      if (shouldRedirect) window.location.href = '/login';
+    });
   };
 
   return (
-    <AuthContext.Provider value={{ 
-      user, 
-      isAuthenticated, 
-      isLoadingAuth,
-      isLoadingPublicSettings,
-      authError,
-      appPublicSettings,
-      authChecked,
-      logout,
-      navigateToLogin,
-      checkUserAuth,
-      checkAppState
+    <AuthContext.Provider value={{
+      user, isAuthenticated, isLoadingAuth, isLoadingPublicSettings: false, authError, authChecked,
+      isAdmin: user?.role === 'admin', isStaff: user?.role === 'staff',
+      signedIn, logout,
+      navigateToLogin: () => { window.location.href = '/login'; },
+      checkUserAuth, checkAppState: checkUserAuth,
+      refreshUser: async () => { try { setUser(await auth.me()); } catch { /* そのまま */ } },
     }}>
       {children}
     </AuthContext.Provider>
@@ -156,8 +85,6 @@ export const AuthProvider = ({ children }) => {
 
 export const useAuth = () => {
   const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
+  if (!context) throw new Error('useAuth must be used within an AuthProvider');
   return context;
 };

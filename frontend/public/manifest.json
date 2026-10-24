@@ -1,0 +1,9 @@
+{
+  "name": "剣道AIコーチ",
+  "short_name": "剣道AIコーチ",
+  "start_url": "/home",
+  "display": "standalone",
+  "background_color": "#f6f1e7",
+  "theme_color": "#1a2c47",
+  "lang": "ja"
+}

@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 $Backend = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $Stamp   = Get-Date -Format 'yyyyMMdd-HHmmss'
 $Remote  = '/root/kendo-ai-coach/backend'
-$Files   = @('main.py', 'tracking.py', 'stabilize.py', 'learned_params.py', 'shinai_detect.py', 'llm_comment.py', 'chat_ai.py')
+$Files   = @('main.py', 'tracking.py', 'stabilize.py', 'learned_params.py', 'accounts.py', 'shinai_detect.py', 'llm_comment.py', 'chat_ai.py')
 # 人が直した骨格から覚えた数値（tools/learn_tracking.py が作る）。あれば一緒に送る
 if (Test-Path (Join-Path $Backend 'tracking_params.json')) { $Files += 'tracking_params.json' }
 # 指示文（AIコーチのコメントの書き方）。文章の調子を変えるときはこのファイルを直す

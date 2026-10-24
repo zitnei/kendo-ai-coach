@@ -4,6 +4,8 @@ import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3, Users,
 import logo from '@/assets/logo1.png';
 import kendokaLeft from '@/assets/kendoka-left.webp';
 import kendokaRight from '@/assets/kendoka-right.webp';
+import kendokaKids from '@/assets/kendoka-kids.webp';
+import kendokaKidsMen from '@/assets/kendoka-kids-men.webp';
 import { KENGO_TEACHINGS } from '@/lib/kengoData';
 import { TRIVIA } from '@/lib/kendoTrivia';
 
@@ -50,6 +52,9 @@ function pickRandomTeachings(all, n) {
 export default function Home() {
   // 入る度（マウント毎）にランダムで3つ選ぶ
   const [homeTeachings] = useState(() => pickRandomTeachings(KENGO_TEACHINGS, 3));
+  // こどもモードの剣道の子: 面あり（顔がかくれる）／面なし（顔が見える）。この端末に覚える
+  const [men, setMen] = useState<boolean>(() => { try { return localStorage.getItem('kendo_kids_men') === '1'; } catch { return false; } });
+  const pickMen = (on: boolean) => { setMen(on); try { localStorage.setItem('kendo_kids_men', on ? '1' : '0'); } catch { /* 覚えられなくてもよい */ } };
   // 豆知識も入る度にランダム。ボタンで次の豆知識に切り替えられる
   const [triviaIdx, setTriviaIdx] = useState(() => Math.floor(Math.random() * TRIVIA.length));
 
@@ -66,10 +71,22 @@ export default function Home() {
             剣士は額の手前に重ねる（額を白くしても竹刀がはっきり見えるように）。
             大きさは、画面の端からはみ出さないよう画面の幅に合わせて変える */}
         <div className="relative w-full max-w-md sm:max-w-2xl md:max-w-3xl">
-        <img src={kendokaLeft} alt="" aria-hidden
-          className="pointer-events-none select-none hidden 2xl:block fixed right-[calc(50%+204px)] top-1/2 -translate-y-1/2 z-20 h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
-        <img src={kendokaRight} alt="" aria-hidden
-          className="pointer-events-none select-none hidden 2xl:block fixed left-[calc(50%+444px)] top-1/2 -translate-y-1/2 z-20 h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
+        <img src={kendokaLeft} alt="" aria-hidden loading="lazy" decoding="async"
+          className="adult-only pointer-events-none select-none hidden xl:block fixed right-[calc(50%+204px)] top-1/2 -translate-y-1/2 z-20 h-[130px] min-[1400px]:h-[170px] 2xl:h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
+        {/* こどもモードのときだけ、かわいい剣道の子に変える（面あり／面なしで絵を切りかえ。向かい合うように片方は反転。出し分けは index.css の kids-only / adult-only） */}
+        <img src={men ? kendokaKidsMen : kendokaKids} alt="" aria-hidden loading="lazy" decoding="async"
+          className={`kids-only ${men ? '-scale-x-100' : ''} pointer-events-none select-none hidden xl:block fixed right-[calc(50%+204px)] top-1/2 -translate-y-1/2 z-20 h-[130px] min-[1400px]:h-[170px] 2xl:h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]`} />
+        <img src={kendokaRight} alt="" aria-hidden loading="lazy" decoding="async"
+          className="adult-only pointer-events-none select-none hidden xl:block fixed left-[calc(50%+444px)] top-1/2 -translate-y-1/2 z-20 h-[130px] min-[1400px]:h-[170px] 2xl:h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
+        <img src={men ? kendokaKidsMen : kendokaKids} alt="" aria-hidden loading="lazy" decoding="async"
+          className={`kids-only ${men ? '' : '-scale-x-100'} pointer-events-none select-none hidden xl:block fixed left-[calc(50%+444px)] top-1/2 -translate-y-1/2 z-20 h-[130px] min-[1400px]:h-[170px] 2xl:h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]`} />
+        {/* こどもモードのときだけ: 剣道の子の「面あり／面なし」の切りかえ（剣道の子が出る広い画面だけ） */}
+        <div className="kids-only hidden xl:flex absolute -top-11 right-0 z-30 rounded-full border-2 border-[#ffd0e0] bg-white p-0.5 text-xs font-bold shadow-sm" role="group" aria-label="剣道の子の面">
+          <button type="button" onClick={() => pickMen(true)} aria-pressed={men}
+            className={`rounded-full px-3 py-1 ${men ? 'kids-on' : 'text-stone-500 hover:text-stone-800'}`}>面あり</button>
+          <button type="button" onClick={() => pickMen(false)} aria-pressed={!men}
+            className={`rounded-full px-3 py-1 ${!men ? 'kids-on' : 'text-stone-500 hover:text-stone-800'}`}>面なし</button>
+        </div>
         <section className="hero-panel relative z-10 w-full max-w-md sm:max-w-2xl md:max-w-3xl overflow-hidden rounded-2xl border border-[#c9a24a]/70 bg-gradient-to-br from-white/45 via-white/30 to-white/25 px-4 py-7 sm:px-10 sm:py-9 shadow-[0_14px_36px_-16px_rgba(110,80,20,0.55)]">
           {/* 内側の細い金の線と、上の金の帯（飾り） */}
           <span aria-hidden className="pointer-events-none absolute inset-2 rounded-xl border border-[#c9a24a]/35" />

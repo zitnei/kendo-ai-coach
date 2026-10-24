@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { base44 } from '@/api/base44Client';
-import { Upload, Video, Loader2, Presentation, ScrollText, School } from 'lucide-react';
+import { Upload, Video, Loader2, Presentation, ScrollText, School, Heart } from 'lucide-react';
 import SchoolVideos from '@/components/kendo/SchoolVideos';
 import { SCHOOL_VIDEO_COUNT } from '@/lib/schoolVideos';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
+import { useAuth } from '@/lib/AuthContext';
 import { isYouTubePlaylist, getYouTubeId, isSlideFile } from '@/components/kendo/VideoThumbnail';
 import VideoCard from '@/components/kendo/VideoCard';
 import { extractPose } from '@/lib/poseBackend';
@@ -14,6 +15,7 @@ import { buildTemplate, describeTemplate, saveTemplate, listTemplates } from '@/
 import { KENGO } from '@/lib/kengoData';
 import { KengoGrid } from '@/components/kendo/KengoCard';
 import SlideDeckViewer from '@/components/kendo/SlideDeckViewer';
+import MyMentorVideos from '@/components/kendo/MyMentorVideos';
 
 // 大会・審査のまとまり（先生の名前ではないタブ）。先生のタブとは別の段に並べる
 const EVENT_GROUPS = ['八段選抜大会（全剣連公式）', '範士八段の部（東京剣道祭）', '八段審査 合格者の立合', '再生リスト'];
@@ -319,9 +321,12 @@ export default function ReferenceVideos() {
   const eventTabs = EVENT_GROUPS.filter(n => (groupedVideos[n] || []).length > 0);
   const videoCount = masterNames.reduce((s, n) => s + (groupedVideos[n] || []).length, 0);
 
-  // いちばん上の切り替え: 動画 / 強豪校・監督 / スライド資料 / 剣豪・古文書
-  const [section, setSection] = useState<'video' | 'school' | 'slides' | 'kengo'>('video');
-  const SECTIONS = [
+  // いちばん上の切り替え: 動画 / 強豪校・監督 / スライド資料 / 剣豪・古文書 /（親・子どもだけ）わたしの師匠動画
+  const [section, setSection] = useState<'video' | 'school' | 'slides' | 'kengo' | 'mine'>('video');
+  const { user: viewer } = useAuth();
+  const familyMember = viewer?.role === 'parent' || viewer?.role === 'child';
+  const SECTIONS: { key: 'video' | 'school' | 'slides' | 'kengo' | 'mine'; label: string; short: string; count: number | null; Icon: any }[] = [
+    ...(familyMember ? [{ key: 'mine' as const, label: 'わたしの師匠動画', short: '師匠', count: null, Icon: Heart }] : []),
     { key: 'video' as const, label: 'お手本動画', short: '動画', count: videoCount, Icon: Video },
     { key: 'school' as const, label: '強豪校・監督', short: '強豪校', count: SCHOOL_VIDEO_COUNT, Icon: School },
     { key: 'slides' as const, label: 'スライド資料', short: 'スライド', count: slideItems.length, Icon: Presentation },
@@ -330,6 +335,9 @@ export default function ReferenceVideos() {
 
   const [activeMaster, setActiveMaster] = useState('');
   const [showUploadForm, setShowUploadForm] = useState(false);
+  // お手本教材の登録・削除・基準テンプレ作りは、管理者だけ（サーバーも同じ決まり）
+  const { isAdmin } = useAuth();
+  const canEdit = isAdmin;
   const [viewerDeck, setViewerDeck] = useState<any>(null);
 
   useEffect(() => {
@@ -378,19 +386,21 @@ export default function ReferenceVideos() {
           <h1 className="text-2xl font-bold text-stone-900 mb-1">お手本動画/スライド資料管理</h1>
           <p className="text-stone-500 text-sm">権利確認済みのお手本動画/スライド資料を登録・管理します</p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setShowUploadForm(!showUploadForm)}
-          className="gap-1.5">
+        {canEdit && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowUploadForm(!showUploadForm)}
+            className="gap-1.5">
 
-          <Upload className="h-4 w-4" />
-          {showUploadForm ? '閉じる' : '新規登録'}
-        </Button>
+            <Upload className="h-4 w-4" />
+            {showUploadForm ? '閉じる' : '新規登録'}
+          </Button>
+        )}
       </div>
 
       {/* Upload Form — collapsible */}
-      {showUploadForm &&
+      {canEdit && showUploadForm &&
       <section className="bg-white rounded-2xl border border-stone-100 p-6">
         <h2 className="font-semibold text-stone-900 mb-4">新規登録</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
@@ -558,8 +568,8 @@ export default function ReferenceVideos() {
                     key={video.id}
                     video={video}
                     techniqueLabel={TECHNIQUE_LABELS[video.technique_type] || video.technique_type}
-                    onDelete={video._static ? undefined : handleDelete}
-                    onMakeTemplate={video._static ? undefined : handleMakeTemplate}
+                    onDelete={video._static || !canEdit ? undefined : handleDelete}
+                    onMakeTemplate={video._static || !canEdit ? undefined : handleMakeTemplate}
                     templateBusy={templateBusy === video.id}
                     templateLines={templateLines[video.id]}
                     onOpenSlides={setViewerDeck}
@@ -581,6 +591,8 @@ export default function ReferenceVideos() {
 
       {section === 'school' && <SchoolVideos />}
 
+      {section === 'mine' && familyMember && <MyMentorVideos />}
+
       {section === 'slides' && (
         <section>
           <p className="text-sm text-stone-500 mb-3">
@@ -592,7 +604,7 @@ export default function ReferenceVideos() {
                 key={video.id}
                 video={video}
                 techniqueLabel={TECHNIQUE_LABELS[video.technique_type] || video.technique_type}
-                onDelete={video._staticSlides ? undefined : handleDelete}
+                onDelete={video._staticSlides || !canEdit ? undefined : handleDelete}
                 onMakeTemplate={undefined}
                 templateBusy={false}
                 templateLines={undefined}

@@ -14,6 +14,7 @@ import DipcaResultSection from '@/components/kendo/DipcaResultSection';
 import Kokoro52Section from '@/components/kendo/Kokoro52Section';
 import FitnessResultSection from '@/components/kendo/FitnessResultSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
+import CoachNotes from '@/components/kendo/CoachNotes';
 import { withElements } from '@/lib/techniqueFacts';
 import { getAnalysis, getAnalysisVideoUrl, getAnalysisSkeleton } from '@/lib/store';
 import { mentalComment, type ShinGiTai } from '@/lib/coachAssessment';
@@ -225,6 +226,7 @@ export default function AnalysisDetail() {
               <p className="text-stone-700 text-sm sm:text-base leading-relaxed whitespace-pre-wrap">{analysis.ai_comment}</p>
             </div>
           )}
+          <CoachNotes analysisId={id} section="ai_comment" />
 
           <div className="pt-2 border-t border-stone-200">
             <h2 className="text-sm font-bold text-stone-500">動画の詳しい分析</h2>
@@ -338,6 +340,7 @@ export default function AnalysisDetail() {
 
       {/* Practice Menu */}
       {analysis.practice_menu && <PracticeMenuSection menu={analysis.practice_menu} />}
+      {analysis.practice_menu && <CoachNotes analysisId={id} section="practice_menu" />}
 
       {/* AI Comment（以前の分析） */}
       {!sgt && analysis.ai_comment && (
@@ -349,6 +352,7 @@ export default function AnalysisDetail() {
           <p className="text-stone-700 leading-relaxed whitespace-pre-wrap">{analysis.ai_comment}</p>
         </div>
       )}
+      {!sgt && analysis.ai_comment && <CoachNotes analysisId={id} section="ai_comment" />}
     </div>
   );
 }

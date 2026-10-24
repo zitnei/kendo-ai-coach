@@ -259,3 +259,147 @@ html[data-theme="black"] .hero-panel .blur-2xl { display: none; }
 .lightbox .lb-image { box-shadow: 0 18px 50px -12px rgba(0, 0, 0, 0.6); }
 /* 絵の影が下の説明（白いカード）の上にかからないよう、説明を絵より手前に出す */
 .lightbox .lb-dataContainer { position: relative; z-index: 2; }
+
+/* ===================== こどもモード（小学生向け。lib/kids.ts が <html data-kids="1"> を付ける） ===================== */
+html[data-kids] body,
+html[data-kids] .font-display,
+html[data-kids] :is(h1, h2, h3, h4, button, input, textarea, select, label, p, span, a, li, div) {
+  font-family: 'M PLUS Rounded 1c', 'Hiragino Maru Gothic ProN', 'Kosugi Maru', system-ui, sans-serif !important;
+}
+html[data-kids] body { background: #fff8e7; }
+/* そら色からクリーム色・ももいろへのグラデーションに、うすい水玉 */
+html[data-kids] .app-bg {
+  background-color: #fff6db !important;
+  background-image:
+    radial-gradient(circle at 20px 20px, rgba(255, 143, 177, 0.14) 5px, transparent 6px),
+    linear-gradient(180deg, #e3f5ff 0%, #fff6db 45%, #ffeef5 100%) !important;
+  background-size: 44px 44px, 100% 100% !important;
+  background-attachment: fixed;
+}
+/* 上の帯: 白に、下のふちに7色のにじ */
+html[data-kids] .app-header {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  border-bottom: 0 !important;
+  background-image: linear-gradient(90deg, #ff8fb1 0 14.3%, #ffb067 0 28.6%, #ffd84d 0 42.9%, #7fd88f 0 57.1%, #6cc7ff 0 71.4%, #8b9dff 0 85.7%, #c38bff 0) !important;
+  background-size: 100% 6px !important;
+  background-position: bottom !important;
+  background-repeat: no-repeat !important;
+}
+html[data-kids] .app-header .text-stone-800 { color: #ff5c8a !important; }
+html[data-kids] .kids-mascot { animation: kids-bob 2.4s ease-in-out infinite; transform-origin: 50% 90%; }
+html[data-kids] .kids-toggle { border-color: #ffd0e0 !important; background: #fff !important; }
+.kids-on { background: linear-gradient(90deg, #f0517f, #f57a2e); color: #fff; }
+@keyframes kids-bob { 0%, 100% { transform: translateY(0) rotate(-5deg); } 50% { transform: translateY(-3px) rotate(5deg); } }
+@keyframes kids-wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-12deg); } 75% { transform: rotate(12deg); } }
+
+/* 左のメニュー: クリーム色の地に、にじ色のまるいボタン */
+html[data-kids] .app-side {
+  background: #fffdf5 !important;
+  border-right: 4px dashed #ffd84d !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+html[data-kids] .app-side nav > .app-nav:nth-child(7n+1) { --kc: #ff7aa5; }
+html[data-kids] .app-side nav > .app-nav:nth-child(7n+2) { --kc: #ff9a4d; }
+html[data-kids] .app-side nav > .app-nav:nth-child(7n+3) { --kc: #e9b800; }
+html[data-kids] .app-side nav > .app-nav:nth-child(7n+4) { --kc: #45bf5c; }
+html[data-kids] .app-side nav > .app-nav:nth-child(7n+5) { --kc: #2ea8ee; }
+html[data-kids] .app-side nav > .app-nav:nth-child(7n+6) { --kc: #6f7ff7; }
+html[data-kids] .app-side nav > .app-nav:nth-child(7n+7) { --kc: #ac6ff0; }
+html[data-kids] .app-nav {
+  background: #fff !important;
+  color: #4a3b66 !important;
+  border: 3px solid var(--kc) !important;
+  border-radius: 9999px !important;
+  box-shadow: 0 3px 0 var(--kc) !important;
+  font-weight: 800 !important;
+}
+html[data-kids] .app-nav svg { color: var(--kc); }
+html[data-kids] .app-nav:hover { transform: translateY(-2px) rotate(-1deg); }
+html[data-kids] .app-nav.is-active { background: var(--kc) !important; color: #fff !important; }
+html[data-kids] .app-nav.is-active svg { color: #fff; animation: kids-wiggle 1.4s ease-in-out infinite; }
+
+/* 中身: 見出しはピンク、カードはまるく太いふち、ボタンはまるいキャンディ色 */
+html[data-kids] .app-content h1 { color: #ff5c8a !important; }
+html[data-kids] .app-content :is(h2, h3) { color: #4a3b66; }
+html[data-kids] .app-content :is(.rounded-xl, .rounded-2xl, .rounded-3xl)[class*="bg-white"] {
+  border: 3px solid #ffd6e6 !important;
+  border-radius: 26px !important;
+  box-shadow: 0 6px 0 #ffe3ee !important;
+}
+html[data-kids] .app-content :is(.rounded-xl, .rounded-2xl, .rounded-3xl)[class*="bg-white"]:nth-child(3n+2) { border-color: #c9ecff !important; box-shadow: 0 6px 0 #dff4ff !important; }
+html[data-kids] .app-content :is(.rounded-xl, .rounded-2xl, .rounded-3xl)[class*="bg-white"]:nth-child(3n+3) { border-color: #fff0b3 !important; box-shadow: 0 6px 0 #fff6cf !important; }
+html[data-kids] .app-content :is(button, a)[class*="bg-stone-900"],
+html[data-kids] .app-content :is(button, a)[class*="bg-brand-600"],
+html[data-kids] .app-content :is(button, a)[class*="bg-primary"],
+html[data-kids] .app-content :is(button, a)[class*="bg-[#e8553d]"] {
+  background: linear-gradient(90deg, #f0517f, #f57a2e) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+  font-weight: 800 !important;
+  border-radius: 9999px !important;
+  box-shadow: 0 4px 0 #c43d66 !important;
+}
+html[data-kids] .app-content button[class*="border-input"] { border-radius: 9999px !important; border-width: 2px !important; border-color: #ffc2d6 !important; }
+html[data-kids] .app-content :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, select) {
+  border-radius: 16px !important;
+  border: 2px solid #ffd6e6 !important;
+}
+@media print { html[data-kids] .app-bg { background: #fff !important; } }
+
+/* ---- こどもモード × 色のテーマ（右上の「デザイン」）。こどもモードの見た目のまま、色合いだけ変える ---- */
+/* 金 → おひさま: 黄色〜オレンジ */
+html[data-kids][data-theme="gold"] .app-bg {
+  background-color: #ffe9a8 !important;
+  background-image:
+    linear-gradient(180deg, #fff3c4 0%, #ffd77a 55%, #ffb877 100%) !important;
+  background-size: 100% 100% !important;
+}
+html[data-kids][data-theme="gold"] .app-header { background-color: rgba(255, 249, 226, 0.95) !important; }
+html[data-kids][data-theme="gold"] .app-side { background: #fff9e2 !important; border-right-color: #ffb347 !important; }
+html[data-kids][data-theme="gold"] .app-content h1 { color: #e0670b !important; }
+html[data-kids][data-theme="gold"] .app-content :is(button, a):is([class*="bg-stone-900"], [class*="bg-brand-600"], [class*="bg-primary"], [class*="bg-[#e8553d]"]) {
+  background: linear-gradient(90deg, #f59e0b, #ea580c) !important; box-shadow: 0 4px 0 #b45309 !important;
+}
+
+/* 黒 → よぞら: こん色の夜空。メニューのボタンは白いまま */
+html[data-kids][data-theme="black"] body { background: #1b2246; }
+html[data-kids][data-theme="black"] .app-bg {
+  background-color: #1b2246 !important;
+  background-image:
+    linear-gradient(180deg, #141a3a 0%, #23285a 55%, #3a2a66 100%) !important;
+  background-size: 100% 100% !important;
+}
+html[data-kids][data-theme="black"] .app-header { background-color: rgba(20, 26, 58, 0.95) !important; }
+html[data-kids][data-theme="black"] .app-header .text-stone-800 { color: #ffe066 !important; }
+html[data-kids][data-theme="black"] .app-side { background: #1f2550 !important; border-right-color: #ffe066 !important; }
+html[data-kids][data-theme="black"] .app-content h1 { color: #ffe066 !important; }
+html[data-kids][data-theme="black"] .app-content :is(h2, h3) { color: inherit; }
+html[data-kids][data-theme="black"] .app-content :is(.rounded-xl, .rounded-2xl, .rounded-3xl)[class*="bg-white"] { border-color: #7d8cff !important; box-shadow: 0 6px 0 #3c4699 !important; }
+
+/* 加賀五彩 → 五色をやさしくした色。メニューも五色で */
+html[data-kids][data-theme="kaga"] .app-bg {
+  background-color: #fbf3e8 !important;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cg opacity='.35'%3E%3Ccircle cx='30' cy='30' r='8' fill='%239e2a2b'/%3E%3Ccircle cx='150' cy='60' r='8' fill='%232b4b7e'/%3E%3Ccircle cx='90' cy='130' r='8' fill='%23c08a2b'/%3E%3Ccircle cx='180' cy='170' r='8' fill='%235b7a3a'/%3E%3Ccircle cx='40' cy='190' r='8' fill='%236c4675'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(120deg, #f6d6d3 0%, #d8e1f2 25%, #f5e6c2 50%, #dde8cf 75%, #e8dbec 100%) !important;
+  background-size: 220px 220px, 100% 100% !important;
+}
+html[data-kids][data-theme="kaga"] .app-header {
+  background-image: linear-gradient(90deg, #9e2a2b 0 20%, #2b4b7e 20% 40%, #c08a2b 40% 60%, #5b7a3a 60% 80%, #6c4675 80% 100%) !important;
+}
+html[data-kids][data-theme="kaga"] .app-header .text-stone-800 { color: #9e2a2b !important; }
+html[data-kids][data-theme="kaga"] .app-side nav > .app-nav:nth-child(5n+1) { --kc: #b8474a; }
+html[data-kids][data-theme="kaga"] .app-side nav > .app-nav:nth-child(5n+2) { --kc: #3d62a0; }
+html[data-kids][data-theme="kaga"] .app-side nav > .app-nav:nth-child(5n+3) { --kc: #c08a2b; }
+html[data-kids][data-theme="kaga"] .app-side nav > .app-nav:nth-child(5n+4) { --kc: #5b7a3a; }
+html[data-kids][data-theme="kaga"] .app-side nav > .app-nav:nth-child(5n+5) { --kc: #7e5689; }
+html[data-kids][data-theme="kaga"] .app-content h1 { color: #9e2a2b !important; }
+html[data-kids][data-theme="kaga"] .app-content :is(button, a):is([class*="bg-stone-900"], [class*="bg-brand-600"], [class*="bg-primary"], [class*="bg-[#e8553d]"]) {
+  background: linear-gradient(90deg, #9e2a2b, #6c4675) !important; box-shadow: 0 4px 0 #5a1d22 !important;
+}
+html[data-kids][data-theme="black"] .app-content button[class*="border-input"] { background: #fff !important; color: #4a3b66 !important; }
+
+/* おとな用とこども用の出し分け（ホームの剣道の人の絵など） */
+html:not([data-kids]) .kids-only { display: none !important; }
+html[data-kids] .adult-only { display: none !important; }
