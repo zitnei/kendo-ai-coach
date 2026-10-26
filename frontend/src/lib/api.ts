@@ -47,6 +47,22 @@ export function setToken(t: string | null): void {
   try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch { /* 保存できなくても続ける */ }
 }
 
+/** ログインが必要な別経路の通信に付けるヘッダー。未ログインなら通信しないため null を返す */
+export function authorizationHeaders(): Record<string, string> | null {
+  const token = getToken();
+  return token ? { Authorization: `Bearer ${token}` } : null;
+}
+
+/** 別経路の通信でも、期限切れならいつものログイン切れとして画面に知らせる */
+export function handleAuthExpired(res: Response): void {
+  if (res.status !== 401 || !getToken()) return;
+  setToken(null);
+  if (!authExpiredDispatched) {
+    authExpiredDispatched = true;
+    window.dispatchEvent(new Event('kendo:auth-expired'));
+  }
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) { super(message); this.status = status; }
@@ -73,11 +89,8 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!res.ok) {
     if (res.status === 401 && token) {
-      setToken(null);
-      if (!path.startsWith('/auth/') && !authExpiredDispatched) {
-        authExpiredDispatched = true;
-        window.dispatchEvent(new Event('kendo:auth-expired'));
-      }
+      if (!path.startsWith('/auth/')) handleAuthExpired(res);
+      else setToken(null);
     }
     throw new ApiError(res.status, (data && (data.detail || data.error)) || `エラー（${res.status}）`);
   }

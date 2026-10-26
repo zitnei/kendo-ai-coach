@@ -39,7 +39,7 @@ def _enable_cuda_dlls():
 
 _CUDA_LIB = _enable_cuda_dlls()
 
-from fastapi import FastAPI, UploadFile, File, Form, BackgroundTasks, Body, Request
+from fastapi import FastAPI, UploadFile, File, Form, BackgroundTasks, Body, Request, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 import cv2
@@ -493,6 +493,10 @@ def intake_save(request: Request, payload: dict = Body(...)):
     code = str(payload.get("code") or "").strip().upper()
     # DEMO… はアプリの「デモを作る」から（サンプル選手の記録。_prune_intake で消さない）
     is_demo = re.fullmatch(r"DEMO[0-9A-Z]{4,16}", code or "") is not None
+    if is_demo:
+        user = accounts.current_user(request)
+        if user["role"] not in ("admin", "staff"):
+            raise HTTPException(403, "管理者またはスタッフだけがデモを保存できます")
     if not is_demo and not (code and len(code) in (6, 8) and all(c in _CODE_CHARS for c in code)):
         code = _new_code()
 
@@ -520,13 +524,26 @@ def _name_key(name: str) -> str:
 
 
 @app.get("/intake-players")
-def intake_players(request: Request):
+def intake_players(request: Request, user: dict = Depends(accounts.current_user)):
     """GAS で答えた人を名前ごとにまとめて返す（選手管理に自動で出すため）。
     同じ名前で何度も答えたときは、心・体それぞれいちばん新しい結果を使う。
-    鍵はかけていない（2026-10-06 ユーザーの判断）。名前と点数が見えるので、ここに増やす項目は最小限にする。"""
+    ログインした人に見える選手と同じ名前の結果だけを返す（管理者は全員分）。"""
     ip = _client_ip(request)
     if _too_many(f"intake-list:{ip}", 120):
         return JSONResponse({"ok": False, "error": "しばらく時間をおいてからお試しください"}, status_code=429)
+    allowed_names = None
+    if user["role"] != "admin":
+        with accounts.db() as c:
+            where, values = accounts._player_where(c, user)
+            rows = c.execute(f"SELECT data FROM players WHERE {where}", values).fetchall()
+        allowed_names = set()
+        for row in rows:
+            try:
+                key = _name_key(json.loads(row["data"]).get("name"))
+                if key:
+                    allowed_names.add(key)
+            except Exception:
+                continue
     people: dict = {}
     try:
         names = os.listdir(INTAKE_DIR)
@@ -551,6 +568,8 @@ def intake_players(request: Request):
             key = _name_key(raw)
             if not key:
                 continue
+            if allowed_names is not None and key not in allowed_names:
+                continue
             p = people.setdefault(key, {"name": raw, "mental": None, "fitness": None, "updated": 0})
             at = float(part.get("at") or rec.get("updated") or 0)
             old = p[kind]
@@ -565,7 +584,7 @@ def intake_players(request: Request):
 
 
 @app.get("/intake/{code}")
-def intake_get(request: Request, code: str):
+def intake_get(request: Request, code: str, _user: dict = Depends(accounts.current_user)):
     """アプリの画面から、受検コードで結果を取り込む。"""
     ip = _client_ip(request)
     if _too_many(f"intake-get:{ip}", 120):

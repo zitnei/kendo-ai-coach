@@ -8,6 +8,8 @@
 //   百分率 = （領域の点 − 問数）÷（問数×4）× 100 … 全部1で0％、全部5で100％。
 //   合計の百分率を、心技体の「心」の点（0〜100）として使う。
 
+import { authorizationHeaders, handleAuthExpired } from './api';
+
 const KEY = 'kendo_kokoro52';
 
 /** 入力ページ（アプリと同じ場所に置いてある。この端末にだけ保存される） */
@@ -39,10 +41,13 @@ export interface IntakeResult {
 export async function fetchByCode(code: string): Promise<IntakeResult> {
   const c = code.trim().toUpperCase();
   if (!/^[0-9A-Z]{4,12}$/.test(c)) throw new Error('受検コードは英数字です。画面に出たとおりに入れてください。');
+  const headers = authorizationHeaders();
+  if (!headers) throw new Error('ログインしてください。');
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 20000);
   try {
-    const res = await fetch(`${INTAKE_BACKEND}/intake/${encodeURIComponent(c)}`, { signal: ctl.signal });
+    const res = await fetch(`${INTAKE_BACKEND}/intake/${encodeURIComponent(c)}`, { headers, signal: ctl.signal });
+    handleAuthExpired(res);
     if (res.status === 404) throw new Error('その受検コードの結果が見つかりませんでした。コードをお確かめください。');
     if (!res.ok) throw new Error(`サーバーから取り出せませんでした（${res.status}）。`);
     const body = await res.json();

@@ -5,8 +5,9 @@
 // ・選手の「アップロード」を押すと、その人の心・体をこの端末に入れてから動画アップロードを開く
 //   （ほかの人の結果が混ざらないよう、その人に無いものは消しておく）
 //
-// 受検コードは使わない（2026-10-06 ユーザーの判断で、一覧に鍵もかけていない）。
+// 受検コードは使わない。一覧はログインした人に見える選手の分だけを受け取る。
 import type { Player } from './types';
+import { authorizationHeaders, handleAuthExpired } from './api';
 import { savePlayer } from './store';
 import { saveKokoro52, clearKokoro52, type Kokoro52Answer } from './kokoro52';
 import { entryFromGas, saveFitness, clearFitness } from './fitnessStore';
@@ -42,10 +43,13 @@ export function nameKey(name: unknown): string {
 }
 
 export async function fetchIntakePlayers(): Promise<IntakePlayer[]> {
+  const headers = authorizationHeaders();
+  if (!headers) throw new Error('ログインしてください。');
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 20000);
   try {
-    const res = await fetch(`${BACKEND}/intake-players`, { signal: ctl.signal });
+    const res = await fetch(`${BACKEND}/intake-players`, { headers, signal: ctl.signal });
+    handleAuthExpired(res);
     if (!res.ok) throw new Error(`サーバーから取り出せませんでした（${res.status}）`);
     const body = await res.json();
     return Array.isArray(body?.players) ? body.players : [];

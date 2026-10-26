@@ -14,6 +14,7 @@ import { evaluateFitness, bandForAge, formatRecord, type FitnessResult, type Ite
 import { combineShinGiTai } from './coachAssessment';
 import { buildFacts, fetchAiComments } from './aiComment';
 import type { Kokoro52Answer } from './kokoro52';
+import { authorizationHeaders, handleAuthExpired } from './api';
 
 const BACKEND: string =
   (import.meta as any).env?.VITE_COMMENT_BACKEND
@@ -133,11 +134,14 @@ function makeTechnique(name: string, age: number) {
 }
 
 async function saveIntake(code: string, kind: 'mental' | 'fitness', data: unknown, comments: Record<string, string>) {
+  const auth = authorizationHeaders();
+  if (!auth) throw new Error('ログインしてください。');
   const res = await fetch(`${BACKEND}/intake`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...auth },
     body: JSON.stringify({ kind, code, data, comments }),
   });
+  handleAuthExpired(res);
   const body = await res.json().catch(() => ({}));
   if (!res.ok || !body?.ok) throw new Error(body?.error || `サーバーに保存できませんでした（${res.status}）`);
 }
