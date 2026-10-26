@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import PlayerCard from '@/components/kendo/PlayerCard';
+import PlayerSlider from '@/components/kendo/PlayerSlider';
 import type { Player } from '@/lib/types';
 import type { Sex } from '@/lib/fitnessTest';
 import { findIntake, type IntakePlayer } from '@/lib/intakePlayers';
@@ -93,12 +94,12 @@ export default function SampleSection(props: Props) {
           </div>
 
           {props.samples.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <PlayerSlider>
               {props.samples.map((p) => (
                 <PlayerCard key={p.id} p={p} ip={findIntake(props.intake, p.name)}
                   onEdit={props.onEdit} onDelete={props.onDelete} onUpload={props.onUpload} />
               ))}
-            </div>
+            </PlayerSlider>
           ) : (
             <p className="text-sm text-stone-500">サンプルの選手はいません。「デモを作る」で作れます。</p>
           )}

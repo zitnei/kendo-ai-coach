@@ -11,6 +11,7 @@ import {
 } from '@/lib/intakePlayers';
 import { User, Plus, Loader2, X, Check } from 'lucide-react';
 import PlayerCard from '@/components/kendo/PlayerCard';
+import PlayerSlider from '@/components/kendo/PlayerSlider';
 import SampleSection from '@/components/kendo/SampleSection';
 import { isDemoId, visibleDemoPlayers } from '@/lib/demoSeed';
 import { isSampleName } from '@/lib/demoMaker';
@@ -247,12 +248,12 @@ export default function Players() {
           <p className="text-stone-400">選手がまだ登録されていません</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <PlayerSlider>
           {realPlayers.map((p) => (
             <PlayerCard key={p.id} p={p} ip={findIntake(intake, p.name)}
               onEdit={openEdit} onDelete={handleDelete} onUpload={openUpload} />
           ))}
-        </div>
+        </PlayerSlider>
       )}
 
       {!loading && (
