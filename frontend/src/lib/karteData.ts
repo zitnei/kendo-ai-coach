@@ -6,14 +6,14 @@
 //   総合 … 心・技・体の点をそろえたもの（AIの総合コメントはページ側で頼む）
 //
 // どれも、すでにある結果を並べるだけ。ここで新しく点を作ったり、文章を足したりはしない。
-import type { Analysis } from './types';
+import type { Analysis, Player } from './types';
 import { listAnalyses, analysisDate } from './store';
 import { fetchIntakePlayers, findIntake, nameKey, type IntakePlayer } from './intakePlayers';
 import { highLow, type Kokoro52Answer } from './kokoro52';
 import { entryFromGas, evaluateEntry } from './fitnessStore';
 import type { FitnessResult } from './fitnessTest';
 import { combineShinGiTai, type ShinGiTai } from './coachAssessment';
-import { DEMO_ANALYSES } from './demoSeed';
+import { visibleDemoAnalyses } from './demoSeed';
 
 export interface GiItem { name: string; score: number }
 
@@ -23,11 +23,14 @@ export interface TechniqueRow {
   giScore: number | null;
   /** 骨格の項目（点の低い順） */
   weakItems: GiItem[];
+  /** 「技（フォーム・技術）」に入っている項目 */
+  giItems: GiItem[];
   /** 分析のときに出した「総合評価」の文（アプリの決まった文章） */
   overallText: string | null;
 }
 
 export interface KarteData {
+  playerId?: string;
   name: string;
   intake: IntakePlayer | null;
   kokoro: Kokoro52Answer | null;
@@ -57,13 +60,51 @@ export function isPlayersAnalysis(a: Analysis, name: string): boolean {
   return !!sd && (nameKey(sd.playerName) === k);
 }
 
+/** 一覧表示用。保存時の名前を score_details、古い title の順で読む。 */
+export function analysisPlayerName(a: Analysis): string {
+  const sd = parse(a.score_details);
+  if (sd?.playerName) return String(sd.playerName);
+  const title = String(a.title || '');
+  const bar = title.indexOf('｜');
+  return bar > 0 ? title.slice(0, bar).trim() : '';
+}
+
+export interface KarteAnalysisIndex {
+  byPlayerId: Map<string, Analysis[]>;
+  legacyByName: Map<string, Analysis[]>;
+}
+
+/** 分析を1回だけ走査し、ID付きと旧データ（名前だけ）を分ける。 */
+export function indexKarteAnalyses(analyses: Analysis[]): KarteAnalysisIndex {
+  const byPlayerId = new Map<string, Analysis[]>();
+  const legacyByName = new Map<string, Analysis[]>();
+  for (const a of analyses) {
+    if (a.status !== 'completed') continue;
+    const playerId = String(a.player_id || '');
+    if (playerId) {
+      const rows = byPlayerId.get(playerId) || [];
+      rows.push(a);
+      byPlayerId.set(playerId, rows);
+      continue;
+    }
+    const key = nameKey(analysisPlayerName(a));
+    if (!key) continue;
+    const rows = legacyByName.get(key) || [];
+    rows.push(a);
+    legacyByName.set(key, rows);
+  }
+  return { byPlayerId, legacyByName };
+}
+
 function toTechniqueRow(a: Analysis): TechniqueRow {
   const sd = parse(a.score_details) || {};
-  const items: GiItem[] = (sd.categories || [])
+  const itemRows = (categories: any[]): GiItem[] => categories
     .flatMap((c: any) => c.items || [])
     .filter((i: any) => i && typeof i.score === 'number')
     .map((i: any) => ({ name: String(i.name), score: Math.round(i.score) }))
     .sort((x: GiItem, y: GiItem) => x.score - y.score);
+  const items = itemRows(sd.categories || []);
+  const giCategories = (sd.categories || []).filter((c: any) => c?.key === 'gi' || String(c?.name || '').startsWith('技'));
   // 分析の文章のうち【総合評価】の段だけを使う（ほかの段は分析ページで見られる）
   const m = String(a.ai_comment || '').match(/【総合評価】\n([\s\S]*?)(\n\n【|$)/);
   return {
@@ -71,6 +112,7 @@ function toTechniqueRow(a: Analysis): TechniqueRow {
     date: analysisDate(a),
     giScore: typeof a.gi_score === 'number' ? Math.round(a.gi_score) : null,
     weakItems: items,
+    giItems: itemRows(giCategories),
     overallText: m ? m[1].trim() : null,
   };
 }
@@ -79,21 +121,26 @@ function isKokoro(x: any): x is Kokoro52Answer {
   return !!x && Array.isArray(x.areas) && typeof x.pct === 'number';
 }
 
-export async function loadKarte(name: string): Promise<KarteData> {
-  const [intakeAll, analyses] = await Promise.all([
-    fetchIntakePlayers().catch(() => [] as IntakePlayer[]),
-    listAnalyses().catch(() => [] as Analysis[]),
-  ]);
+/** 取得済みデータから1人分を作る純粋な処理。一覧とカルテで同じ計算を使う。 */
+export function buildKarteData(
+  player: Pick<Player, 'id' | 'name'>,
+  intakeAll: IntakePlayer[],
+  analysesOrIndex: Analysis[] | KarteAnalysisIndex,
+): KarteData {
+  const index = Array.isArray(analysesOrIndex) ? indexKarteAnalyses(analysesOrIndex) : analysesOrIndex;
+  const name = String(player.name || '');
   const ip = findIntake(intakeAll, name);
   const m = ip?.mental?.data;
   const fEntry = ip?.fitness?.data ? entryFromGas(ip.fitness.data) : null;
-  // サンプル選手（「（例）」）の分析は、実データがあって一覧に出ないときでも並べる（デモで心技体を全部見せるため）
-  const demo = (DEMO_ANALYSES as unknown as Analysis[]).filter((d) => !analyses.some((a) => a.id === d.id));
-  const techniques = [...analyses, ...demo]
-    .filter((a) => a.status === 'completed' && isPlayersAnalysis(a, name))
+  const source = [
+    ...(player.id ? index.byPlayerId.get(player.id) || [] : []),
+    ...(index.legacyByName.get(nameKey(name)) || []),
+  ];
+  const techniques = source
     .map(toTechniqueRow)
     .sort((x, y) => new Date(y.date).getTime() - new Date(x.date).getTime());
   return {
+    playerId: player.id || undefined,
     name,
     intake: ip,
     kokoro: isKokoro(m) ? m : null,
@@ -104,6 +151,22 @@ export async function loadKarte(name: string): Promise<KarteData> {
     fitnessComment: (fEntry && ip?.fitness?.comments?.fitness) || null,
     techniques,
   };
+}
+
+export async function loadKarte(name: string, playerId?: string): Promise<KarteData> {
+  const [intakeAll, analyses] = await Promise.all([
+    fetchIntakePlayers().catch(() => [] as IntakePlayer[]),
+    listAnalyses().catch(() => [] as Analysis[]),
+  ]);
+  // サンプル選手（「（例）」）の分析は、実データがあって一覧に出ないときでも並べる（デモで心技体を全部見せるため）
+  const demo = (visibleDemoAnalyses() as unknown as Analysis[]).filter((d) => !analyses.some((a) => a.id === d.id));
+  return buildKarteData({ id: playerId || '', name }, intakeAll, indexKarteAnalyses([...analyses, ...demo]));
+}
+
+/** カルテを開いた直後に使う「既定期間内の最新の技」。 */
+export function defaultLatestTechnique(d: KarteData): TechniqueRow | null {
+  const period = defaultPeriod(d);
+  return d.techniques.find((t) => inPeriod(t.date, period.from, period.to)) || null;
 }
 
 // ---- 期間 -------------------------------------------------------------------

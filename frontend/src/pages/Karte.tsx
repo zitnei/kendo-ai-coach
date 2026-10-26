@@ -26,13 +26,16 @@ import { overallComment } from '@/lib/coachAssessment';
 import { techniqueFacts, withElements } from '@/lib/techniqueFacts';
 import MatchAnalysisSection from '@/components/kendo/MatchAnalysisSection';
 import PlayerCountsSection from '@/components/kendo/PlayerCountsSection';
+import ShinGiTaiSection, { scoreEvaluation } from '@/components/kendo/ShinGiTaiSection';
 import { prepareUploadFor, nameKey } from '@/lib/intakePlayers';
+import { listPlayers } from '@/lib/store';
 
 
 export default function Karte() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const name = (params.get('name') || '').trim();
+  const playerId = (params.get('player_id') || '').trim();
   const [data, setData] = useState<KarteData | null>(null);
   const [error, setError] = useState('');
   const [from, setFrom] = useState('');
@@ -41,16 +44,29 @@ export default function Karte() {
   const [aiLoading, setAiLoading] = useState(false);
 
   useEffect(() => {
-    if (!name) { setError('選手の名前がありません。選手管理から開いてください。'); return; }
-    loadKarte(name)
+    let alive = true;
+    setError('');
+    setData(null);
+    const resolveName = async () => {
+      if (!playerId) return name;
+      const players = await listPlayers();
+      return String(players.find((p) => p.id === playerId)?.name || name);
+    };
+    resolveName()
+      .then((resolvedName) => {
+        if (!resolvedName) throw new Error('選手が見つかりません。選手管理から開いてください。');
+        return loadKarte(resolvedName, playerId || undefined);
+      })
       .then((d) => {
+        if (!alive) return;
         setData(d);
         const p = defaultPeriod(d);
         setFrom(p.from);
         setTo(p.to);
       })
-      .catch((e) => setError(String(e?.message || e)));
-  }, [name]);
+      .catch((e) => { if (alive) setError(String(e?.message || e)); });
+    return () => { alive = false; };
+  }, [name, playerId]);
 
   // 期間内の骨格分析（新しい順）。動画は3つまで並べ、AIコーチは最新の1件を使う
   const techs = useMemo(
@@ -85,7 +101,7 @@ export default function Karte() {
 
   const openUpload = () => {
     if (!data) return;
-    prepareUploadFor(data.name, data.intake);
+    prepareUploadFor(data.name, data.intake, data.playerId);
     navigate('/upload');
   };
 
@@ -110,6 +126,30 @@ export default function Karte() {
     fitness: data.fitness,
     giItems: latest?.weakItems,
   });
+  const breakdown = sgt.counted === 3 && data.kokoro && latest && data.fitness?.complete
+    ? [
+        {
+          key: 'shin',
+          name: '心の自己チェック（52問・6領域）',
+          score: data.kokoro.pct,
+          items: data.kokoro.areas.map((area) => ({ name: area.name, score: area.pct, comment: scoreEvaluation(area.pct) })),
+        },
+        {
+          key: 'gi',
+          name: '最新の骨格分析',
+          score: latest.giScore as number,
+          items: latest.giItems.map((item) => ({ ...item, comment: scoreEvaluation(item.score) })),
+        },
+        {
+          key: 'tai',
+          name: '新体力テスト（8項目）',
+          score: data.fitness.score100 as number,
+          items: data.fitness.items
+            .filter((item) => item.score != null)
+            .map((item) => ({ name: item.label, score: (item.score as number) * 10, comment: scoreEvaluation((item.score as number) * 10) })),
+        },
+      ]
+    : null;
 
   return (
     <Page>
@@ -129,7 +169,7 @@ export default function Karte() {
         </div>
       </header>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_26rem]">
         <div className="space-y-6 min-w-0">
           {/* 心（送ったときだけ出す） */}
           {data.kokoro && (
@@ -257,6 +297,21 @@ export default function Karte() {
               {sgt.counted === 1 ? 'いまは1つだけ送られています。' : ''}
             </p>
           )}
+          <div className="mt-5 space-y-4 border-t border-stone-200 pt-5">
+            {breakdown ? breakdown.map((section) => (
+              <ShinGiTaiSection
+                key={section.key}
+                categoryKey={section.key}
+                categoryName={section.name}
+                score={section.score}
+                items={section.items}
+              />
+            )) : (
+              <p className="text-sm leading-relaxed text-stone-600">
+                心・技・体の3つがそろうと内訳が出ます（足りないもの：{sgt.missing.join('・')}）。
+              </p>
+            )}
+          </div>
         </aside>
       </div>
     </Page>

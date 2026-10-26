@@ -122,19 +122,31 @@ function isKokoro(x: any): x is Kokoro52Answer {
  * 動画アップロードの前に、その選手の心・体をこの端末に入れる。
  * その人に無いものは消す（前に使った別の人の結果で分析しないため）。
  */
-export function prepareUploadFor(name: string, ip: IntakePlayer | null): { mental: boolean; fitness: boolean } {
+export function prepareUploadFor(name: string, ip: IntakePlayer | null, playerId?: string): { mental: boolean; fitness: boolean } {
   clearMental12();
   const m = ip?.mental?.data;
   if (isKokoro(m)) saveKokoro52(m); else clearKokoro52();
   const f = ip?.fitness?.data ? entryFromGas(ip.fitness.data) : null;
   if (f) saveFitness(f); else clearFitness();
-  try { sessionStorage.setItem(CURRENT_KEY, name); } catch { /* 名前の表示が出ないだけ */ }
+  try { sessionStorage.setItem(CURRENT_KEY, JSON.stringify({ id: playerId || undefined, name })); } catch { /* 名前の表示が出ないだけ */ }
   return { mental: isKokoro(m), fitness: !!f };
 }
 
-/** 動画アップロードで使っている選手の名前（選手管理から来たときだけ） */
-export function currentUploadPlayer(): string {
-  try { return sessionStorage.getItem(CURRENT_KEY) || ''; } catch { return ''; }
+export interface UploadPlayer { id?: string; name: string }
+
+/** 動画アップロードで使っている選手。以前の「名前だけ」の保存形式も読める。 */
+export function currentUploadPlayer(): UploadPlayer | null {
+  try {
+    const raw = sessionStorage.getItem(CURRENT_KEY);
+    if (!raw) return null;
+    try {
+      const value = JSON.parse(raw);
+      if (value && typeof value.name === 'string') {
+        return { id: typeof value.id === 'string' ? value.id : undefined, name: value.name };
+      }
+    } catch { /* 古い保存形式は下で名前として読む */ }
+    return { name: raw };
+  } catch { return null; }
 }
 
 export function clearUploadPlayer(): void {

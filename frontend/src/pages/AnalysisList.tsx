@@ -1,14 +1,22 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle, ArrowRight, BarChart3, Trash2, Pencil, RotateCcw, Check, X, TrendingUp, TrendingDown, Minus, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
-import { listAnalyses, updateAnalysis, deleteAnalysis, clearAnalyses, analysisDate } from '@/lib/store';
-import type { Analysis } from '@/lib/types';
+import { listAnalyses, listPlayers, updateAnalysis, deleteAnalysis, clearAnalyses, analysisDate } from '@/lib/store';
+import type { Analysis, Player } from '@/lib/types';
+import { fetchIntakePlayers, nameKey, type IntakePlayer } from '@/lib/intakePlayers';
+import {
+  analysisPlayerName, buildKarteData, defaultLatestTechnique, indexKarteAnalyses,
+  isPlayersAnalysis, karteShinGiTai, type KarteData,
+} from '@/lib/karteData';
+import PlayerSlider from '@/components/kendo/PlayerSlider';
+import { isDemoId, visibleDemoAnalyses, visibleDemoPlayers } from '@/lib/demoSeed';
+import { isSampleName } from '@/lib/demoMaker';
 import PresetAnalysisSection from '@/components/kendo/PresetAnalysisSection';
 import {
-  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, Dot
+  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
 } from 'recharts';
 
 const CATEGORY_COLORS = { total: '#5c4124', shin: '#9c6b3f', gi: '#b98f42', tai: '#6f7d4a' };
@@ -36,17 +44,68 @@ const AGE_TABS = [
   { key: 'child', label: '子供' },
 ];
 
+function PlayerResultCard({ player, data }: { player: Player; data: KarteData }) {
+  const latest = defaultLatestTechnique(data);
+  const score = karteShinGiTai(data, latest);
+  const byKey = Object.fromEntries(score.categories.map((c) => [c.key, c]));
+  const updated = Math.max(
+    data.intake?.updated ? data.intake.updated * 1000 : 0,
+    ...data.techniques.map((t) => new Date(t.date).getTime()).filter(Number.isFinite),
+  );
+  const href = `/karte?player_id=${encodeURIComponent(player.id)}&name=${encodeURIComponent(data.name)}`;
+  const value = (key: 'shin' | 'gi' | 'tai') => byKey[key]?.score == null
+    ? (key === 'gi' ? '未分析' : '未回答')
+    : `${byKey[key].score}点`;
+
+  return (
+    <Link to={href} className="block h-full rounded-xl border border-[#ddd2bf] bg-white p-5 transition-colors hover:border-brand-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+      <div className="flex items-start justify-between gap-4 border-b border-stone-100 pb-4">
+        <div className="min-w-0">
+          <p className="truncate text-lg font-bold text-stone-900">{data.name || '名前なし'}</p>
+          <p className="mt-1 text-xs text-stone-500">骨格分析 {data.techniques.length}件</p>
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="text-[11px] font-medium text-stone-500">総合</p>
+          <p className="text-2xl font-bold text-brand-700">{score.total == null ? '—' : score.total}<span className="ml-0.5 text-xs font-medium text-stone-500">{score.total == null ? '' : '点'}</span></p>
+        </div>
+      </div>
+      <dl className="grid grid-cols-3 divide-x divide-stone-100 py-4 text-center">
+        {(['shin', 'gi', 'tai'] as const).map((key) => (
+          <div key={key} className="px-1">
+            <dt className="text-xs font-semibold text-stone-600">{{ shin: '心', gi: '技', tai: '体' }[key]}</dt>
+            <dd className={`mt-1 text-sm font-bold ${byKey[key]?.score == null ? 'text-stone-400' : 'text-stone-900'}`}>{value(key)}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="flex items-center justify-between border-t border-stone-100 pt-3 text-xs text-stone-500">
+        <span>{data.fitness?.complete ? `体力評価 ${data.fitness.grade}` : '体力評価 未回答'}</span>
+        <span>{updated > 0 ? `更新 ${new Date(updated).toLocaleDateString('ja-JP')}` : 'まだ記録がありません'}</span>
+      </div>
+    </Link>
+  );
+}
+
 export default function AnalysisList() {
   const { toast } = useToast();
   const [analyses, setAnalyses] = useState<Analysis[]>([]);
+  const [players, setPlayers] = useState<Player[]>([]);
+  const [intake, setIntake] = useState<IntakePlayer[]>([]);
   const [loading, setLoading] = useState(true);
   const [ageFilter, setAgeFilter] = useState('all');
+  const [playerFilter, setPlayerFilter] = useState('all');
   const [editingId, setEditingId] = useState(null);
   const [editName, setEditName] = useState('');
 
   const refresh = async () => {
     try {
-      setAnalyses(await listAnalyses());
+      const [analysisRows, playerRows, intakeRows] = await Promise.all([
+        listAnalyses(),
+        listPlayers(),
+        fetchIntakePlayers().catch(() => [] as IntakePlayer[]),
+      ]);
+      setAnalyses(analysisRows);
+      setPlayers(playerRows);
+      setIntake(intakeRows);
     } catch (err) {
       console.error(err);
     }
@@ -54,20 +113,53 @@ export default function AnalysisList() {
   };
   useEffect(() => { refresh(); }, []);
 
-  const filtered = ageFilter === 'all' ? analyses : analyses.filter((a) => a.age_category === ageFilter);
+  const demoAnalyses = visibleDemoAnalyses() as unknown as Analysis[];
+  const realAnalyses = analyses.filter((a) => !isDemoId(a.id));
+  const historyAnalyses = [...realAnalyses, ...demoAnalyses]
+    .filter((a, i, rows) => rows.findIndex((x) => x.id === a.id) === i)
+    .sort((a, b) => +new Date(analysisDate(b)) - +new Date(analysisDate(a)));
+  const summaryPlayers = useMemo(() => {
+    const regular = players.filter((p) => !isDemoId(p.id) && !isSampleName(p.name));
+    const samples: Player[] = [];
+    for (const p of [...visibleDemoPlayers() as Player[], ...players.filter((x) => isDemoId(x.id) || isSampleName(x.name))]) {
+      if (!samples.some((q) => nameKey(q.name) === nameKey(p.name))) samples.push(p);
+    }
+    return [...regular, ...samples];
+  }, [players]);
+  const analysisIndex = useMemo(() => indexKarteAnalyses(historyAnalyses), [analyses, demoAnalyses]);
+  const playerResults = useMemo(
+    () => summaryPlayers.map((player) => ({ player, data: buildKarteData(player, intake, analysisIndex) })),
+    [summaryPlayers, intake, analysisIndex],
+  );
+  const regularResults = playerResults.filter(({ player }) => !isDemoId(player.id) && !isSampleName(player.name));
+  const sampleResults = playerResults.filter(({ player }) => isDemoId(player.id) || isSampleName(player.name));
+  const selectedPlayer = summaryPlayers.find((p) => p.id === playerFilter);
+  const matchesFilters = (a: Analysis) => {
+    const ageMatches = ageFilter === 'all' || a.age_category === ageFilter;
+    const playerMatches = !selectedPlayer
+      || (a.player_id ? a.player_id === selectedPlayer.id : isPlayersAnalysis(a, String(selectedPlayer.name || '')));
+    return ageMatches && playerMatches;
+  };
+  const filtered = historyAnalyses.filter(matchesFilters);
 
-  // 推移グラフ用：フィルタ後の完了分析をスコアありに絞り、古い順に並べる
-  const chartAnalyses = [...filtered]
-    .filter((a) => a.total_score != null)
+  // 全員では実データを優先し、実データがないときだけサンプルを使う。選手指定時はその選手の表示中データを使う。
+  const chartSource = playerFilter === 'all' ? (realAnalyses.length > 0 ? realAnalyses : demoAnalyses) : historyAnalyses;
+  const chartAnalyses = chartSource
+    .filter(matchesFilters)
+    .filter((a) => Number.isFinite(Number(a.total_score)))
     .sort((a, b) => +new Date(analysisDate(a)) - +new Date(analysisDate(b)));
+  const scoreNumber = (value: unknown): number | null => {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  };
   const chartData = chartAnalyses.map((a, idx) => ({
     label: formatDate(analysisDate(a)),
     date: formatFullDate(analysisDate(a)),
     index: idx + 1,
-    total: a.total_score,
-    shin: a.shin_score,
-    gi: a.gi_score,
-    tai: a.tai_score,
+    total: scoreNumber(a.total_score),
+    shin: scoreNumber(a.shin_score),
+    gi: scoreNumber(a.gi_score),
+    tai: scoreNumber(a.tai_score),
   }));
   const latest = chartAnalyses[chartAnalyses.length - 1];
   const previous = chartAnalyses.length > 1 ? chartAnalyses[chartAnalyses.length - 2] : null;
@@ -138,7 +230,7 @@ export default function AnalysisList() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-stone-900 mb-1">分析一覧</h1>
-          <p className="text-stone-500 text-sm">この端末内に保存された分析結果とスコア推移</p>
+          <p className="text-stone-500 text-sm">選手の分析結果とスコアの変化を確認できます</p>
         </div>
         {analyses.length > 0 && (
           <Button
@@ -155,24 +247,79 @@ export default function AnalysisList() {
       {/* 本格分析プリセット（小太郎/三郎/小次郎・骨格分析ボタンで解析） */}
       <PresetAnalysisSection onDone={refresh} />
 
-      {/* Age category buttons */}
-      <div className="flex gap-2">
-        {AGE_TABS.map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setAgeFilter(tab.key)}
-            className={`px-4 py-2 rounded-lg text-sm font-semibold border shadow-sm transition-all active:translate-y-px ${
-              ageFilter === tab.key
-                ? 'bg-brand-600 border-brand-700 text-white'
-                : 'bg-white/80 border-[#ddd2bf] text-stone-700 hover:bg-white hover:border-brand-400 hover:text-brand-700 hover:shadow'
-            }`}>
-            {tab.label}
-            <span className={`ml-1.5 text-xs ${ageFilter === tab.key ? 'text-brand-100' : 'text-stone-400'}`}>
-              {tab.key === 'all' ? analyses.length : analyses.filter((a) => a.age_category === tab.key).length}
-            </span>
-          </button>
-        ))}
-      </div>
+      {!loading && (
+        <section className="space-y-4 border-t border-stone-200 pt-7">
+          <div>
+            <p className="text-xs font-semibold tracking-[0.16em] text-brand-700">選手ごとの記録</p>
+            <h2 className="mt-1 text-xl font-bold text-stone-900">心・技・体のまとめ</h2>
+            <p className="mt-1 text-sm text-stone-600">選手を選ぶと、詳しい結果を見られます。</p>
+          </div>
+          {regularResults.length > 0 ? (
+            <PlayerSlider>
+              {regularResults.map(({ player, data }) => <PlayerResultCard key={player.id} player={player} data={data} />)}
+            </PlayerSlider>
+          ) : (
+            <div className="rounded-xl border border-stone-200 bg-white px-5 py-8 text-center text-sm text-stone-500">
+              選手管理で選手を登録すると、ここに結果が出ます。
+            </div>
+          )}
+          {sampleResults.length > 0 && (
+            <details className="rounded-xl border border-stone-200 bg-stone-50/70 px-4 py-3" open={regularResults.length === 0}>
+              <summary className="cursor-pointer text-sm font-semibold text-stone-700">サンプル（{sampleResults.length}人）</summary>
+              <div className="mt-4">
+                <PlayerSlider>
+                  {sampleResults.map(({ player, data }) => <PlayerResultCard key={player.id} player={player} data={data} />)}
+                </PlayerSlider>
+              </div>
+            </details>
+          )}
+        </section>
+      )}
+
+      <section className="space-y-4 border-t border-stone-200 pt-7">
+        <div>
+          <p className="text-xs font-semibold tracking-[0.16em] text-brand-700">動画の記録</p>
+          <h2 className="mt-1 text-xl font-bold text-stone-900">骨格分析</h2>
+        </div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <label className="block min-w-0 sm:w-64">
+            <span className="mb-1 block text-xs font-semibold text-stone-600">選手で絞りこむ</span>
+            <select value={playerFilter} onChange={(e) => setPlayerFilter(e.target.value)} className="h-10 w-full rounded-lg border border-[#d8cdbb] bg-white px-3 text-sm text-stone-800">
+              <option value="all">全員</option>
+              {regularResults.length > 0 && (
+                <optgroup label="選手">
+                  {regularResults.map(({ player }) => <option key={player.id} value={player.id}>{player.name || '名前なし'}</option>)}
+                </optgroup>
+              )}
+              {sampleResults.length > 0 && (
+                <optgroup label="サンプル">
+                  {sampleResults.map(({ player }) => <option key={player.id} value={player.id}>{player.name || '名前なし'}</option>)}
+                </optgroup>
+              )}
+            </select>
+          </label>
+          <div className="flex gap-2">
+            {AGE_TABS.map((tab) => (
+              <button
+                key={tab.key}
+                onClick={() => setAgeFilter(tab.key)}
+                className={`px-4 py-2 rounded-lg text-sm font-semibold border shadow-sm transition-all active:translate-y-px ${
+                  ageFilter === tab.key
+                    ? 'bg-brand-600 border-brand-700 text-white'
+                    : 'bg-white/80 border-[#ddd2bf] text-stone-700 hover:bg-white hover:border-brand-400 hover:text-brand-700 hover:shadow'
+                }`}>
+                {tab.label}
+                <span className={`ml-1.5 text-xs ${ageFilter === tab.key ? 'text-brand-100' : 'text-stone-400'}`}>
+                  {tab.key === 'all' ? historyAnalyses.length : historyAnalyses.filter((a) => a.age_category === tab.key).length}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+        {analyses.length >= 500 && (
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">表示できる最新500件までを集計しています。</p>
+        )}
+      </section>
 
       {/* 成長推移（旧「成長推移」ページから統合）— フィルターに連動 */}
       {chartAnalyses.length > 0 && (
@@ -230,7 +377,8 @@ export default function AnalysisList() {
                   <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" formatter={(value) => <span className="text-stone-600">{value}</span>} />
                   {Object.keys(CATEGORY_LABELS).map((key) => (
                     <Line key={key} type="monotone" dataKey={key} name={CATEGORY_LABELS[key]}
-                      stroke={CATEGORY_COLORS[key]} strokeWidth={2} dot={<Dot r={3} />} activeDot={{ r: 5 }} connectNulls />
+                      stroke={CATEGORY_COLORS[key]} strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }}
+                      isAnimationActive={false} connectNulls />
                   ))}
                 </LineChart>
               </ResponsiveContainer>
@@ -267,6 +415,9 @@ export default function AnalysisList() {
                     <CheckCircle className="h-3.5 w-3.5" />
                     完了
                   </div>
+                  {isDemoId(a.id) && (
+                    <span className="text-xs font-semibold px-2.5 py-1 rounded-full border border-amber-200 bg-amber-50 text-amber-800">サンプル</span>
+                  )}
                   {a.age_category && (
                     <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${
                       a.age_category === 'child' ? 'text-orange-600 bg-orange-50' : 'text-brand-600 bg-brand-50'
@@ -297,7 +448,7 @@ export default function AnalysisList() {
                       <>
                         <p className="text-sm font-medium text-stone-900 truncate">{a.title || '動画'}</p>
                         <p className="text-xs text-stone-400">
-                          {new Date(analysisDate(a)).toLocaleDateString('ja-JP')}
+                          {analysisPlayerName(a) ? `${analysisPlayerName(a)} ・ ` : ''}{new Date(analysisDate(a)).toLocaleDateString('ja-JP')}
                         </p>
                       </>
                     )}

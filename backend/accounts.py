@@ -755,6 +755,7 @@ def get_analysis(aid: str, user: dict = Depends(current_user)):
 async def create_analysis(request: Request, user: dict = Depends(current_user)):
     b = await request.json()
     player_id = b.get("player_id") or None
+    b.pop("player_id", None)  # 専用列だけに持ち、JSON内と食い違わせない
     b = _clean(b)
     aid, now = uuid.uuid4().hex, now_iso()
     with db() as c:
@@ -770,6 +771,7 @@ async def create_analysis(request: Request, user: dict = Depends(current_user)):
 @router.put("/analyses/{aid}")
 async def update_analysis(aid: str, request: Request, user: dict = Depends(current_user)):
     b = _clean(await request.json())
+    b.pop("player_id", None)  # 分析の選手は更新では変えない
     with db() as c:
         r = _get_analysis(c, user, aid)
         d = json.loads(r["data"]); d.update(b)

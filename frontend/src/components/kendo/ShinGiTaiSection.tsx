@@ -32,6 +32,15 @@ const CATEGORY_LABELS = {
   shin: { kanji: '心', subtitle: 'メンタル' },
 };
 
+/** 0〜100点の短い見方。心・技・体の内訳で共通に使う。 */
+export function scoreEvaluation(score: number): string {
+  const value = Math.max(0, Math.min(100, Math.round(score)));
+  if (value >= 80) return `とても良いです（${value}点）。この調子を保ちましょう。`;
+  if (value >= 60) return `平均的です（${value}点）。さらに改善できます。`;
+  if (value >= 40) return `もう少しです（${value}点）。意識して取り組みましょう。`;
+  return `これから伸ばせます（${value}点）。少しずつ取り組みましょう。`;
+}
+
 export default function ShinGiTaiSection({ categoryKey, categoryName, score, items }) {
   const label = CATEGORY_LABELS[categoryKey] || { kanji: '—', subtitle: categoryName };
   const color = getColor(categoryKey);

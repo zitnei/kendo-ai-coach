@@ -48,13 +48,14 @@ export default function VideoUpload() {
   // 心の自己チェック（52問・6領域）。あれば心の点はこちらを使う
   const [kokoro, setKokoro] = useState<Kokoro52Answer | null>(() => loadKokoro52());
   // 選手管理の「アップロード」から来たときの選手名（その人の心・体が入っている）
-  const [playerName, setPlayerName] = useState(() => currentUploadPlayer());
+  const [uploadPlayer, setUploadPlayer] = useState(() => currentUploadPlayer());
+  const playerName = uploadPlayer?.name || '';
   // 心・体のカードを入れ直すための番号（選手を外したとき、カードの中身も空にする）
   const [cardsKey, setCardsKey] = useState(0);
 
   const unselectPlayer = () => {
     unselectUploadPlayer();
-    setPlayerName('');
+    setUploadPlayer(null);
     setMental(null);
     setKokoro(null);
     setFitness(null);
@@ -218,6 +219,7 @@ export default function VideoUpload() {
 
         // 先に分析を作ってサーバー採番のIDを得る。動画・骨格はそのIDで端末内に保存する
         const saved = await createAnalysis({
+          ...(uploadPlayer?.id ? { player_id: uploadPlayer.id } : {}),
           status: 'completed',
           title: playerName ? `${playerName}｜${video.title}` : video.title,
           performed_date: new Date().toISOString(),

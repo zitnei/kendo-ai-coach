@@ -75,7 +75,7 @@ export default function Players() {
 
   // その選手の心・体をこの端末に入れてから、動画アップロードを開く
   const openUpload = (p: Player) => {
-    prepareUploadFor(String(p.name || ''), findIntake(intake, p.name));
+    prepareUploadFor(String(p.name || ''), findIntake(intake, p.name), p.id);
     navigate('/upload');
   };
 
