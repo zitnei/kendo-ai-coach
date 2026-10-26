@@ -25,6 +25,29 @@ export default function PlayerSlider({ children }: { children: React.ReactNode[]
     return () => window.removeEventListener('resize', update);
   }, [count]);
 
+  // マウスのホイール（上下）でも左右に動かす。端まで来たら、いつも通りページが上下に動く
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; // 横ホイール・拡大はそのまま
+      const canLeft = el.scrollLeft > 0;
+      const canRight = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+      if ((e.deltaY < 0 && !canLeft) || (e.deltaY > 0 && !canRight)) return;
+      e.preventDefault();
+      // カードの切れ目で止まる作りなので、ホイール1回で1枚ずつ動かす（続けて回したときは少し待つ）
+      if (locked) return;
+      locked = true;
+      setTimeout(() => { locked = false; }, 300);
+      const first = el.firstElementChild as HTMLElement | null;
+      const step = first ? first.offsetWidth + 12 : el.clientWidth;
+      el.scrollBy({ left: Math.sign(e.deltaY) * step, behavior: 'smooth' });
+    };
+    let locked = false;
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
   // 見えている幅の分だけ動かす（カードの切れ目でぴたっと止まる）
   const move = (dir: 1 | -1) => {
     const el = ref.current;
