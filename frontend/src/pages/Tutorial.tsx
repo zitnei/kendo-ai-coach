@@ -609,7 +609,7 @@ export default function Tutorial() {
     <div className="max-w-4xl mx-auto space-y-4">
       <div>
         <h1 className="text-2xl font-bold text-stone-900">チュートリアル</h1>
-        <p className="text-sm text-stone-500">剣道AIコーチ ver10.15 の使い方を、写真で ぜんぶ説明します。「つぎへ」で進むか、見たい章を押してください。</p>
+        <p className="text-sm text-stone-500">剣道AIコーチ ver10.26 の使い方を、写真で ぜんぶ説明します。「つぎへ」で進むか、見たい章を押してください。</p>
       </div>
 
       {/* 章（押すとその章のはじめへ） */}

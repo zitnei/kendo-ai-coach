@@ -102,7 +102,7 @@ export default function Home() {
             <img src={logo} alt="剣道コミュニティ 彩士館" className="h-20 sm:h-28 w-auto drop-shadow-[0_4px_10px_rgba(110,80,20,0.25)]" />
             <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-[0.12em] text-stone-900">
               剣道AIコーチ
-              <span className="ml-2 text-xs sm:text-sm font-normal tracking-normal text-[#a07a2a] align-middle">ver10.15</span>
+              <span className="ml-2 text-xs sm:text-sm font-normal tracking-normal text-[#a07a2a] align-middle">ver10.26</span>
             </h1>
             {/* 金の飾り線 */}
             <div aria-hidden className="flex items-center gap-2 text-[#c9a24a]">
