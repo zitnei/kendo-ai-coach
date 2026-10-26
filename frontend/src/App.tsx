@@ -38,6 +38,9 @@ const LabelCheck = lazy(() => import('@/pages/LabelCheck'));
 const LabelYoutube = lazy(() => import('@/pages/LabelYoutube'));
 const LabelTeacher = lazy(() => import('@/pages/LabelTeacher'));
 const LabelFix = lazy(() => import('@/pages/LabelFix'));
+const LabelPositions = lazy(() => import('@/pages/LabelPositions'));
+const LabelGuide = lazy(() => import('@/pages/LabelGuide'));
+const GroundTruth = lazy(() => import('@/pages/GroundTruth'));
 const Proposals = lazy(() => import('@/pages/Proposals'));
 
 // 最初はログイン画面。ログインしていればホームへ（チュートリアルはサイドの「チュートリアル」から）。
@@ -95,6 +98,7 @@ const AuthenticatedApp = () => {
           <Route path="/by-age" element={<ByAge />} />
           <Route path="/chat" element={<Chat />} />
           <Route path="/admin" element={<Admin />} />
+          <Route path="/ground-truth" element={<GroundTruth />} />
           <Route path="/family" element={<Family />} />
         </Route>
         {/* 選手1人の心技体の結果。アプリのメニューを出さない別の画面（印刷・共有用） */}
@@ -110,6 +114,8 @@ const AuthenticatedApp = () => {
       <Route path="/label/youtube" element={<LabelYoutube />} />
       <Route path="/label/teacher" element={<LabelTeacher />} />
       <Route path="/label/fix" element={<LabelFix />} />
+      <Route path="/label/positions" element={<LabelPositions />} />
+      <Route path="/label/guide" element={<LabelGuide />} />
     </Routes>
     </Suspense>
   );

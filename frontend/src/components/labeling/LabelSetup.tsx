@@ -4,15 +4,17 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, FileVideo, FileJson } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  parseSkeleton, skeletonMatches, stem, loadLabelerName, saveLabelerName, type Skeleton,
+  parseSkeleton, skeletonMatches, stem, loadLabelerName, saveLabelerName, sha256File, measureVideoFps, type Skeleton, type VideoManifest,
 } from '@/lib/labeling';
 
 export type LabelSource = {
   labeler: string;
   videoName: string;     // 動画のファイル名（拡張子つき）
   videoUrl: string;      // このPCの中だけで使うURL
+  videoFile?: File;
   skelName: string;      // 骨格のファイル名
   skel: Skeleton;
+  manifest?: VideoManifest;
 };
 
 export default function LabelSetup({
@@ -37,12 +39,19 @@ export default function LabelSetup({
   const mismatch = !!(video && skel && skelFile && !skeletonMatches(skel, video.name, skelFile.name));
   const ready = !!(video && skel && skelFile && (!needName || labeler.trim()) && (!mismatch || mismatchOk));
 
-  const start = () => {
+  const start = async () => {
     if (!ready || !video || !skel || !skelFile) return;
     if (needName) saveLabelerName(labeler.trim());
+    setError('動画を確認しています…');
+    const probe = document.createElement('video'); probe.preload = 'metadata'; probe.src = URL.createObjectURL(video);
+    await new Promise<void>((resolve, reject) => { probe.onloadedmetadata = () => resolve(); probe.onerror = () => reject(Error('動画を読めません')); });
+    const avgFps = await measureVideoFps(probe);
+    const manifest: VideoManifest = { sha256: await sha256File(video), bytes: video.size, duration: probe.duration,
+      width: probe.videoWidth, height: probe.videoHeight, avg_fps: avgFps, fps_source: avgFps == null ? 'unknown' : 'measured', time_base: 'browser_currentTime_sec' };
+    URL.revokeObjectURL(probe.src); setError('');
     onReady({
       labeler: labeler.trim(), videoName: video.name, videoUrl: URL.createObjectURL(video),
-      skelName: skelFile.name, skel,
+      videoFile: video, skelName: skelFile.name, skel, manifest,
     });
   };
 

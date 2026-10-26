@@ -2,6 +2,7 @@
 // 家族コードでつなぎ直す、スタッフに担当の選手を割り当てる、仮のパスワードを決める、利用状況を見る。
 // 見える範囲の決まりはサーバー（backend/accounts.py）が守る。この画面は操作の入口だけ。
 import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ShieldCheck, Users, Home, BarChart3, Loader2, Trash2, KeyRound, Search, UserPlus, UserCog } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,6 +37,7 @@ export default function Admin() {
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
+        <Link to="/ground-truth" className="px-4 py-2 rounded-lg text-sm font-semibold border bg-white">正解データを管理</Link>
         {TABS.map(({ key, label, icon: Icon }) => (
           <button key={key} onClick={() => setTab(key)}
             className={`px-4 py-2 rounded-lg text-sm font-semibold border inline-flex items-center gap-1.5 ${tab === key ? 'bg-stone-900 border-stone-900 text-white' : 'bg-white border-[#ddd2bf] text-stone-700 hover:border-brand-400'}`}>

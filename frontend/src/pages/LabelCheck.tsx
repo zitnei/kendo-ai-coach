@@ -12,19 +12,20 @@ import TrackFrame from '@/components/labeling/TrackFrame';
 import YoutubeVideo from '@/components/labeling/YoutubeVideo';
 import { Shell } from '@/pages/LabelStrikes';
 import {
-  parseStrikeLabels, parseTrackLabels, clusterStrikes, buildCheckedStrikes, rowsForTracking,
+  parseStrikeLabels, parseTrackLabels, parsePositionLabels, positionsAgree, clusterStrikes, buildCheckedStrikes, rowsForTracking,
   DETAIL_FIELDS, detailConsensus, detailText, hasDetailConflict, type StrikeDetail, type DetailField,
   buildCheckedTracking, spansTotal, stem, downloadJson, loadDraft, saveDraft, trackingReport,
   VERDICT_TEXT, causeText, STRIKE_TOL,
-  type StrikeLabels, type TrackLabels, type StrikeDecision, type TrackItem,
+  type StrikeLabels, type TrackLabels, type PositionLabels, type PositionItem, type StrikeDecision, type TrackItem,
 } from '@/lib/labeling';
 
-type Kind = 'strikes' | 'tracking';
+type Kind = 'strikes' | 'tracking' | 'positions';
 
 export default function LabelCheck() {
   const [kind, setKind] = useState<Kind | null>(null);
   const [strikeFiles, setStrikeFiles] = useState<StrikeLabels[]>([]);
   const [trackFiles, setTrackFiles] = useState<TrackLabels[]>([]);
+  const [positionFiles, setPositionFiles] = useState<PositionLabels[]>([]);
   const [error, setError] = useState('');
   const [src, setSrc] = useState<LabelSource | null>(null);
 
@@ -38,17 +39,23 @@ export default function LabelCheck() {
         const files = texts.map((x) => parseStrikeLabels(x.text, fallback(x.name)));
         checkSame(files.map((f) => f.video_name));
         setStrikeFiles(files);
-      } else {
+      } else if (kind === 'tracking') {
         const files = texts.map((x) => parseTrackLabels(x.text, fallback(x.name)));
         checkSame(files.map((f) => f.video_name));
         setTrackFiles(files);
+      } else {
+        const files = texts.map((x) => parsePositionLabels(x.text, fallback(x.name)));
+        if (files.length < 2) throw new Error('位置のチェックは2人分以上を選んでください');
+        const sha = files[0].manifest.sha256;
+        if (files.some((f) => f.manifest.sha256 !== sha)) throw new Error('違う動画のファイルが混ざっています（SHA-256 が違います）');
+        setPositionFiles(files);
       }
     } catch (e) {
       setError(String(e?.message || e));
     }
   };
 
-  const files = kind === 'strikes' ? strikeFiles : trackFiles;
+  const files = kind === 'strikes' ? strikeFiles : kind === 'tracking' ? trackFiles : positionFiles;
 
   if (!kind) {
     return (
@@ -57,7 +64,8 @@ export default function LabelCheck() {
           <h2 className="text-lg font-bold">チェック（正解データを作る）</h2>
           <p className="text-sm">同じ動画に、2人以上が別々に付けた印を読み込みます。全員一致した所はそのまま正解にし、
             食い違った所だけを動画で見て決めます。</p>
-          <div className="grid sm:grid-cols-2 gap-3">
+          <div className="grid sm:grid-cols-3 gap-3">
+            <Button className="h-16" onClick={() => setKind('positions')}>選手位置をチェック</Button>
             <Button className="h-16" onClick={() => setKind('strikes')}>打突の印をチェック</Button>
             <Button className="h-16" variant="outline" onClick={() => setKind('tracking')}>骨格の判定をチェック</Button>
           </div>
@@ -80,6 +88,8 @@ export default function LabelCheck() {
       </Shell>
     );
   }
+
+  if (kind === 'positions') return <PositionCheck files={positionFiles} />;
 
   // YouTube で付けた印は、動画ファイルも骨格も要らない。チェックする人の名前だけ聞く
   const ytId = kind === 'strikes' && strikeFiles[0]?.video_name?.startsWith('yt_') ? strikeFiles[0].video_name.slice(3) : null;
@@ -127,6 +137,31 @@ export default function LabelCheck() {
   return kind === 'strikes'
     ? <CheckStrikes files={strikeFiles} src={src} />
     : <CheckTracking files={trackFiles} src={src} />;
+}
+
+function PositionCheck({ files }: { files: PositionLabels[] }) {
+  const [decisions, setDecisions] = useState<Record<string, PositionItem>>({});
+  const times = [...new Set(files.flatMap((f) => Object.keys(f.items)))].sort((a, b) => Number(a) - Number(b));
+  const conflicts = times.filter((t) => (['p1', 'p2'] as const).some((p) => {
+    const vals = files.map((f) => f.items[t]?.[p]).filter(Boolean);
+    return vals.length !== files.length || vals.slice(1).some((v) => !positionsAgree(vals[0], v));
+  }));
+  const choose = (t: string, from: PositionLabels) => setDecisions((d) => ({ ...d, [t]: from.items[t] }));
+  const exportChecked = () => {
+    const items: Record<string, PositionItem> = {};
+    for (const t of times) {
+      if (decisions[t]) items[t] = decisions[t];
+      else if (!conflicts.includes(t)) items[t] = files[0].items[t];
+    }
+    const out: PositionLabels = { ...files[0], items, labeler: 'checked', labelers: files.map((f) => f.labeler), checked_by: 'checker' };
+    downloadJson(`${stem(out.video_name)}__位置_チェック済み.json`, out);
+  };
+  return <Shell><div className="max-w-3xl mx-auto space-y-4"><h1 className="text-xl font-bold">選手位置のチェック</h1>
+    <p className="text-sm">枠の中心が正解枠の高さの15%以内で、状態も同じなら一致です。食い違いは元の回答から正しいものを選びます。</p>
+    <p className="text-sm">一致 {times.length - conflicts.length} / 食い違い {conflicts.length} / 決定済み {Object.keys(decisions).length}</p>
+    <div className="space-y-2 max-h-[60vh] overflow-auto">{conflicts.map((t) => <div key={t} className="border rounded-lg p-3"><b>{Number(t).toFixed(2)}秒</b>
+      <div className="flex flex-wrap gap-2 mt-2">{files.map((f) => <Button key={f.labeler} variant={decisions[t] === f.items[t] ? 'default' : 'outline'} disabled={!f.items[t]} onClick={() => choose(t, f)}>{f.labeler}: ①{f.items[t]?.p1.status || 'なし'} / ②{f.items[t]?.p2.status || 'なし'}</Button>)}</div></div>)}</div>
+    <Button disabled={conflicts.some((t) => !decisions[t])} onClick={exportChecked}>チェック済みを書き出す</Button></div></Shell>;
 }
 
 function checkSame(names: string[]) {

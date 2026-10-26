@@ -2,7 +2,9 @@
 // 大学生のPCでも、ブラウザだけで印付けとチェックができるようにする。
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Swords, ScanEye, ClipboardCheck, ShieldCheck, Youtube, GraduationCap, Wrench } from 'lucide-react';
+import { Swords, ScanEye, ClipboardCheck, ShieldCheck, Youtube, GraduationCap, Wrench, MapPin, BookOpen } from 'lucide-react';
+
+export const LABEL_DRIVE_FOLDER_URL = '';
 
 const Card = ({ to, icon: Icon, title, children }: {
   to: string; icon: React.ComponentType<{ className?: string }>; title: string; children: React.ReactNode;
@@ -25,12 +27,27 @@ export default function Label() {
           </p>
         </header>
 
+        <section className="border-y py-5 space-y-3">
+          <h2 className="text-xl font-bold">はじめての方へ</h2>
+          <ol className="grid sm:grid-cols-3 gap-4 text-sm">
+            <li><b>1. 動画を開く</b><br />指定された動画をPCで選びます。</li>
+            <li><b>2. 印を付ける</b><br />先に選手の位置、次に打突です。</li>
+            <li><b>3. 提出する</b><br /><code>動画名__名前.json</code> を共有Google Driveへ入れます。</li>
+          </ol>
+          <p className="text-sm">目安: 位置10〜15分、打突は2分動画で30〜45分。迷った時は推測せず「分からない」にしてください。</p>
+          <p className="text-sm">提出先: {LABEL_DRIVE_FOLDER_URL ? <a className="underline" href={LABEL_DRIVE_FOLDER_URL}>共有Google Drive</a> : '提出先は担当の先生から聞いてください'}</p>
+          <Link className="inline-flex items-center gap-1 text-sm underline" to="/label/guide"><BookOpen className="w-4 h-4" />印刷用の手順書</Link>
+        </section>
+
         <section className="grid sm:grid-cols-2 gap-3">
-          <Card to="/label/tracking" icon={ScanEye} title="① 骨格の判定（はじめての方はここから）">
-            骨格の線が、試合をしている選手に乗っているかを1コマずつ答えます。80コマで5分ほど。剣道経験は要りません。
+          <Card to="/label/positions" icon={MapPin} title="① 選手の位置（最初に行う）">
+            約80コマで、固定の人物①②を全身の枠で囲みます。骨格JSONは任意です。
           </Card>
           <Card to="/label/strikes" icon={Swords} title="② 打突の印付け">
             動画を見ながら、打突した瞬間に「左の選手」「右の選手」を押し、分かれば技・分類・好機・残心も選びます。2分の動画で30〜45分ほど。剣道経験者向け。
+          </Card>
+          <Card to="/label/tracking" icon={ScanEye} title="補助: 既存の骨格を判定">
+            骨格の線が、試合をしている選手に乗っているかを1コマずつ答えます。80コマで5分ほどです。
           </Card>
           <Card to="/label/youtube" icon={Youtube} title="②' YouTube の動画で打突の印付け">
             動画ファイルが無くても、YouTube のアドレスだけで②と同じ印を付けます。打った秒数（YouTube の時間）と中身を記録します。

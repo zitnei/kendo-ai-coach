@@ -265,6 +265,124 @@ export async function saveExport(filename: string, data: unknown, videoName: str
 /** ファイル名に使えない文字を除く（名前を書き出しのファイル名に入れるため）。 */
 export const safeName = (s: string) => s.trim().replace(/[\\/:*?"<>|\s]+/g, '_') || 'noname';
 
+// ---- 動画 manifest / 選手位置 ----
+
+export type VideoManifest = {
+  sha256: string; bytes: number; duration: number; width: number; height: number;
+  rotated?: boolean; avg_fps: number | null; fps_source: 'measured' | 'unknown'; time_base: 'browser_currentTime_sec';
+};
+export type PositionStatus = 'visible' | 'hidden' | 'clinch' | 'unsure' | 'not_yet_visible' | 'offscreen';
+export type PositionBox = { x: number; y: number; w: number; h: number };
+export type PositionPerson = { status: PositionStatus; box?: PositionBox };
+export type PositionItem = { p1: PositionPerson; p2: PositionPerson };
+export type PositionAnchor = { t: number; p1: PositionBox; p2: PositionBox };
+export type PositionLabels = {
+  version: 1; kind: 'positions'; schema_version: 1; video_name: string; manifest: VideoManifest;
+  anchors: PositionAnchor[]; items: Record<string, PositionItem>; labeler: string; tool: 'web';
+  labelers?: string[]; checked_by?: string;
+};
+const POSITION_STATUSES = new Set<PositionStatus>(['visible', 'hidden', 'clinch', 'unsure', 'not_yet_visible', 'offscreen']);
+const finite = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+function validBox(v: any): v is PositionBox {
+  return !!v && finite(v.x) && finite(v.y) && finite(v.w) && finite(v.h)
+    && v.x >= 0 && v.y >= 0 && v.w > 0 && v.h > 0 && v.x + v.w <= 1.001 && v.y + v.h <= 1.001;
+}
+export function validateManifest(v: any): VideoManifest {
+  if (!v || !/^[0-9a-f]{64}$/i.test(String(v.sha256 || ''))) throw new Error('manifest.sha256 が正しくありません');
+  for (const k of ['bytes', 'duration', 'width', 'height']) if (!finite(v[k]) || v[k] <= 0) throw new Error(`manifest.${k} が正しくありません`);
+  if (v.fps_source === 'measured') {
+    if (!finite(v.avg_fps) || v.avg_fps <= 0) throw new Error('manifest.avg_fps が正しくありません');
+  } else if (v.fps_source !== 'unknown' || v.avg_fps !== null) throw new Error('manifest.fps_source が正しくありません');
+  if (v.time_base !== 'browser_currentTime_sec') throw new Error('manifest.time_base が正しくありません');
+  return v as VideoManifest;
+}
+const SHA256_K = new Uint32Array([
+  0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+  0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+  0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+  0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+  0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+  0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+  0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+  0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2,
+]);
+const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n));
+/** File用の小さな逐次SHA-256。updateごとに入力を保持せず、64 byteの端数だけを残す。 */
+export class IncrementalSha256 {
+  private h = new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);
+  private tail = new Uint8Array(64); private tailLength = 0; private bytes = 0;
+  private block(block: Uint8Array, offset = 0) {
+    const w = new Uint32Array(64);
+    for (let i=0;i<16;i++) { const j=offset+i*4; w[i]=((block[j]<<24)|(block[j+1]<<16)|(block[j+2]<<8)|block[j+3])>>>0; }
+    for (let i=16;i<64;i++) { const a=w[i-15],b=w[i-2]; w[i]=(w[i-16]+(rotr(a,7)^rotr(a,18)^(a>>>3))+w[i-7]+(rotr(b,17)^rotr(b,19)^(b>>>10)))>>>0; }
+    let [a,b,c,d,e,f,g,h]=this.h;
+    for(let i=0;i<64;i++){const t1=(h+(rotr(e,6)^rotr(e,11)^rotr(e,25))+((e&f)^(~e&g))+SHA256_K[i]+w[i])>>>0;const t2=((rotr(a,2)^rotr(a,13)^rotr(a,22))+((a&b)^(a&c)^(b&c)))>>>0;h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0;}
+    const v=[a,b,c,d,e,f,g,h]; for(let i=0;i<8;i++) this.h[i]=(this.h[i]+v[i])>>>0;
+  }
+  update(input: Uint8Array) {
+    this.bytes += input.length; let at=0;
+    if(this.tailLength){const take=Math.min(64-this.tailLength,input.length);this.tail.set(input.subarray(0,take),this.tailLength);this.tailLength+=take;at=take;if(this.tailLength===64){this.block(this.tail);this.tailLength=0;}}
+    while(at+64<=input.length){this.block(input,at);at+=64;}
+    if(at<input.length){this.tail.set(input.subarray(at),0);this.tailLength=input.length-at;}
+    return this;
+  }
+  digestHex() {
+    const bitHi=Math.floor(this.bytes/0x20000000), bitLo=(this.bytes<<3)>>>0;
+    const padLength=this.tailLength<56?64:128, end=new Uint8Array(padLength); end.set(this.tail.subarray(0,this.tailLength)); end[this.tailLength]=0x80;
+    const p=padLength-8; end[p]=(bitHi>>>24)&255;end[p+1]=(bitHi>>>16)&255;end[p+2]=(bitHi>>>8)&255;end[p+3]=bitHi&255;end[p+4]=(bitLo>>>24)&255;end[p+5]=(bitLo>>>16)&255;end[p+6]=(bitLo>>>8)&255;end[p+7]=bitLo&255;
+    for(let i=0;i<end.length;i+=64)this.block(end,i);
+    return [...this.h].map(x=>x.toString(16).padStart(8,'0')).join('');
+  }
+}
+export async function sha256File(file: File, onProgress?: (ratio: number) => void): Promise<string> {
+  const chunk = 8 * 1024 * 1024, hash = new IncrementalSha256();
+  if (!file.size) onProgress?.(1);
+  for (let at=0; at<file.size; at+=chunk) {
+    const bytes = new Uint8Array(await file.slice(at, Math.min(file.size, at+chunk)).arrayBuffer());
+    hash.update(bytes); onProgress?.(Math.min(1,(at+bytes.length)/file.size));
+    await new Promise<void>((resolve)=>setTimeout(resolve,0));
+  }
+  return hash.digestHex();
+}
+
+export async function measureVideoFps(video: HTMLVideoElement): Promise<number | null> {
+  const v = video as HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now:number, meta:{mediaTime:number})=>void)=>number; cancelVideoFrameCallback?: (id:number)=>void };
+  if (!v.requestVideoFrameCallback) return null;
+  const oldMuted=v.muted, oldTime=v.currentTime; v.muted=true; v.currentTime=Math.min(oldTime,Math.max(0,(v.duration||1)-1.2));
+  const mediaTimes:number[]=[]; let callbackId=0;
+  const collect=(_now:number,meta:{mediaTime:number})=>{mediaTimes.push(meta.mediaTime);callbackId=v.requestVideoFrameCallback!(collect);};
+  callbackId=v.requestVideoFrameCallback(collect);
+  try { await v.play(); await new Promise<void>(resolve=>setTimeout(resolve,1050)); } catch { v.cancelVideoFrameCallback?.(callbackId); v.muted=oldMuted; return null; }
+  v.pause(); v.cancelVideoFrameCallback?.(callbackId); v.muted=oldMuted; v.currentTime=oldTime;
+  const deltas=mediaTimes.slice(1).map((t,i)=>t-mediaTimes[i]).filter(d=>d>0.001&&d<0.2);
+  if(!deltas.length)return null; deltas.sort((a,b)=>a-b); return Math.round((1/deltas[Math.floor(deltas.length/2)])*1000)/1000;
+}
+export function parsePositionLabels(text: string, fallbackName = ''): PositionLabels {
+  const d = JSON.parse(text);
+  if (!d || d.kind !== 'positions' || d.version !== 1 || d.schema_version !== 1) throw new Error('選手位置のファイルではありません');
+  validateManifest(d.manifest);
+  if (!d.items || Array.isArray(d.items) || typeof d.items !== 'object') throw new Error('items がありません');
+  for (const [t, item] of Object.entries<any>(d.items)) {
+    if (!finite(Number(t)) || !item) throw new Error('items の時刻が正しくありません');
+    for (const who of ['p1', 'p2'] as const) {
+      const p = item[who];
+      if (!p || !POSITION_STATUSES.has(p.status)) throw new Error(`${t}秒の ${who} の状態が正しくありません`);
+      if (p.status === 'visible' && !validBox(p.box)) throw new Error(`${t}秒の ${who} の枠が正しくありません`);
+      if (p.box && !validBox(p.box)) throw new Error(`${t}秒の ${who} の枠が正しくありません`);
+    }
+  }
+  if (!Array.isArray(d.anchors) || d.anchors.some((a: any) => !finite(a?.t) || !validBox(a.p1) || !validBox(a.p2))) throw new Error('anchors が正しくありません');
+  return { ...d, labeler: d.labeler || fallbackName || '名前なし' };
+}
+export function positionsAgree(a: PositionPerson, b: PositionPerson): boolean {
+  if (a.status !== b.status) return false;
+  if (a.status !== 'visible') return true;
+  if (!a.box || !b.box) return false;
+  const ac = [a.box.x + a.box.w / 2, a.box.y + a.box.h / 2];
+  const bc = [b.box.x + b.box.w / 2, b.box.y + b.box.h / 2];
+  return Math.hypot(ac[0] - bc[0], ac[1] - bc[1]) <= 0.15 * Math.min(a.box.h, b.box.h);
+}
+
 // ---- 打突の印 ----
 
 export type Side = 'L' | 'R';
@@ -316,6 +434,7 @@ export type StrikeLabels = {
   attribution: 'side';
   labeler: string;
   tool: 'web';
+  manifest?: VideoManifest;
   // チェック済み（正解）のときだけ
   labelers?: string[];
   checked_by?: string;
@@ -337,6 +456,7 @@ export const markSide = (m: { side?: string; player?: number }): Side =>
 export function parseStrikeLabels(text: string, fallbackName = ''): StrikeLabels {
   const d = JSON.parse(text);
   if (!d || !Array.isArray(d.marks)) throw new Error('打突の印のファイルではありません（marks がありません）');
+  if (d.manifest) validateManifest(d.manifest);
   return {
     ...d,
     kind: 'strikes',
@@ -373,6 +493,7 @@ export type TrackLabels = {
   items: Record<string, TrackItem>;
   labeler: string;
   tool: 'web';
+  manifest?: VideoManifest;
   labelers?: string[];
   checked_by?: string;
 };
@@ -401,6 +522,7 @@ export function parseTrackLabels(text: string, fallbackName = ''): TrackLabels {
   if (!d || typeof d.items !== 'object' || Array.isArray(d.items)) {
     throw new Error('骨格の判定のファイルではありません（items がありません）');
   }
+  if (d.manifest) validateManifest(d.manifest);
   return {
     ...d,
     kind: 'tracking',

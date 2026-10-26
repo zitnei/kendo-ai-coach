@@ -30,7 +30,7 @@ export default function LabelStrikes() {
 
   const start = (s: LabelSource) => {
     const prev = loadDraft<StrikeLabels>(draftKey(s));
-    setData(prev && prev.video_name === s.videoName ? prev : newStrikeLabels(s.videoName, s.skelName, s.skel, s.labeler, 30));
+    setData(prev && prev.video_name === s.videoName ? { ...prev, manifest: prev.manifest || s.manifest } : { ...newStrikeLabels(s.videoName, s.skelName, s.skel, s.labeler, 30), manifest: s.manifest });
     if (prev) setMsg(`前回の続きです（印 ${prev.marks.length} 件）`);
     setSrc(s);
   };

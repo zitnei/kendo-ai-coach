@@ -35,7 +35,7 @@ export default function LabelTracking() {
 
   const start = (s: LabelSource) => {
     const prev = loadDraft<TrackLabels>(draftKey(s));
-    setData(prev && prev.video_name === s.videoName ? prev : newTrackLabels(s.videoName, s.skelName, s.skel, s.labeler, N_DEFAULT));
+    setData(prev && prev.video_name === s.videoName ? { ...prev, manifest: prev.manifest || s.manifest } : { ...newTrackLabels(s.videoName, s.skelName, s.skel, s.labeler, N_DEFAULT), manifest: s.manifest });
     setSrc(s);
   };
 
