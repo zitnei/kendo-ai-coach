@@ -85,6 +85,12 @@ export function unhideIntakeName(name: unknown): void {
   } catch { /* 同上 */ }
 }
 
+/** 選手管理で消したために、自動登録しないようにしている人（心・体の結果がある人だけ） */
+export function hiddenIntakePeople(intake: IntakePlayer[]): IntakePlayer[] {
+  const hidden = new Set(loadHidden());
+  return intake.filter((ip) => hidden.has(nameKey(ip.name)));
+}
+
 /**
  * まだ選手管理に無い名前を、選手として登録する。登録した人数を返す。
  * 年齢・性別は体の記録にあれば入れる（心の52問には無い）。

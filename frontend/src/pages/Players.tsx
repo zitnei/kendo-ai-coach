@@ -6,7 +6,7 @@ import { admin as adminApi } from '@/lib/api';
 import type { Player } from '@/lib/types';
 // GASで答えた人を自動で選手にする → lib/intakePlayers.ts
 import {
-  fetchIntakePlayers, registerMissingPlayers, findIntake, prepareUploadFor,
+  fetchIntakePlayers, registerMissingPlayers, findIntake, prepareUploadFor, hiddenIntakePeople,
   hideIntakeName, unhideIntakeName, type IntakePlayer,
 } from '@/lib/intakePlayers';
 import { User, Plus, Loader2, X, Check } from 'lucide-react';
@@ -262,6 +262,24 @@ export default function Players() {
             })}
           </select>
           {pick && <button className="text-xs text-stone-500 underline" onClick={() => setPick('')}>全員に戻す</button>}
+        </div>
+      )}
+
+      {/* 消した選手を元に戻す（心・体の結果はサーバーに残っているので、もう一度選手として登録する） */}
+      {isAdmin && !loading && hiddenIntakePeople(intake).length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm">
+          <span className="text-amber-900">
+            削除した選手 {hiddenIntakePeople(intake).length}人の心・体の結果が残っています
+            （{hiddenIntakePeople(intake).map((ip) => ip.name).join('、')}）
+          </span>
+          <Button size="sm" variant="outline" className="ml-auto"
+            onClick={async () => {
+              const people = hiddenIntakePeople(intake);
+              for (const ip of people) unhideIntakeName(ip.name);
+              await load();
+            }}>
+            元に戻す
+          </Button>
         </div>
       )}
 
