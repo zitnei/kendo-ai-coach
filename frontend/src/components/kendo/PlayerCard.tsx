@@ -11,17 +11,35 @@ interface Props {
   onEdit: (p: Player) => void;
   onDelete: (p: Player) => void;
   onUpload: (p: Player) => void;
+  /** 「選んで削除」のとき: チェックを出し、カードを押すと選ぶ／外す */
+  selectable?: boolean;
+  selected?: boolean;
+  onToggle?: (p: Player) => void;
 }
 
-export default function PlayerCard({ p, ip, onEdit, onDelete, onUpload }: Props) {
+export default function PlayerCard({ p, ip, onEdit, onDelete, onUpload, selectable, selected, onToggle }: Props) {
   return (
-    <div className="bg-white rounded-xl border border-stone-100 p-4">
+    <div
+      className={`bg-white rounded-xl border p-4 transition-colors ${selectable ? 'cursor-pointer select-none [&_button]:pointer-events-none [&_a]:pointer-events-none' : ''} ${selected ? 'border-red-400 ring-2 ring-red-200 bg-red-50/40' : 'border-stone-100'}`}
+      onClick={selectable ? () => onToggle?.(p) : undefined}
+      role={selectable ? 'checkbox' : undefined}
+      aria-checked={selectable ? !!selected : undefined}
+      tabIndex={selectable ? 0 : undefined}
+      onKeyDown={selectable ? (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onToggle?.(p); } } : undefined}
+    >
       <div className="flex items-start justify-between mb-3">
-        <div>
-          <h3 className="font-semibold text-stone-900">{p.name}</h3>
-          <p className="text-xs text-stone-400">{p.kendo_grade || '段位未登録'}</p>
+        <div className="flex items-start gap-2">
+          {selectable && (
+            <span className={`mt-0.5 h-5 w-5 shrink-0 rounded border-2 flex items-center justify-center text-white text-xs font-bold ${selected ? 'bg-red-500 border-red-500' : 'border-stone-300 bg-white'}`}>
+              {selected ? '✓' : ''}
+            </span>
+          )}
+          <div>
+            <h3 className="font-semibold text-stone-900">{p.name}</h3>
+            <p className="text-xs text-stone-400">{p.kendo_grade || '段位未登録'}</p>
+          </div>
         </div>
-        <div className="flex gap-1">
+        <div className={`flex gap-1 ${selectable ? 'invisible' : ''}`}>
           <button onClick={() => onEdit(p)} className="text-stone-300 hover:text-brand-500 p-1"><Pencil className="h-4 w-4" /></button>
           <button onClick={() => onDelete(p)} className="text-stone-300 hover:text-red-500 p-1"><Trash2 className="h-4 w-4" /></button>
         </div>

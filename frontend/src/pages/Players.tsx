@@ -20,6 +20,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 const EMPTY_FORM = {
   name: '', height_cm: '', weight_kg: '', age: '', gender: 'male',
@@ -46,6 +50,11 @@ export default function Players() {
   // GAS（心の52問・体の記録シート）で答えた人の結果。名前で選手と結びつける
   const [intake, setIntake] = useState<IntakePlayer[]>([]);
   const [intakeError, setIntakeError] = useState('');
+  // 「選んで削除」: 選んでいる選手の id。null のときは選ぶモードではない
+  const [selecting, setSelecting] = useState<Set<string> | null>(null);
+  // 削除の確認に出す選手（1人でも複数でも、必ずここで確かめてから消す）
+  const [confirmDel, setConfirmDel] = useState<Player[] | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = async () => {
     let list: Player[] = [];
@@ -121,13 +130,33 @@ export default function Players() {
     }
   };
 
-  const handleDelete = async (p: Player) => {
-    try {
-      await deletePlayer(p.id);
-      hideIntakeName(p.name);   // 消した人は、自動登録でもう一度出さない
-      toast({ title: '削除しました' });
-      await load();
-    } catch { toast({ title: '削除に失敗しました', variant: 'destructive' }); }
+  // ごみ箱を押したときは、すぐ消さずに確認を出す
+  const handleDelete = (p: Player) => setConfirmDel([p]);
+
+  const toggleSelect = (p: Player) => setSelecting((prev) => {
+    const next = new Set(prev ?? []);
+    if (next.has(p.id)) next.delete(p.id); else next.add(p.id);
+    return next;
+  });
+
+  const runDelete = async () => {
+    if (!confirmDel) return;
+    setDeleting(true);
+    let ok = 0, ng = 0;
+    for (const p of confirmDel) {
+      try {
+        await deletePlayer(p.id);
+        hideIntakeName(p.name);   // 消した人は、自動登録でもう一度出さない
+        ok++;
+      } catch { ng++; }
+    }
+    setDeleting(false);
+    setConfirmDel(null);
+    setSelecting(null);
+    toast(ng
+      ? { title: `${ok}人を削除しました。${ng}人は削除できませんでした`, variant: 'destructive' }
+      : { title: `${ok}人を削除しました` });
+    await load();
   };
 
   const set = (key, val) => setForm(prev => ({ ...prev, [key]: val }));
@@ -248,13 +277,62 @@ export default function Players() {
           <p className="text-stone-400">選手がまだ登録されていません</p>
         </div>
       ) : (
-        <PlayerSlider>
-          {realPlayers.map((p) => (
-            <PlayerCard key={p.id} p={p} ip={findIntake(intake, p.name)}
-              onEdit={openEdit} onDelete={handleDelete} onUpload={openUpload} />
-          ))}
-        </PlayerSlider>
+        <div className="space-y-2">
+          {/* 選んで削除: 選ぶモードにして、カードを押して選び、まとめて消す */}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {selecting ? (
+              <>
+                <span className="mr-auto text-sm text-stone-600">消す選手をカードを押して選んでください（{selecting.size}人 選択中）</span>
+                <Button variant="outline" size="sm"
+                  onClick={() => setSelecting(selecting.size === realPlayers.length ? new Set() : new Set(realPlayers.map((p) => p.id)))}>
+                  {selecting.size === realPlayers.length ? 'すべて外す' : 'すべて選ぶ'}
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setSelecting(null)}>やめる</Button>
+                <Button size="sm" disabled={selecting.size === 0}
+                  className="bg-red-600 hover:bg-red-700 text-white"
+                  onClick={() => setConfirmDel(realPlayers.filter((p) => selecting.has(p.id)))}>
+                  選んだ{selecting.size}人を削除
+                </Button>
+              </>
+            ) : (
+              <Button variant="outline" size="sm" className="text-red-600 border-red-200 hover:bg-red-50"
+                onClick={() => setSelecting(new Set())}>
+                選んで削除
+              </Button>
+            )}
+          </div>
+          <PlayerSlider>
+            {realPlayers.map((p) => (
+              <PlayerCard key={p.id} p={p} ip={findIntake(intake, p.name)}
+                onEdit={openEdit} onDelete={handleDelete} onUpload={openUpload}
+                selectable={!!selecting} selected={!!selecting?.has(p.id)} onToggle={toggleSelect} />
+            ))}
+          </PlayerSlider>
+        </div>
       )}
+
+      <AlertDialog open={!!confirmDel} onOpenChange={(o) => { if (!o && !deleting) setConfirmDel(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader className="">
+            <AlertDialogTitle>{confirmDel?.length === 1 ? 'この選手を削除しますか？' : `${confirmDel?.length ?? 0}人の選手を削除しますか？`}</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2">
+                <p className="max-h-40 overflow-y-auto rounded-md bg-stone-50 px-3 py-2 text-stone-700">
+                  {confirmDel?.map((p) => p.name || '（名前なし）').join('、')}
+                </p>
+                <p>削除すると元に戻せません。これまでの分析結果は消えずに残ります（分析一覧の「リセット」で消せます）。</p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="">
+            <AlertDialogCancel disabled={deleting}>やめる</AlertDialogCancel>
+            <AlertDialogAction disabled={deleting} className="bg-red-600 hover:bg-red-700"
+              onClick={(e) => { e.preventDefault(); runDelete(); }}>
+              {deleting ? '削除しています…' : '削除する'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {!loading && (
         <SampleSection
