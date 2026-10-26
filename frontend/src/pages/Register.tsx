@@ -1,7 +1,7 @@
 // 新規登録。親か子ども（選手）かを選ぶ。家族コードを入れると、その家族（親子）とつながる。
 // 入れなければ新しい家族ができ、コードが出る（あとで親か子どもに伝えて、つないでもらう）。
 import React, { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import PasswordInput from '@/components/PasswordInput';
@@ -11,10 +11,13 @@ import AuthLayout from '@/components/AuthLayout';
 import GoogleSignIn from '@/components/GoogleSignIn';
 import { auth, pwOk, PW_HINT, idOk, ID_HINT } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
+import { safeFrom } from '@/lib/safeFrom';
 
 export default function Register() {
-  const { signedIn } = useAuth();
+  const { signedIn, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const from = safeFrom(location.state?.from);
   const [sp] = useSearchParams();
   const viaGoogle = sp.get('google') === '1';
   const [role, setRole] = useState<'parent' | 'child' | ''>('');
@@ -57,9 +60,9 @@ export default function Register() {
     setError('');
     try {
       const r = await auth.google({ id_token: idToken });
-      if (!r.needRegister) { signedIn(r.user); navigate('/home'); return; }
+      if (!r.needRegister) { signedIn(r.user); navigate(from, { replace: true }); return; }
       sessionStorage.setItem('google_id_token', idToken);
-      navigate(`/register?google=1&email=${encodeURIComponent(r.email)}&name=${encodeURIComponent(r.name)}`);
+      navigate(`/register?google=1&email=${encodeURIComponent(r.email)}&name=${encodeURIComponent(r.name)}`, { state: { from: location.state?.from } });
     } catch (err: any) { setError(err.message || 'Google で登録できませんでした'); }
   };
 
@@ -71,12 +74,14 @@ export default function Register() {
     </button>
   );
 
+  if (isAuthenticated) return <Navigate replace to={from} />;
+
   return (
     <AuthLayout
       icon={UserPlus}
       title="新規登録"
       subtitle={viaGoogle ? `Google（${email}）で登録します` : '剣道AIコーチのアカウントを作ります'}
-      footer={<>アカウントをお持ちの方は <Link to="/login" className="text-primary font-medium hover:underline">ログイン</Link></>}
+      footer={<>アカウントをお持ちの方は <Link to="/login" state={{ from: location.state?.from }} className="text-primary font-medium hover:underline">ログイン</Link></>}
     >
       {!viaGoogle && <GoogleSignIn onToken={handleGoogle} text="signup_with" />}
       {error && <div className="mb-4 p-3 rounded-lg bg-destructive/10 text-destructive text-sm">{error}</div>}

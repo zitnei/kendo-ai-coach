@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import PasswordInput from '@/components/PasswordInput';
@@ -9,10 +9,13 @@ import AuthLayout from '@/components/AuthLayout';
 import GoogleSignIn from '@/components/GoogleSignIn';
 import { auth } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
+import { safeFrom } from '@/lib/safeFrom';
 
 export default function Login() {
-  const { signedIn } = useAuth();
+  const { signedIn, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const from = safeFrom(location.state?.from);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -24,7 +27,7 @@ export default function Login() {
     setLoading(true);
     try {
       signedIn(await auth.login(email, password));
-      navigate('/home');
+      navigate(from, { replace: true });
     } catch (err: any) {
       setError(err.message || 'ログインできませんでした');
     } finally {
@@ -39,22 +42,24 @@ export default function Login() {
       if (r.needRegister) {
         // 初めての人は、親か子どもかを選んでもらう（登録の画面で続ける）
         sessionStorage.setItem('google_id_token', idToken);
-        navigate(`/register?google=1&email=${encodeURIComponent(r.email)}&name=${encodeURIComponent(r.name)}`);
+        navigate(`/register?google=1&email=${encodeURIComponent(r.email)}&name=${encodeURIComponent(r.name)}`, { state: { from: location.state?.from } });
         return;
       }
       signedIn(r.user);
-      navigate('/home');
+      navigate(from, { replace: true });
     } catch (err: any) {
       setError(err.message || 'Google でログインできませんでした');
     }
   };
+
+  if (isAuthenticated) return <Navigate replace to={from} />;
 
   return (
     <AuthLayout
       icon={LogIn}
       title="ログイン"
       subtitle="剣道AIコーチにログインします"
-      footer={<>はじめての方は <Link to="/register" className="text-primary font-medium hover:underline">新規登録</Link></>}
+      footer={<>はじめての方は <Link to="/register" state={{ from: location.state?.from }} className="text-primary font-medium hover:underline">新規登録</Link></>}
     >
       <GoogleSignIn onToken={handleGoogle} />
       {error && <div className="mb-4 p-3 rounded-lg bg-destructive/10 text-destructive text-sm">{error}</div>}

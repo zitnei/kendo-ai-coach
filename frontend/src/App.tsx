@@ -77,10 +77,10 @@ const AuthenticatedApp = () => {
       <Route path="/register" element={<Register />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
-      {/* ログインは任意。未ログインでも一通り使えるようにする（保存先は端末内）。
-          道場で「まず使ってみる」ができないと、その場で試していただけないため。
-          ログインするとサーバー保存に切り替わり、端末内の分は migrate.ts が移す。 */}
-      <Route element={<AppLayout />}>
+      {/* アプリ本体と印刷・共有画面はログイン必須。門をレイアウトの外に置き、
+          未ログイン時はヘッダーや各ページの処理も読みこまない。 */}
+      <Route element={<ProtectedRoute />}>
+        <Route element={<AppLayout />}>
           <Route path="/home" element={<Home />} />
           <Route path="/tutorial" element={<Tutorial />} />
           <Route path="/upload" element={<VideoUpload />} />
@@ -96,9 +96,11 @@ const AuthenticatedApp = () => {
           <Route path="/chat" element={<Chat />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/family" element={<Family />} />
+        </Route>
+        {/* 選手1人の心技体の結果。アプリのメニューを出さない別の画面（印刷・共有用） */}
+        <Route path="/karte" element={<Karte />} />
+        <Route path="*" element={<PageNotFound />} />
       </Route>
-      {/* 選手1人の心技体の結果。アプリのメニューを出さない別の画面（印刷・共有用） */}
-      <Route path="/karte" element={<Karte />} />
       {/* 正解データ作り（印付け）。大学生のPCでも使えるよう、ログイン不要・メニューなし。
           動画と骨格はその人のPCの中で開くだけで、サーバーには送らない */}
       <Route path="/label" element={<Label />} />
@@ -108,7 +110,6 @@ const AuthenticatedApp = () => {
       <Route path="/label/youtube" element={<LabelYoutube />} />
       <Route path="/label/teacher" element={<LabelTeacher />} />
       <Route path="/label/fix" element={<LabelFix />} />
-      <Route path="*" element={<PageNotFound />} />
     </Routes>
     </Suspense>
   );

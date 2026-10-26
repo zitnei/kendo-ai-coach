@@ -55,6 +55,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   useEffect(() => { checkUserAuth(); }, [checkUserAuth]);
 
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      setUser(null);
+      setAuthError({ type: 'auth_required', message: 'ログインしてください' });
+      setAuthChecked(true);
+      setIsLoadingAuth(false);
+    };
+    window.addEventListener('kendo:auth-expired', handleAuthExpired);
+    return () => window.removeEventListener('kendo:auth-expired', handleAuthExpired);
+  }, []);
+
   const signedIn = (u: User) => {
     setUser(u);
     setAuthError(null);
@@ -76,7 +87,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       signedIn, logout,
       navigateToLogin: () => { window.location.href = '/login'; },
       checkUserAuth, checkAppState: checkUserAuth,
-      refreshUser: async () => { try { setUser(await auth.me()); } catch { /* そのまま */ } },
+      refreshUser: checkUserAuth,
     }}>
       {children}
     </AuthContext.Provider>

@@ -9,6 +9,7 @@ export const API_BASE: string =
   || 'https://133-18-141-81.sslip.io';
 
 const TOKEN_KEY = 'kendo_token';
+let authExpiredDispatched = false;
 
 export type Role = 'admin' | 'staff' | 'parent' | 'child';
 export type User = {
@@ -42,6 +43,7 @@ export function getToken(): string | null {
   try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
 }
 export function setToken(t: string | null): void {
+  if (t) authExpiredDispatched = false;
   try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch { /* 保存できなくても続ける */ }
 }
 
@@ -70,7 +72,13 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!res.ok) {
-    if (res.status === 401 && token) setToken(null);
+    if (res.status === 401 && token) {
+      setToken(null);
+      if (!path.startsWith('/auth/') && !authExpiredDispatched) {
+        authExpiredDispatched = true;
+        window.dispatchEvent(new Event('kendo:auth-expired'));
+      }
+    }
     throw new ApiError(res.status, (data && (data.detail || data.error)) || `エラー（${res.status}）`);
   }
   return data as T;
