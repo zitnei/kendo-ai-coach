@@ -7,7 +7,7 @@ export function safeFrom(value: unknown): string {
 
   try {
     const url = new URL(value, location.origin);
-    // /label/* は同一サイト内の公開作業画面。送信のためログインした後、元の作業へ安全に戻す。
+    // /label/* は同じサイト内の作業画面（スタッフ専用・ログイン必須）。ログインしたあと元の作業へ戻す。
     if (url.origin !== location.origin || AUTH_PATHS.includes(url.pathname)) {
       return '/home';
     }

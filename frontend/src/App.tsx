@@ -2,7 +2,7 @@ import { useEffect, lazy, Suspense } from 'react';
 import { Toaster } from "@/components/ui/toaster"
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
-import { BrowserRouter as Router, Route, Routes, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Route, Routes, Navigate, Outlet } from 'react-router-dom';
 import PageNotFound from './lib/PageNotFound';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 
@@ -56,6 +56,21 @@ export const PageLoading = () => (
   </div>
 );
 
+/** スタッフと管理者だけが入れる場所（正解データ作り）。ほかの人には案内だけ出す */
+const StaffOnly = () => {
+  const { user } = useAuth();
+  if (user && (user.role === 'admin' || user.role === 'staff')) return <Outlet />;
+  return (
+    <div className="min-h-screen flex items-center justify-center px-6">
+      <div className="max-w-sm text-center space-y-3">
+        <h1 className="text-xl font-bold text-stone-900">このページはスタッフ専用です</h1>
+        <p className="text-sm text-stone-600">正解データ作りは、社内のスタッフと管理者のアカウントで使えます。</p>
+        <a href="/home" className="inline-block text-sm font-semibold text-brand-700 underline">ホームへ戻る</a>
+      </div>
+    </div>
+  );
+};
+
 const AuthenticatedApp = () => {
   const { isLoadingAuth, isLoadingPublicSettings, isAuthenticated } = useAuth();
 
@@ -105,17 +120,21 @@ const AuthenticatedApp = () => {
         <Route path="/karte" element={<Karte />} />
         <Route path="*" element={<PageNotFound />} />
       </Route>
-      {/* 正解データ作り（印付け）。作業自体はログイン不要。admin/staff はJSONだけを直接送信できる。
-          動画と骨格はその人のPCの中で開くだけで、サーバーには送らない */}
-      <Route path="/label" element={<Label />} />
-      <Route path="/label/strikes" element={<LabelStrikes />} />
-      <Route path="/label/tracking" element={<LabelTracking />} />
-      <Route path="/label/check" element={<LabelCheck />} />
-      <Route path="/label/youtube" element={<LabelYoutube />} />
-      <Route path="/label/teacher" element={<LabelTeacher />} />
-      <Route path="/label/fix" element={<LabelFix />} />
-      <Route path="/label/positions" element={<LabelPositions />} />
-      <Route path="/label/guide" element={<LabelGuide />} />
+      {/* 正解データ作り（印付け）。社内のスタッフと管理者だけが使う（ログイン必須）。
+          動画と骨格はその人のPCの中で開くだけで、サーバーには送らない。送るのは印（JSON）だけ */}
+      <Route element={<ProtectedRoute />}>
+        <Route element={<StaffOnly />}>
+          <Route path="/label" element={<Label />} />
+          <Route path="/label/strikes" element={<LabelStrikes />} />
+          <Route path="/label/tracking" element={<LabelTracking />} />
+          <Route path="/label/check" element={<LabelCheck />} />
+          <Route path="/label/youtube" element={<LabelYoutube />} />
+          <Route path="/label/teacher" element={<LabelTeacher />} />
+          <Route path="/label/fix" element={<LabelFix />} />
+          <Route path="/label/positions" element={<LabelPositions />} />
+          <Route path="/label/guide" element={<LabelGuide />} />
+        </Route>
+      </Route>
     </Routes>
     </Suspense>
   );
