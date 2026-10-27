@@ -133,7 +133,7 @@ export default function AppLayout() {
       </header>
 
       {/* 左サイドバー — 常に表示。スマホはアイコンのみの細い列、PCはラベル付きの幅広 */}
-      <aside className="app-side fixed left-0 top-14 bottom-0 z-40 hidden md:flex w-60 flex-col px-3 pt-4 pb-4 bg-[#2b2926]/95 backdrop-blur-md border-r border-black/30 shadow-lg shadow-black/20">
+      <aside className="app-side fixed left-0 top-14 bottom-0 z-40 hidden md:flex w-60 flex-col overflow-y-auto overscroll-contain px-3 pt-4 pb-4 bg-[#2b2926]/95 backdrop-blur-md border-r border-black/30 shadow-lg shadow-black/20">
         <nav className="flex-1 space-y-2">
           {navItems.map(item => {
             const Icon = item.icon;
