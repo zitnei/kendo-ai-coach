@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 $Backend = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $Stamp   = Get-Date -Format 'yyyyMMdd-HHmmss'
 $Remote  = '/root/kendo-ai-coach/backend'
-$Files   = @('main.py', 'tracking.py', 'stabilize.py', 'accounts.py', 'ground_truth.py', 'shinai_detect.py', 'llm_comment.py', 'chat_ai.py')
+$Files   = @('main.py', 'tracking.py', 'stabilize.py', 'accounts.py', 'ground_truth.py', 'gt_worker.py', 'gt_eval.py', 'gt_scorer.bundle.js', 'shinai_detect.py', 'llm_comment.py', 'chat_ai.py')
 # 指示文（AIコーチのコメントの書き方）。文章の調子を変えるときはこのファイルを直す
 $PromptFiles = @('prompts/coach_comment.txt', 'prompts/section_rules.txt')
 $SshOpt  = @('-i', $Key, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ConnectionAttempts=3')
@@ -54,14 +54,14 @@ cd $Remote
 mkdir -p _bak-$Stamp/prompts
 for f in $FileList; do if [ -f "`$f" ]; then cp -p "`$f" _bak-$Stamp/; fi; done
 if [ -d prompts ]; then cp -p prompts/* _bak-$Stamp/prompts/ 2>/dev/null || true; fi
-cp -p _new-$Stamp/*.py ./
+for f in $FileList; do cp -p "_new-$Stamp/`$f" "`$f"; done
 mkdir -p prompts
 cp -p _new-$Stamp/prompts/* prompts/
 systemctl restart kendo-backend
 for i in `$(seq 1 60); do curl -fsS -m 3 http://127.0.0.1:8000/health >/dev/null 2>&1 && { echo "起動OK: `$(curl -sS http://127.0.0.1:8000/health)"; exit 0; }; sleep 2; done
 echo 'X 起動しないので元に戻します'
 journalctl -u kendo-backend -n 20 --no-pager
-cp -p _bak-$Stamp/*.py ./
+for f in $FileList; do if [ -f "_bak-$Stamp/`$f" ]; then cp -p "_bak-$Stamp/`$f" "`$f"; fi; done
 cp -p _bak-$Stamp/prompts/* prompts/ 2>/dev/null || true
 systemctl restart kendo-backend
 exit 1

@@ -174,6 +174,15 @@ cd backend\tools
 | `check_stability.py` | 関節座標に雑音を入れ、追跡がどれだけぶれるかを測る |
 | `profile_extract.py` | 解析の時間の内訳 |
 
+## 管理者用の評価動画（段階A）
+
+保存先は `KENDO_EVAL_DIR`（既定 `/root/kendo-eval`）です。容量と保管条件は
+`KENDO_EVAL_QUOTA_GB`（既定100）、`KENDO_EVAL_MIN_FREE_GB`（既定20）、
+`KENDO_EVAL_RETENTION_DAYS`（既定365）、worker の開始条件は
+`KENDO_EVAL_MIN_MEMORY_MB`（既定600）で変更できます。実行版を明示する場合は
+`KENDO_GIT_HASH` を設定します。打突採点にはサーバーの Node.js 22 と、リポジトリに
+固定した `gt_scorer.bundle.js` を使います。
+
 `try_track.py` は `try_frames.json` を**上書きする**。別の動画を解析したあとに
 竹刀の採点（`shinai/eval_vs_labels.py`）を回すと、別動画の骨格に印を当てて
 しまう。元動画のものは `shinai/try_frames_m.json` に退避してある。

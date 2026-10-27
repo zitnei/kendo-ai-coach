@@ -15,6 +15,7 @@ import re
 import tempfile
 import time
 import uuid
+import threading
 
 
 # --- CUDA の DLL を onnxruntime に見つけさせる（PyTorch 同梱の CUDA12/cuDNN9 を流用） ---
@@ -70,6 +71,18 @@ import accounts  # noqa: E402
 app.include_router(accounts.router)
 import ground_truth  # noqa: E402
 app.include_router(ground_truth.router)
+import gt_worker  # noqa: E402
+
+
+@app.on_event("startup")
+def _start_gt_worker():
+    ground_truth.cleanup_expired()
+    gt_worker.start()
+
+
+@app.on_event("shutdown")
+def _stop_gt_worker():
+    gt_worker.stop()
 
 # OpenMMLab 公式 RTMPose ONNX（body7 = COCO17キーポイント）。初回使用時に自動ダウンロード＆キャッシュ。
 _BASE = "https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/"
@@ -133,6 +146,20 @@ DEVICE = "cuda" if (_DEVICE_PREF == "cuda" and _cuda_available()) else "cpu"
 _det = None            # YOLOX 検出器（共通）
 _pose: dict = {}       # tier -> RTMPose
 _actual_device = {"value": None}  # 実際に使われた実行デバイス（cuda/cpu）を記録
+_user_analysis_lock = threading.Lock()
+_active_user_analyses = 0
+
+
+def user_analysis_running() -> bool:
+    """GT worker が通常利用者の解析を追い越さないための軽量な状態確認。"""
+    with _user_analysis_lock:
+        return _active_user_analyses > 0 or any(j.get("status") in ("queued", "running") for j in globals().get("_jobs", {}).values())
+
+
+def _set_user_analysis(delta: int):
+    global _active_user_analyses
+    with _user_analysis_lock:
+        _active_user_analyses = max(0, _active_user_analyses + delta)
 
 
 # ONNX Runtime の「スピン待ち」を切るか。
@@ -370,6 +397,11 @@ def appearance_feature(frame, bbox_px, w, h):
 APPEARANCE_MIN_SIM = 0.35    # これ未満は「明らかな別人」として弾く
 APPEARANCE_WEIGHT = 0.10     # 割当コストで見た目をどれだけ重視するか（距離と同じ尺度に換算）
 APPEARANCE_BLEND = 0.85      # 見た目の更新率（大きいほど過去を重視＝急な乗り移りに強い）
+TAP_RADIUS_SCALE = 0.8
+TAP_RADIUS_MIN = 0.05
+TAP_RADIUS_MAX = 0.15
+TAP_INITIAL_RADIUS = 0.20
+TAP_SIZE_RATIO = (0.5, 2.2)
 
 
 def appearance_similarity(a, b):
@@ -890,6 +922,7 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         total_samples = max(1, int(span / step))
 
         per_frame = []  # 各サンプルフレームの検出リスト [{"joints":..., "cx":..., "cy":..., "h":...}]
+        sampled_times = []  # 元動画上の秒。GT は browser currentTime 秒なので必ず保持する。
         idx = 0
         truncated = False
         t_start = time.monotonic()
@@ -903,6 +936,8 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                 truncated = True  # 処理時間の上限に到達。ここまでの結果を返す
                 break
             if idx % step == 0:
+                pts_ms = cap.get(cv2.CAP_PROP_POS_MSEC)
+                sampled_times.append((pts_ms / 1000.0) if pts_ms and pts_ms >= 0 else (idx / vfps))
                 h, w = frame.shape[:2]
                 if court_H is None and court_corners:
                     court_H = build_court_homography(court_corners, w, h, court_w, court_h)
@@ -1008,14 +1043,14 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                     # 探索範囲は選手の体格（画面上の高さ）に比例させる。固定値だと、会場全体を映す
                     # 引きの画角で選手が小さく写る場合、その人の身長ほどの範囲を毎フレーム探すことになり、
                     # 隣で別の試合をしている人を誤って掴みやすい。
-                    radius = 0.20 if st["size"] is None else max(0.05, min(0.15, st["size"] * 0.8))
+                    radius = TAP_INITIAL_RADIUS if st["size"] is None else max(TAP_RADIUS_MIN, min(TAP_RADIUS_MAX, st["size"] * TAP_RADIUS_SCALE))
                     # 見失っている間は少しずつ探索を広げる（本人が動いた先で拾い直せるように）
                     if st["miss"] > 0:
                         radius = min(0.25, radius * (1.0 + 0.15 * st["miss"]))
                     for di, info in enumerate(det):
                         if st["size"] and st["size"] > 0:
                             ratio = info["h"] / st["size"]
-                            if ratio < 0.5 or ratio > 2.2:  # 極端に大きさが違う人物のみ除外
+                            if ratio < TAP_SIZE_RATIO[0] or ratio > TAP_SIZE_RATIO[1]:  # 極端に大きさが違う人物のみ除外
                                 continue
                         d = ((info["cx"] - st["pos"][0]) ** 2 + (info["cy"] - st["pos"][1]) ** 2) ** 0.5
                         if d >= radius:
@@ -1156,6 +1191,9 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         except Exception:
             pass
 
+        for i, fr in enumerate(frames_out):
+            fr["source_time_sec"] = float(sampled_times[i] if i < len(sampled_times) else i / fps)
+
         # 竹刀の位置を足す（動画を読み直す第2パス）。既定では無効。
         # 竹刀の検出はまだ実用水準に達しておらず、誤った線を出す方が害が大きい。
         try:
@@ -1163,7 +1201,7 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         except Exception as e:
             diagnostics["shinai"] = {"enabled": False, "error": str(e)}
 
-        result = {"frames": frames_out, "truncated": truncated, "diagnostics": diagnostics}
+        result = {"frames": frames_out, "pose_fps": fps, "truncated": truncated, "diagnostics": diagnostics}
 
         # debug=1 のときだけ、人物ごとの明細を返す（重いので既定は返さない）。
         if want_debug:
@@ -1270,6 +1308,7 @@ async def extract(
     tgts = json.loads(targets) if targets else []
     tier = resolve_tier(model)
     path = await _save_upload(file)
+    _set_user_analysis(1)
     try:
         return _process_video(
             path, fps, max_seconds, tgts, tier, want_debug,
@@ -1277,6 +1316,7 @@ async def extract(
             court_w=court_size, court_h=court_size,
         )
     finally:
+        _set_user_analysis(-1)
         _cleanup(path)
 
 
@@ -1301,6 +1341,7 @@ def _run_job(job_id: str, path: str, fps, max_seconds, tgts, tier, want_debug, r
         return
     job["status"] = "running"
     job["started_at"] = time.time()
+    _set_user_analysis(1)
 
     def on_progress(done, total):
         job["processed"] = done
@@ -1315,6 +1356,7 @@ def _run_job(job_id: str, path: str, fps, max_seconds, tgts, tier, want_debug, r
         job["status"] = "error"
         job["error"] = f"{type(e).__name__}: {e}"
     finally:
+        _set_user_analysis(-1)
         job["finished_at"] = time.time()
         _cleanup(path)
         _purge_old_jobs()

@@ -1,15 +1,29 @@
-"""社内スタッフ用の正解ラベル保管。動画本体は保存しない。"""
+"""正解ラベルと、管理者専用の評価動画保管（Phase A）。"""
+import hashlib
 import json
+import mimetypes
+import os
 import re
+import secrets
+import shutil
 import uuid
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+import cv2
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 
 import accounts
 
 router = APIRouter(prefix="/api/gt")
 MAX_LABEL_BYTES = 5 * 1024 * 1024
 KINDS = {"positions", "strikes", "tracking"}
+EVAL_DIR = Path(os.environ.get("KENDO_EVAL_DIR", "/root/kendo-eval"))
+MAX_VIDEO_BYTES = 2 * 1024 ** 3
+TOTAL_QUOTA_BYTES = int(float(os.environ.get("KENDO_EVAL_QUOTA_GB", "100")) * 1024 ** 3)
+MIN_FREE_BYTES = int(float(os.environ.get("KENDO_EVAL_MIN_FREE_GB", "20")) * 1024 ** 3)
+RETENTION_DAYS = int(os.environ.get("KENDO_EVAL_RETENTION_DAYS", "365"))
+VIDEO_MIMES = {"video/mp4", "video/quicktime", "video/webm", "video/x-msvideo", "video/x-matroska", "application/octet-stream"}
 
 
 def _init():
@@ -18,6 +32,64 @@ def _init():
             id TEXT PRIMARY KEY, sha256 TEXT NOT NULL, video_name TEXT NOT NULL, kind TEXT NOT NULL,
             labeler TEXT NOT NULL, data TEXT NOT NULL, created_by TEXT NOT NULL, created_date TEXT NOT NULL)""")
         c.execute("CREATE INDEX IF NOT EXISTS gt_labels_sha ON gt_labels(sha256)")
+        c.execute("""CREATE TABLE IF NOT EXISTS gt_videos (
+            sha256 TEXT PRIMARY KEY, original_name TEXT NOT NULL, stored_name TEXT NOT NULL,
+            mime TEXT NOT NULL, bytes INTEGER NOT NULL, duration REAL NOT NULL, venue TEXT NOT NULL,
+            shoot_date TEXT NOT NULL, consent INTEGER NOT NULL, created_by TEXT NOT NULL,
+            created TEXT NOT NULL, expires TEXT NOT NULL)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS gt_jobs (
+            id TEXT PRIMARY KEY, kind TEXT NOT NULL, sha256 TEXT NOT NULL, status TEXT NOT NULL,
+            progress INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, started TEXT, finished TEXT,
+            error TEXT, result_path TEXT)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS gt_runs (
+            id TEXT PRIMARY KEY, config_version TEXT NOT NULL, git_hash TEXT, model_tier TEXT NOT NULL,
+            schema_version INTEGER NOT NULL, sha256 TEXT NOT NULL, mode TEXT NOT NULL,
+            metrics_json TEXT NOT NULL, created TEXT NOT NULL)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS gt_audit (
+            id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, action TEXT NOT NULL, target_sha256 TEXT,
+            detail TEXT NOT NULL, created TEXT NOT NULL)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS gt_proposals (
+            id TEXT PRIMARY KEY, status TEXT NOT NULL, config_json TEXT NOT NULL,
+            result_json TEXT NOT NULL, created TEXT NOT NULL, job_id TEXT NOT NULL)""")
+        c.execute("CREATE INDEX IF NOT EXISTS gt_jobs_status ON gt_jobs(status,created)")
+        c.execute("CREATE INDEX IF NOT EXISTS gt_runs_sha ON gt_runs(sha256,created)")
+
+
+def _audit(user, action, sha=None, detail=None):
+    with accounts.db() as c:
+        c.execute("INSERT INTO gt_audit VALUES(?,?,?,?,?,?)", (uuid.uuid4().hex, user["id"], action, sha,
+                  json.dumps(detail or {}, ensure_ascii=False), accounts.now_iso()))
+
+
+def _holdout(venue, shoot_date):
+    return hashlib.sha256(f"{venue}\0{shoot_date}".encode()).digest()[0] < 64
+
+
+def cleanup_expired():
+    cutoff = datetime.now(timezone.utc) - timedelta(days=RETENTION_DAYS)
+    with accounts.db() as c:
+        rows = c.execute("SELECT sha256,stored_name,created FROM gt_videos").fetchall()
+    for row in rows:
+        try:
+            expired = datetime.fromisoformat(row["created"].replace("Z", "+00:00")) < cutoff
+        except ValueError:
+            expired = False
+        if expired:
+            _delete_video(row["sha256"], "retention")
+
+
+def _delete_video(sha, reason):
+    if not re.fullmatch(r"[0-9a-f]{64}", sha):
+        return False
+    folder = EVAL_DIR / sha
+    with accounts.db() as c:
+        found = c.execute("SELECT 1 FROM gt_videos WHERE sha256=?", (sha,)).fetchone()
+        c.execute("DELETE FROM gt_runs WHERE sha256=?", (sha,))
+        c.execute("DELETE FROM gt_jobs WHERE sha256=?", (sha,))
+        c.execute("DELETE FROM gt_videos WHERE sha256=?", (sha,))
+    if folder.is_dir() and folder.parent.resolve() == EVAL_DIR.resolve():
+        shutil.rmtree(folder)
+    return bool(found)
 
 
 def _validate(data):
@@ -64,6 +136,10 @@ async def add_label(request: Request, user: dict = Depends(accounts.require_admi
     with accounts.db() as c:
         c.execute("INSERT INTO gt_labels VALUES(?,?,?,?,?,?,?,?)", (iid, manifest["sha256"].lower(), str(data.get("video_name") or ""),
                   data["kind"], labeler, json.dumps(data, ensure_ascii=False), user["id"], now))
+        has_video = c.execute("SELECT 1 FROM gt_videos WHERE sha256=?", (manifest["sha256"].lower(),)).fetchone()
+    if has_video:
+        import gt_worker
+        gt_worker.enqueue(manifest["sha256"].lower())
     return {"id": iid, "ok": True}
 
 
@@ -87,6 +163,184 @@ def delete_label(iid: str, user: dict = Depends(accounts.require_admin_or_staff)
             raise HTTPException(403, "自分が送った正解データだけ削除できます")
         c.execute("DELETE FROM gt_labels WHERE id=?", (iid,))
     return {"ok": True}
+
+
+@router.post("/videos")
+async def upload_video(file: UploadFile = File(...), consent: str = Form(...), venue: str = Form(...),
+                       shoot_date: str = Form(...), user: dict = Depends(accounts.require_admin)):
+    if consent.strip().lower() not in ("1", "true", "yes", "on"):
+        raise HTTPException(400, "保護者の同意確認が必要です")
+    venue = venue.strip()[:120]
+    if not venue:
+        raise HTTPException(400, "会場を入力してください")
+    try:
+        date.fromisoformat(shoot_date)
+    except ValueError:
+        raise HTTPException(400, "撮影日が正しくありません")
+    mime = (file.content_type or mimetypes.guess_type(file.filename or "")[0] or "application/octet-stream").lower()
+    if mime not in VIDEO_MIMES:
+        raise HTTPException(415, "対応していない動画形式です")
+    EVAL_DIR.mkdir(parents=True, exist_ok=True)
+    with accounts.db() as c:
+        used = c.execute("SELECT COALESCE(SUM(bytes),0) n FROM gt_videos").fetchone()["n"]
+    declared = file.size
+    if declared and declared > MAX_VIDEO_BYTES:
+        raise HTTPException(413, "動画は1本2GBまでです")
+    if used + (declared or 0) > TOTAL_QUOTA_BYTES or shutil.disk_usage(EVAL_DIR).free - (declared or 0) < MIN_FREE_BYTES:
+        raise HTTPException(507, "評価動画の保存容量が不足しています")
+    incoming = EVAL_DIR / f".upload-{secrets.token_hex(16)}"
+    digest, size = hashlib.sha256(), 0
+    try:
+        with open(incoming, "xb") as dst:
+            os.chmod(incoming, 0o600)
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_VIDEO_BYTES:
+                    raise HTTPException(413, "動画は1本2GBまでです")
+                if used + size > TOTAL_QUOTA_BYTES or shutil.disk_usage(EVAL_DIR).free < MIN_FREE_BYTES:
+                    raise HTTPException(507, "評価動画の保存容量が不足しています")
+                digest.update(chunk)
+                dst.write(chunk)
+        cap = cv2.VideoCapture(str(incoming))
+        ok, frame = cap.read()
+        fps, count = cap.get(cv2.CAP_PROP_FPS), cap.get(cv2.CAP_PROP_FRAME_COUNT)
+        cap.release()
+        if not ok or frame is None:
+            raise HTTPException(400, "動画をデコードできません")
+        sha = digest.hexdigest()
+        suffix = Path(file.filename or "video").suffix.lower()[:12] or ".bin"
+        folder = EVAL_DIR / sha
+        folder.mkdir(mode=0o700, parents=False, exist_ok=True)
+        stored = f"{secrets.token_hex(16)}{suffix}"
+        destination = folder / stored
+        os.replace(incoming, destination)
+        os.chmod(destination, 0o600)
+        now = accounts.now_iso()
+        expires = (datetime.now(timezone.utc) + timedelta(days=RETENTION_DAYS)).isoformat()
+        with accounts.db() as c:
+            old = c.execute("SELECT stored_name FROM gt_videos WHERE sha256=?", (sha,)).fetchone()
+            if old:
+                destination.unlink(missing_ok=True)
+                raise HTTPException(409, "同じ動画はすでに保存されています")
+            c.execute("INSERT INTO gt_videos VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (sha, (file.filename or "video")[:255], stored, mime, size, count / fps if fps else 0,
+                       venue, shoot_date, 1, user["id"], now, expires))
+        _audit(user, "video.upload", sha, {"bytes": size, "venue": venue, "shoot_date": shoot_date})
+        with accounts.db() as c:
+            has_labels = c.execute("SELECT 1 FROM gt_labels WHERE sha256=?", (sha,)).fetchone()
+        if has_labels:
+            import gt_worker
+            gt_worker.enqueue(sha)
+        return {"sha256": sha, "bytes": size, "queued": bool(has_labels)}
+    finally:
+        incoming.unlink(missing_ok=True)
+
+
+def _video_rows():
+    with accounts.db() as c:
+        videos = [dict(r) for r in c.execute("SELECT * FROM gt_videos ORDER BY created DESC")]
+        labels = c.execute("SELECT sha256,kind,COUNT(*) n FROM gt_labels GROUP BY sha256,kind").fetchall()
+        jobs = c.execute("SELECT * FROM gt_jobs ORDER BY created DESC").fetchall()
+        runs = c.execute("SELECT * FROM gt_runs ORDER BY created DESC").fetchall()
+    by_label = {}
+    for r in labels:
+        by_label.setdefault(r["sha256"], {})[r["kind"]] = r["n"]
+    latest_job = {}
+    for r in jobs:
+        latest_job.setdefault(r["sha256"], dict(r))
+    latest_runs = {}
+    for r in runs:
+        latest_runs.setdefault(r["sha256"], {}).setdefault(r["mode"], {**dict(r), "metrics": json.loads(r["metrics_json"])})
+    out = []
+    for v in videos:
+        v.pop("stored_name", None)
+        v.pop("created_by", None)
+        v["consent"] = bool(v["consent"])
+        v["holdout"] = _holdout(v["venue"], v["shoot_date"])
+        v["labels"] = by_label.get(v["sha256"], {})
+        v["job"] = latest_job.get(v["sha256"])
+        if v["job"]:
+            v["job"].pop("result_path", None)
+        v["runs"] = latest_runs.get(v["sha256"], {})
+        out.append(v)
+    return out
+
+
+@router.get("/videos")
+def list_videos(user: dict = Depends(accounts.require_admin)):
+    return _video_rows()
+
+
+@router.delete("/videos/{sha}")
+def delete_video(sha: str, user: dict = Depends(accounts.require_admin)):
+    if not _delete_video(sha, "admin"):
+        raise HTTPException(404, "動画が見つかりません")
+    _audit(user, "video.delete", sha)
+    return {"ok": True}
+
+
+@router.get("/videos/{sha}/runs")
+def list_runs(sha: str, user: dict = Depends(accounts.require_admin)):
+    with accounts.db() as c:
+        rows = c.execute("SELECT id,config_version,git_hash,model_tier,schema_version,sha256,mode,metrics_json,created FROM gt_runs WHERE sha256=? ORDER BY created DESC", (sha,)).fetchall()
+    return [{**dict(r), "metrics": json.loads(r["metrics_json"])} for r in rows]
+
+
+@router.get("/summary")
+def summary(user: dict = Depends(accounts.require_admin)):
+    videos = _video_rows()
+    buckets = {"train": [], "holdout": []}
+    for video in videos:
+        bucket = "holdout" if video["holdout"] else "train"
+        for mode, run in video["runs"].items():
+            tracking = run["metrics"].get("tracking")
+            if tracking:
+                correct = sum(tracking[p]["correct"] for p in ("p1", "p2"))
+                total = sum(tracking[p]["denominator"] for p in ("p1", "p2"))
+                buckets[bucket].append({"sha256": video["sha256"], "mode": mode, "correct": correct, "total": total,
+                                        "strikes": run["metrics"].get("strikes")})
+    result = {}
+    for name, values in buckets.items():
+        total, correct = sum(v["total"] for v in values), sum(v["correct"] for v in values)
+        strike_values = [v["strikes"] for v in values if v["strikes"]]
+        hits = sum(v.get("hits", 0) for v in strike_values)
+        detected = sum(v.get("detected", 0) for v in strike_values)
+        truth = sum(v.get("truth", 0) for v in strike_values)
+        result[name] = {"tracking": correct / total if total else None,
+                        "strike_precision": hits / detected if detected else (1 if strike_values and not truth else None),
+                        "strike_recall": hits / truth if truth else (1 if strike_values else None),
+                        "videos": len({v["sha256"] for v in values}), "samples": total}
+    return result
+
+
+@router.get("/tuning/readiness")
+def tuning_readiness(user: dict = Depends(accounts.require_admin)):
+    import gt_tune
+    result = gt_tune.readiness()
+    with accounts.db() as c:
+        job = c.execute("SELECT id,status,progress,error,created,started,finished FROM gt_jobs WHERE kind='tune' ORDER BY created DESC LIMIT 1").fetchone()
+    result["job"] = dict(job) if job else None
+    return result
+
+
+@router.post("/tuning")
+def start_tuning(user: dict = Depends(accounts.require_admin)):
+    import gt_tune
+    ready = gt_tune.readiness()
+    if not ready["enabled"]:
+        raise HTTPException(409, f"あと{ready['remaining']}本で学習できます")
+    import gt_worker
+    job_id = gt_worker.enqueue_tune()
+    _audit(user, "tuning.enqueue", None, {"job_id": job_id, "complete": ready["complete"]})
+    return {"job_id": job_id, "status": "queued"}
+
+
+@router.get("/proposals")
+def list_proposals(user: dict = Depends(accounts.require_admin)):
+    with accounts.db() as c:
+        rows = c.execute("SELECT id,status,config_json,result_json,created,job_id FROM gt_proposals ORDER BY created DESC").fetchall()
+    return [{"id": r["id"], "status": r["status"], "config": json.loads(r["config_json"]),
+             "result": json.loads(r["result_json"]), "created": r["created"], "job_id": r["job_id"]} for r in rows]
 
 
 _init()
