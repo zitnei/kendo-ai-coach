@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3, Users, Scroll, Quote, MessageCircle, Lightbulb, ExternalLink, Camera, Swords, Activity, FileText } from 'lucide-react';
+import { Upload, Video, ListChecks, ArrowRight, Brain, Target, BarChart3, Users, Scroll, Quote, MessageCircle, Lightbulb, ExternalLink } from 'lucide-react';
 import logo from '@/assets/logo1.png';
 import kendokaLeft from '@/assets/kendoka-left.webp';
 import kendokaRight from '@/assets/kendoka-right.webp';
@@ -8,13 +8,6 @@ import kendokaKids from '@/assets/kendoka-kids.webp';
 import kendokaKidsMen from '@/assets/kendoka-kids-men.webp';
 import { KENGO_TEACHINGS } from '@/lib/kengoData';
 import { TRIVIA } from '@/lib/kendoTrivia';
-import { analysisDate, listAnalyses } from '@/lib/store';
-import { isDemoId } from '@/lib/demoSeed';
-import type { Analysis } from '@/lib/types';
-import { KOKORO_GAS_URL } from '@/lib/kokoro52';
-import { FITNESS_GAS_URL } from '@/lib/fitnessStore';
-import { useIsKids } from '@/lib/kids';
-import ShootingTipsSheet from '@/components/kendo/ShootingTipsSheet';
 
 // hex色を暗くして立体感のあるグラデーションを作る
 function darken(hex, amount = 0.18) {
@@ -57,16 +50,6 @@ function pickRandomTeachings(all, n) {
 
 
 export default function Home() {
-  const kids = useIsKids();
-  const [tipsOpen, setTipsOpen] = useState(false);
-  const [latestAnalyses, setLatestAnalyses] = useState<Analysis[]>([]);
-  useEffect(() => {
-    let active = true;
-    listAnalyses().then((rows) => {
-      if (active) setLatestAnalyses(rows.filter((row) => !isDemoId(row.id)).slice(0, 2));
-    }).catch(console.error);
-    return () => { active = false; };
-  }, []);
   // 入る度（マウント毎）にランダムで3つ選ぶ
   const [homeTeachings] = useState(() => pickRandomTeachings(KENGO_TEACHINGS, 3));
   // こどもモードの剣道の子: 面あり（顔がかくれる）／面なし（顔が見える）。この端末に覚える
@@ -75,44 +58,8 @@ export default function Home() {
   // 豆知識も入る度にランダム。ボタンで次の豆知識に切り替えられる
   const [triviaIdx, setTriviaIdx] = useState(() => Math.floor(Math.random() * TRIVIA.length));
 
-  return (<>
-    <div className="phone-mobile-only space-y-6 pb-3 md:hidden">
-      <section className="relative overflow-hidden rounded-2xl border border-[#ded3c1] bg-white px-5 pb-5 pt-6 shadow-sm">
-        <div className="relative z-10 max-w-[68%]">
-          <h1 className="font-display text-[28px] font-bold leading-tight text-[#1b2d4f]">今日の一歩を、<br />上達へ。</h1>
-          <p className="mt-2 text-sm text-stone-600">動画でフォームを振り返ろう</p>
-        </div>
-        <img src={kendokaRight} alt="" aria-hidden className="adult-only pointer-events-none absolute -right-8 top-3 h-36 w-auto object-contain" />
-        <img src={men ? kendokaKidsMen : kendokaKids} alt="" aria-hidden className="kids-only pointer-events-none absolute -right-3 top-4 h-32 w-auto object-contain" />
-        <Link to="/upload" className="relative z-10 mt-7 flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#1b2d4f] px-4 text-sm font-bold text-white"><Camera className="h-5 w-5" />動画を選んで分析 <span aria-hidden>›</span></Link>
-        <button type="button" onClick={() => setTipsOpen(true)} className="relative z-10 mt-2 min-h-11 w-full text-sm font-semibold text-[#76591f]">撮影のポイントを見る <span aria-hidden>›</span></button>
-      </section>
-
-      <section>
-        <div className="mb-3 flex items-center gap-3"><span className="h-px flex-1 bg-[#b8913a]" /><h2 className="font-display text-base font-bold text-[#1b2d4f]">心・技・体をチェック</h2><span className="h-px flex-1 bg-[#b8913a]" /></div>
-        <div className="grid grid-cols-3 gap-2">
-          <a href={KOKORO_GAS_URL} target="_blank" rel="noreferrer" className="relative rounded-xl border border-[#ded3c1] bg-white px-2 py-4 text-center shadow-sm">
-            <span className="mx-auto grid h-10 w-10 place-items-center rounded-full bg-[#1b2d4f] font-display font-bold text-white">心</span><h3 className="mt-2 text-sm font-bold text-stone-900">自己チェック</h3><p className="mt-1 text-[12px] leading-snug text-stone-500">52問の質問で<br />強みを知る</p><span className="absolute right-2 top-1/2 text-[#b8913a]">›</span>
-          </a>
-          <Link to="/upload" className="relative rounded-xl border border-[#ded3c1] bg-white px-2 py-4 text-center shadow-sm">
-            <span className="mx-auto flex h-10 w-10 items-center justify-center gap-0.5 rounded-full bg-[#1b2d4f] text-white"><Swords className="h-4 w-4" /><b className="font-display text-xs">技</b></span><h3 className="mt-2 text-sm font-bold text-stone-900">フォーム分析</h3><p className="mt-1 text-[12px] leading-snug text-stone-500">動画から課題を<br />見つける</p><span className="absolute right-2 top-1/2 text-[#b8913a]">›</span>
-          </Link>
-          <a href={FITNESS_GAS_URL} target="_blank" rel="noreferrer" className="relative rounded-xl border border-[#ded3c1] bg-white px-2 py-4 text-center shadow-sm">
-            <span className="mx-auto flex h-10 w-10 items-center justify-center gap-0.5 rounded-full bg-[#1b2d4f] text-white"><Activity className="h-4 w-4" /><b className="font-display text-xs">体</b></span><h3 className="mt-2 text-sm font-bold text-stone-900">体力記録</h3><p className="mt-1 text-[12px] leading-snug text-stone-500">稽古の記録で<br />成長を実感</p><span className="absolute right-2 top-1/2 text-[#b8913a]">›</span>
-          </a>
-        </div>
-      </section>
-
-      <Link to="/analyses" className="block rounded-xl border border-[#ded3c1] bg-white p-4 shadow-sm">
-        <div className="flex items-center gap-2 border-b border-[#eadfce] pb-3"><BarChart3 className="h-5 w-5 text-[#b8913a]" /><h2 className="font-display text-lg font-bold text-[#1b2d4f]">成長の記録</h2><span className="ml-auto text-[#b8913a]">›</span></div>
-        {latestAnalyses.length ? <div className="divide-y divide-stone-100">{latestAnalyses.map((row) => <div key={row.id} className="flex items-center justify-between py-3 text-sm"><span className="text-stone-600">{new Date(analysisDate(row)).toLocaleDateString('ja-JP')}</span><span className="font-bold text-[#1b2d4f]">総合 {row.total_score ?? '—'}点</span></div>)}</div> : <div className="flex items-center gap-3 py-4"><span className="grid h-11 w-11 place-items-center rounded-full bg-[#f1eadc] text-[#8a6a28]"><FileText className="h-5 w-5" /></span><span><b className="block text-sm text-stone-800">最初の記録を残してみよう</b><span className="text-sm text-stone-500">分析結果をここで振り返れます</span></span></div>}
-      </Link>
-
-      <Link to="/chat" className="flex items-center gap-3 rounded-xl border border-[#ded3c1] bg-white p-4 shadow-sm"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#1b2d4f] text-white"><MessageCircle className="h-5 w-5" /></span><span className="min-w-0"><b className="block font-display text-base text-[#1b2d4f]">{kids ? 'けんたくんに相談' : 'AIコーチに相談'}</b><span className="text-sm leading-snug text-stone-500">稽古・試合・お悩みなど、気軽に質問できます</span></span><span className="ml-auto text-[#b8913a]">›</span></Link>
-      <ShootingTipsSheet open={tipsOpen} onClose={() => setTipsOpen(false)} />
-    </div>
-
-    <div className="phone-desktop-only hidden flex-col md:flex" style={{ minHeight: 'calc(100vh - 120px)' }}>
+  return (
+    <div className="flex flex-col" style={{ minHeight: 'calc(100vh - 120px)' }}>
       {/* Hero — compact */}
       <div className="flex-1 flex flex-col items-center justify-center text-center py-6 sm:py-8 gap-5 md:gap-6">
         {/* ロゴとキャッチコピーを、金の縁の額にまとめる。
@@ -124,6 +71,15 @@ export default function Home() {
             剣士は額の手前に重ねる（額を白くしても竹刀がはっきり見えるように）。
             大きさは、画面の端からはみ出さないよう画面の幅に合わせて変える */}
         <div className="relative w-full max-w-md sm:max-w-2xl md:max-w-3xl">
+        {/* 電話では額の左右上に小さく配置。PC用の固定配置には触れない。 */}
+        <img src={kendokaLeft} alt="" aria-hidden loading="lazy" decoding="async"
+          className="home-phone-kendoka adult-only pointer-events-none absolute -left-3 -top-3 z-20 h-24 w-auto max-w-none drop-shadow-md sm:hidden" />
+        <img src={kendokaRight} alt="" aria-hidden loading="lazy" decoding="async"
+          className="home-phone-kendoka adult-only pointer-events-none absolute -right-3 -top-3 z-20 h-24 w-auto max-w-none drop-shadow-md sm:hidden" />
+        <img src={men ? kendokaKidsMen : kendokaKids} alt="" aria-hidden loading="lazy" decoding="async"
+          className={`home-phone-kendoka kids-only ${men ? '-scale-x-100' : ''} pointer-events-none absolute -left-2 -top-2 z-20 h-24 w-auto max-w-none drop-shadow-md sm:hidden`} />
+        <img src={men ? kendokaKidsMen : kendokaKids} alt="" aria-hidden loading="lazy" decoding="async"
+          className={`home-phone-kendoka kids-only ${men ? '' : '-scale-x-100'} pointer-events-none absolute -right-2 -top-2 z-20 h-24 w-auto max-w-none drop-shadow-md sm:hidden`} />
         <img src={kendokaLeft} alt="" aria-hidden loading="lazy" decoding="async"
           className="adult-only pointer-events-none select-none hidden xl:block fixed right-[calc(50%+204px)] top-1/2 -translate-y-1/2 z-20 h-[130px] min-[1400px]:h-[170px] 2xl:h-[230px] min-[1800px]:h-[330px] min-[1900px]:h-[370px] w-auto max-w-none drop-shadow-[0_10px_18px_rgba(80,55,10,0.35)]" />
         {/* こどもモードのときだけ、かわいい剣道の子に変える（面あり／面なしで絵を切りかえ。向かい合うように片方は反転。出し分けは index.css の kids-only / adult-only） */}
@@ -185,11 +141,11 @@ export default function Home() {
         </div>
 
         {/* Action buttons — main focus（PCはホバーでひし形に変化。スマホは2列で見やすく） */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4 md:gap-5 w-full max-w-md sm:max-w-2xl md:max-w-3xl">
+        <div className="home-actions grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4 md:gap-5 w-full max-w-md sm:max-w-2xl md:max-w-3xl">
           {ACTIONS.map((action) => {
             const Icon = action.icon;
             return (
-              <Link key={action.path} to={action.path} className="group block">
+              <Link key={action.path} to={action.path} className="group block last:col-span-2 last:mx-auto last:w-[calc(50%-0.375rem)] sm:last:col-span-1 sm:last:mx-0 sm:last:w-auto">
                 <div
                   className="relative aspect-square rounded-xl text-white shadow-md cursor-pointer transition-transform duration-300 ease-out md:group-hover:rotate-45 md:group-hover:z-20 md:group-hover:shadow-xl"
                   style={{ backgroundImage: `linear-gradient(to bottom right, ${action.color}, ${darken(action.color)})` }}
@@ -280,6 +236,6 @@ export default function Home() {
         </div>
       </section>
     </div>
-  </>);
+  );
 
 }
