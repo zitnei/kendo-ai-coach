@@ -10,6 +10,7 @@ import LabelSetup, { type LabelSource } from '@/components/labeling/LabelSetup';
 import PoseVideo, { type PoseVideoHandle } from '@/components/labeling/PoseVideo';
 import StrikeDetailPanel from '@/components/labeling/StrikeDetailPanel';
 import SaveNotice from '@/components/labeling/SaveNotice';
+import LabelSubmitAction from '@/components/labeling/LabelSubmitAction';
 import {
   newStrikeLabels, parseStrikeLabels, loadDraft, saveDraft, saveExport, exportName, mergeSpans, spansTotal,
   stem, safeName, detailSummary, type StrikeLabels, type StrikeMark, type Side, type Span, type DetailField,
@@ -147,7 +148,6 @@ export default function LabelStrikes() {
     if (!src || !data) return;
     saveExport(exportName(src.videoName, '打突', src.labeler), { ...data, reviewed: mergeSpans(data.reviewed) }, src.videoName);
   };
-
   if (!src || !data) {
     return (
       <Shell>
@@ -155,6 +155,8 @@ export default function LabelStrikes() {
       </Shell>
     );
   }
+
+  const output = { ...data, reviewed: mergeSpans(data.reviewed) };
 
   const nL = data.marks.filter((m) => m.side === 'L').length;
   const nR = data.marks.length - nL;
@@ -217,7 +219,8 @@ export default function LabelStrikes() {
           <div className="border rounded-lg p-3 space-y-2">
             <div className="font-bold">保存</div>
             <p className="text-xs text-muted-foreground">付けるたびにこのブラウザに保存しています。終わったら書き出して、まとめ役に送ってください。</p>
-            <Button className="w-full" onClick={exportFile}><Download className="w-4 h-4 mr-1" />書き出す（.json）</Button>
+            <LabelSubmitAction data={output} />
+            <Button variant="outline" className="w-full" onClick={exportFile}><Download className="w-4 h-4 mr-1" />書き出す（.json）</Button>
             <label className="block">
               <span className="text-xs text-muted-foreground">別のPCで付けた続きを読み込む</span>
               <span className="mt-1 flex items-center gap-1 text-xs"><Upload className="w-3 h-3" />

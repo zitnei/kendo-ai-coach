@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import LabelSetup, { type LabelSource } from '@/components/labeling/LabelSetup';
 import { Shell } from '@/pages/LabelStrikes';
 import TrackFrame from '@/components/labeling/TrackFrame';
+import LabelSubmitAction from '@/components/labeling/LabelSubmitAction';
 import {
   buildWorklist, newTrackLabels, parseTrackLabels, loadDraft, saveDraft, downloadJson, stem, safeName,
   trackingReport, CAUSES, VERDICT_TEXT, type TrackLabels, type TrackVerdict, type TrackCause, type TrackItem, saveExport, exportName
@@ -208,7 +209,8 @@ export default function LabelTracking() {
           <div className="border rounded-lg p-3 space-y-2">
             <div className="font-bold">保存</div>
             <p className="text-xs text-muted-foreground">押すたびにこのブラウザに保存しています。終わったら書き出して、まとめ役に送ってください。</p>
-            <Button className="w-full" onClick={() => saveExport(exportName(src.videoName, '骨格の判定', src.labeler), data, src.videoName)}>
+            <LabelSubmitAction data={data} />
+            <Button variant="outline" className="w-full" onClick={() => saveExport(exportName(src.videoName, '骨格の判定', src.labeler), data, src.videoName)}>
               <Download className="w-4 h-4 mr-1" />書き出す（.json）
             </Button>
             <label className="block">

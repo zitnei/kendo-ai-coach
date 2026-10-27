@@ -28,7 +28,8 @@ const NAV_ITEMS = [
   { path: '/family', label: '家族', kid: 'わたしの かぞく', icon: House, roles: ['parent', 'child'] },
   // 管理者だけ: 利用者・家族・スタッフの担当
   { path: '/admin', label: '管理者', kid: 'かんりしゃ', icon: ShieldCheck, roles: ['admin'] },
-  { path: '/ground-truth', label: '正解データ', kid: 'せいかいデータ', icon: ClipboardList, roles: ['admin'] },
+  { path: '/label', label: '正解データづくり', kid: 'せいかいデータづくり', icon: ClipboardList, roles: ['admin', 'staff'] },
+  { path: '/ground-truth', label: '正解データ', kid: 'せいかいデータ', icon: ClipboardList, roles: ['admin', 'staff'] },
 ] as { path: string; label: string; kid: string; kidLines?: string[]; icon: any; lines?: string[]; roles?: string[] }[];
 
 export default function AppLayout() {

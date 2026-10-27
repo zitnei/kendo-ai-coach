@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import LabelSubmitAction from '@/components/labeling/LabelSubmitAction';
+import { useAuth } from '@/lib/AuthContext';
 import { Shell } from '@/pages/LabelStrikes';
 import {
   buildWorklist, drawPose, exportName, loadDraft, loadLabelerName, parseSkeleton, poseIndex, saveDraft,
@@ -15,6 +17,7 @@ const STATUS: [PositionStatus, string, string][] = [
 const keyOf = (t: number) => t.toFixed(3);
 
 export default function LabelPositions() {
+  const { user } = useAuth();
   const [labeler, setLabeler] = useState(loadLabelerName());
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [url, setUrl] = useState('');
@@ -29,6 +32,10 @@ export default function LabelPositions() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const current = times[index] ?? 0;
+
+  useEffect(() => {
+    if (!labeler.trim() && user && (user.role === 'admin' || user.role === 'staff')) setLabeler(user.name || user.full_name || '');
+  }, [user, labeler]);
 
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
   useEffect(() => { if (data && videoFile) saveDraft(`positions:${videoFile.name}:${labeler}`, data); }, [data, videoFile, labeler]);
@@ -121,6 +128,7 @@ export default function LabelPositions() {
     <div className="flex gap-2"><Button variant="outline" onClick={() => setIndex((i) => Math.max(0, i - 1))}>← 前</Button><Button variant="outline" onClick={() => setIndex((i) => Math.min(times.length - 1, i + 1))}>次 →</Button><Button variant="outline" onClick={anchor}>本人確認の基準にする</Button></div>
     {message && <p className="text-sm text-amber-700">{message}</p>}
   </main><aside className="space-y-3 text-sm"><section className="border rounded-lg p-4 space-y-2"><h2 className="font-bold">付け方</h2><p>選んだ人物の頭から足までをドラッグして囲みます。胴を必ず含めてください。</p><p>①②が分かり直した場面では「本人確認の基準にする」を押します。迷ったら「分からない」です。</p><p>現在: ① {item?.p1.status || '未入力'} / ② {item?.p2.status || '未入力'}</p></section>
-    <Button className="w-full" onClick={() => saveExport(exportName(data.video_name, '位置', data.labeler), data, data.video_name)}><Download className="w-4 h-4 mr-1" />書き出す</Button>
+    <LabelSubmitAction data={data} />
+    <Button variant="outline" className="w-full" onClick={() => saveExport(exportName(data.video_name, '位置', data.labeler), data, data.video_name)}><Download className="w-4 h-4 mr-1" />書き出す</Button>
     <p className="text-xs text-muted-foreground">キー: 1/2 人物、v 見える、h 隠れ、c 鍔迫り合い、u 分からない、n 未登場、o 画面外、←→ 移動</p></aside></div></Shell>;
 }

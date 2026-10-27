@@ -1,10 +1,8 @@
 // 印付け（正解データ作り）のトップ（/label）。ログイン不要。
-// 大学生のPCでも、ブラウザだけで印付けとチェックができるようにする。
+// 社内スタッフがブラウザだけで印付けとチェックを行う。
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Swords, ScanEye, ClipboardCheck, ShieldCheck, Youtube, GraduationCap, Wrench, MapPin, BookOpen } from 'lucide-react';
-
-export const LABEL_DRIVE_FOLDER_URL = '';
 
 const Card = ({ to, icon: Icon, title, children }: {
   to: string; icon: React.ComponentType<{ className?: string }>; title: string; children: React.ReactNode;
@@ -21,6 +19,7 @@ export default function Label() {
       <div className="max-w-3xl mx-auto px-4 py-6 space-y-6">
         <header className="space-y-1">
           <h1 className="text-2xl font-bold">剣道AI 正解データ作り（印付け）</h1>
+          <p className="text-sm font-semibold">社内スタッフ向け</p>
           <p className="text-sm text-muted-foreground">
             AIが打突や選手を正しく見つけられているかを測るために、人の目で「正解」を付けていただくページです。
             インストールは要りません。PCのブラウザ（Chrome / Edge）で開いてください。
@@ -32,10 +31,10 @@ export default function Label() {
           <ol className="grid sm:grid-cols-3 gap-4 text-sm">
             <li><b>1. 動画を開く</b><br />指定された動画をPCで選びます。</li>
             <li><b>2. 印を付ける</b><br />先に選手の位置、次に打突です。</li>
-            <li><b>3. 提出する</b><br /><code>動画名__名前.json</code> を共有Google Driveへ入れます。</li>
+            <li><b>3. アプリに送る</b><br />作業画面の「アプリに送る」を押します。</li>
           </ol>
           <p className="text-sm">目安: 位置10〜15分、打突は2分動画で30〜45分。迷った時は推測せず「分からない」にしてください。</p>
-          <p className="text-sm">提出先: {LABEL_DRIVE_FOLDER_URL ? <a className="underline" href={LABEL_DRIVE_FOLDER_URL}>共有Google Drive</a> : '提出先は担当の先生から聞いてください'}</p>
+          <p className="text-sm">スタッフのアカウントでログインすると、作った正解データをそのままアプリに送れます。「書き出す」はバックアップ用です。</p>
           <Link className="inline-flex items-center gap-1 text-sm underline" to="/label/guide"><BookOpen className="w-4 h-4" />印刷用の手順書</Link>
         </section>
 
@@ -68,9 +67,9 @@ export default function Label() {
           <ol className="list-decimal pl-5 space-y-1">
             <li>まとめ役から<b>動画</b>と<b>骨格データ（同じ名前の .json）</b>を受け取ります。</li>
             <li>①か②を開き、名前・動画・骨格を選んで印を付けます。付けるたびにこのブラウザに保存されます。</li>
-            <li>終わったら「書き出す」を押し、できたファイル（<code>動画名__名前.json</code>）をまとめ役に送ります。</li>
+            <li>終わったら「アプリに送る」を押します。念のため残す場合は「書き出す」を使います。</li>
             <li><b>同じ動画を、別の人がもう1人付けます。</b>お互いの印は見ないでください。</li>
-            <li>チェック係が③で2人分を読み込み、食い違いを決めて「正解データ」を書き出します。</li>
+            <li>チェック係が③で2人分を読み込み、食い違いを決めて「正解データ」をアプリに送ります。</li>
           </ol>
         </section>
 

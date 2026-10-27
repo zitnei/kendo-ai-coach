@@ -1,4 +1,4 @@
-"""管理者専用の正解ラベル保管。動画本体は保存しない。"""
+"""社内スタッフ用の正解ラベル保管。動画本体は保存しない。"""
 import json
 import re
 import uuid
@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 import accounts
 
-router = APIRouter(prefix="/api/gt", dependencies=[Depends(accounts.require_admin)])
+router = APIRouter(prefix="/api/gt")
 MAX_LABEL_BYTES = 5 * 1024 * 1024
 KINDS = {"positions", "strikes", "tracking"}
 
@@ -46,7 +46,7 @@ def _validate(data):
 
 
 @router.post("/labels")
-async def add_label(request: Request, user: dict = Depends(accounts.require_admin)):
+async def add_label(request: Request, user: dict = Depends(accounts.require_admin_or_staff)):
     declared = request.headers.get("content-length")
     if declared and int(declared) > MAX_LABEL_BYTES:
         raise HTTPException(413, "正解ファイルは5MBまでです")
@@ -58,26 +58,33 @@ async def add_label(request: Request, user: dict = Depends(accounts.require_admi
     except Exception:
         raise HTTPException(400, "JSONを読めません")
     manifest = _validate(data)
+    labeler = str(data.get("labeler") or user.get("name") or "名前なし")[:100]
+    data["labeler"] = labeler
     iid, now = uuid.uuid4().hex, accounts.now_iso()
     with accounts.db() as c:
         c.execute("INSERT INTO gt_labels VALUES(?,?,?,?,?,?,?,?)", (iid, manifest["sha256"].lower(), str(data.get("video_name") or ""),
-                  data["kind"], str(data.get("labeler") or "名前なし")[:100], json.dumps(data, ensure_ascii=False), user["id"], now))
+                  data["kind"], labeler, json.dumps(data, ensure_ascii=False), user["id"], now))
     return {"id": iid, "ok": True}
 
 
 @router.get("/labels")
-def list_labels(user: dict = Depends(accounts.require_admin)):
+def list_labels(user: dict = Depends(accounts.require_admin_or_staff)):
     with accounts.db() as c:
-        rows = c.execute("SELECT id,sha256,video_name,kind,labeler,created_by,created_date,data FROM gt_labels ORDER BY created_date DESC").fetchall()
+        if user["role"] == "admin":
+            rows = c.execute("SELECT id,sha256,video_name,kind,labeler,created_by,created_date,data FROM gt_labels ORDER BY created_date DESC").fetchall()
+        else:
+            rows = c.execute("SELECT id,sha256,video_name,kind,labeler,created_by,created_date,data FROM gt_labels WHERE created_by=? ORDER BY created_date DESC", (user["id"],)).fetchall()
         return [{**dict(r), "data": json.loads(r["data"])} for r in rows]
 
 
 @router.delete("/labels/{iid}")
-def delete_label(iid: str, user: dict = Depends(accounts.require_admin)):
+def delete_label(iid: str, user: dict = Depends(accounts.require_admin_or_staff)):
     with accounts.db() as c:
-        found = c.execute("SELECT id FROM gt_labels WHERE id=?", (iid,)).fetchone()
+        found = c.execute("SELECT id,created_by FROM gt_labels WHERE id=?", (iid,)).fetchone()
         if not found:
             raise HTTPException(404, "見つかりません")
+        if user["role"] != "admin" and found["created_by"] != user["id"]:
+            raise HTTPException(403, "自分が送った正解データだけ削除できます")
         c.execute("DELETE FROM gt_labels WHERE id=?", (iid,))
     return {"ok": True}
 

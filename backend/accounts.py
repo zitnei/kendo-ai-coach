@@ -299,6 +299,12 @@ def require_admin(user: dict = Depends(current_user)) -> dict:
     return user
 
 
+def require_admin_or_staff(user: dict = Depends(current_user)) -> dict:
+    if user["role"] not in ("admin", "staff"):
+        raise HTTPException(403, "管理者またはスタッフだけが使えます")
+    return user
+
+
 def _create_user(c, email, name, role, password=None, google_sub=None, family_code=None, login_id=None,
                  any_role: bool = False) -> sqlite3.Row:
     """any_role=True は管理者が作るとき（スタッフ・管理者も選べる）。"""

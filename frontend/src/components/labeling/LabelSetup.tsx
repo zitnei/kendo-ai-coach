@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import {
   parseSkeleton, skeletonMatches, stem, loadLabelerName, saveLabelerName, sha256File, measureVideoFps, type Skeleton, type VideoManifest,
 } from '@/lib/labeling';
+import { useAuth } from '@/lib/AuthContext';
 
 export type LabelSource = {
   labeler: string;
@@ -26,6 +27,11 @@ export default function LabelSetup({
   const [skel, setSkel] = useState<Skeleton | null>(null);
   const [error, setError] = useState('');
   const [mismatchOk, setMismatchOk] = useState(false);
+  const { user } = useAuth();
+
+  useEffect(() => {
+    if (!labeler.trim() && user && (user.role === 'admin' || user.role === 'staff')) setLabeler(user.name || user.full_name || '');
+  }, [user, labeler]);
 
   useEffect(() => {
     setSkel(null);

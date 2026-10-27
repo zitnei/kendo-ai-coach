@@ -11,6 +11,7 @@ import PoseVideo, { type PoseVideoHandle } from '@/components/labeling/PoseVideo
 import TrackFrame from '@/components/labeling/TrackFrame';
 import YoutubeVideo from '@/components/labeling/YoutubeVideo';
 import { Shell } from '@/pages/LabelStrikes';
+import LabelSubmitAction from '@/components/labeling/LabelSubmitAction';
 import {
   parseStrikeLabels, parseTrackLabels, parsePositionLabels, positionsAgree, clusterStrikes, buildCheckedStrikes, rowsForTracking,
   DETAIL_FIELDS, detailConsensus, detailText, hasDetailConflict, type StrikeDetail, type DetailField,
@@ -147,21 +148,22 @@ function PositionCheck({ files }: { files: PositionLabels[] }) {
     return vals.length !== files.length || vals.slice(1).some((v) => !positionsAgree(vals[0], v));
   }));
   const choose = (t: string, from: PositionLabels) => setDecisions((d) => ({ ...d, [t]: from.items[t] }));
-  const exportChecked = () => {
+  const checked = () => {
     const items: Record<string, PositionItem> = {};
     for (const t of times) {
       if (decisions[t]) items[t] = decisions[t];
       else if (!conflicts.includes(t)) items[t] = files[0].items[t];
     }
-    const out: PositionLabels = { ...files[0], items, labeler: 'checked', labelers: files.map((f) => f.labeler), checked_by: 'checker' };
-    downloadJson(`${stem(out.video_name)}__位置_チェック済み.json`, out);
+    return { ...files[0], items, labeler: 'checked', labelers: files.map((f) => f.labeler), checked_by: 'checker' } as PositionLabels;
   };
+  const out = checked();
+  const exportChecked = () => downloadJson(`${stem(out.video_name)}__位置_チェック済み.json`, out);
   return <Shell><div className="max-w-3xl mx-auto space-y-4"><h1 className="text-xl font-bold">選手位置のチェック</h1>
     <p className="text-sm">枠の中心が正解枠の高さの15%以内で、状態も同じなら一致です。食い違いは元の回答から正しいものを選びます。</p>
     <p className="text-sm">一致 {times.length - conflicts.length} / 食い違い {conflicts.length} / 決定済み {Object.keys(decisions).length}</p>
     <div className="space-y-2 max-h-[60vh] overflow-auto">{conflicts.map((t) => <div key={t} className="border rounded-lg p-3"><b>{Number(t).toFixed(2)}秒</b>
       <div className="flex flex-wrap gap-2 mt-2">{files.map((f) => <Button key={f.labeler} variant={decisions[t] === f.items[t] ? 'default' : 'outline'} disabled={!f.items[t]} onClick={() => choose(t, f)}>{f.labeler}: ①{f.items[t]?.p1.status || 'なし'} / ②{f.items[t]?.p2.status || 'なし'}</Button>)}</div></div>)}</div>
-    <Button disabled={conflicts.some((t) => !decisions[t])} onClick={exportChecked}>チェック済みを書き出す</Button></div></Shell>;
+    <div className="flex flex-wrap gap-2"><LabelSubmitAction data={out} disabled={conflicts.some((t) => !decisions[t])} /><Button variant="outline" disabled={conflicts.some((t) => !decisions[t])} onClick={exportChecked}>チェック済みを書き出す</Button></div></div></Shell>;
 }
 
 function checkSame(names: string[]) {
@@ -236,6 +238,7 @@ function CheckStrikes({ files, src }: { files: StrikeLabels[]; src: LabelSource 
     const out = buildCheckedStrikes(files, clusters, common, decisions, src.labeler, undefined, details);
     downloadJson(`${stem(src.videoName)}.json`, out);
   };
+  const output = buildCheckedStrikes(files, clusters, common, decisions, src.labeler, undefined, details);
 
   const label = (d: StrikeDecision | undefined) =>
     d === 'yes' ? '打突' : d === 'no' ? '打突ではない' : d === 'unsure' ? '分からない（採点から外す）' : '未決定';
@@ -330,7 +333,8 @@ function CheckStrikes({ files, src }: { files: StrikeLabels[]; src: LabelSource 
             {detailConflicts.length > 0 && (
               <div className="text-orange-600">中身（技・分類・好機・残心）の食い違い {detailConflicts.length} 本。決めないものは「分からない」になります</div>
             )}
-            <Button className="w-full mt-2" disabled={left.length > 0} onClick={exportFile}>
+            <LabelSubmitAction data={output} disabled={left.length > 0} />
+            <Button variant="outline" className="w-full mt-2" disabled={left.length > 0} onClick={exportFile}>
               <Download className="w-4 h-4 mr-1" />{left.length > 0 ? `あと ${left.length} 本決めてください` : '正解データを書き出す'}
             </Button>
           </div>
@@ -454,7 +458,8 @@ function CheckTracking({ files, src }: { files: TrackLabels[]; src: LabelSource 
               <div>正しい人物に乗っている骨格 {rep.uniform.tot - rep.uniform.wrong} / {rep.uniform.tot}
                 （{Math.round(((rep.uniform.tot - rep.uniform.wrong) / Math.max(1, rep.uniform.tot)) * 100)}%）</div>
             )}
-            <Button className="w-full mt-2" disabled={left.length > 0}
+            <LabelSubmitAction data={final} disabled={left.length > 0} />
+            <Button variant="outline" className="w-full mt-2" disabled={left.length > 0}
               onClick={() => downloadJson(`${stem(src.videoName)}.json`, final)}>
               <Download className="w-4 h-4 mr-1" />{left.length > 0 ? `あと ${left.length} コマ決めてください` : '正解データを書き出す'}
             </Button>

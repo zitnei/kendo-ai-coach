@@ -105,7 +105,7 @@ const AuthenticatedApp = () => {
         <Route path="/karte" element={<Karte />} />
         <Route path="*" element={<PageNotFound />} />
       </Route>
-      {/* 正解データ作り（印付け）。大学生のPCでも使えるよう、ログイン不要・メニューなし。
+      {/* 正解データ作り（印付け）。作業自体はログイン不要。admin/staff はJSONだけを直接送信できる。
           動画と骨格はその人のPCの中で開くだけで、サーバーには送らない */}
       <Route path="/label" element={<Label />} />
       <Route path="/label/strikes" element={<LabelStrikes />} />
