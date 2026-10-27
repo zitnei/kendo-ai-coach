@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Upload, X, Film, Loader2 } from 'lucide-react';
+import { Upload, X, Film, Loader2, Video, BookOpen, Info, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -26,6 +26,9 @@ import { compareToTemplate, pickTemplateForTechnique } from '@/lib/poseTemplate'
 const TECH_LABELS = { men: '面', kote: '小手', do: '胴', tsuki: '突き' };
 import { createAnalysis, putAnalysisMedia } from '@/lib/store';
 import type { Frame } from '@/lib/types';
+import kendokaRight from '@/assets/kendoka-right.webp';
+import kendokaKids from '@/assets/kendoka-kids.webp';
+import ShootingTipsSheet from '@/components/kendo/ShootingTipsSheet';
 
 interface UploadVideo { id: string; title: string; url: string; file: File }
 type Point = { x: number; y: number };
@@ -34,6 +37,20 @@ export default function VideoUpload() {
   const navigate = useNavigate();
   const { toast } = useToast();
   const [advancedOpen, setAdvancedOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 768);
+  const [usePhoneLayout, setUsePhoneLayout] = useState(() => window.matchMedia('(max-width: 767px)').matches || document.documentElement.classList.contains('is-phone'));
+  const [tipsOpen, setTipsOpen] = useState(false);
+  const [handlingOpen, setHandlingOpen] = useState(false);
+  const mobileFileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const widthQuery = window.matchMedia('(max-width: 767px)');
+    const updateLayout = () => setUsePhoneLayout(widthQuery.matches || document.documentElement.classList.contains('is-phone'));
+    widthQuery.addEventListener('change', updateLayout);
+    window.addEventListener('phone-layout-change', updateLayout);
+    return () => {
+      widthQuery.removeEventListener('change', updateLayout);
+      window.removeEventListener('phone-layout-change', updateLayout);
+    };
+  }, []);
   const [videos, setVideos] = useState<UploadVideo[]>([]); // { id, title, url, file }
   const [skeletonData, setSkeletonData] = useState<Record<string, Frame[]>>({}); // id -> frames
   const [targets, setTargets] = useState<Record<string, Point[]>>({}); // id -> [{x,y}...] タップで選んだ選手
@@ -248,8 +265,52 @@ export default function VideoUpload() {
     setAnalyzeStatus('');
   };
 
-  return (
-    <div className="max-w-5xl mx-auto h-full flex flex-col">
+  const mobileStep = analyzing ? 3 : videos.length > 0 ? 2 : 1;
+  const resetMobileVideos = () => {
+    videos.forEach((video) => URL.revokeObjectURL(video.url));
+    setVideos([]);
+    setSkeletonData({});
+    setTargets({});
+  };
+
+  return (<>
+    {usePhoneLayout && <div className="phone-mobile-only mx-auto max-w-md space-y-5 md:hidden">
+      <div className="flex items-start justify-between px-1">
+        {['動画選択', '確認', '結果'].map((label, index) => { const step = index + 1; return <React.Fragment key={label}><div className="flex w-16 flex-col items-center gap-1 text-center"><span className={`grid h-8 w-8 place-items-center rounded-full text-sm font-bold ${mobileStep === step ? 'bg-[#1b2d4f] text-white' : mobileStep > step ? 'bg-[#b8913a] text-white' : 'bg-stone-200 text-stone-500'}`}>{step}</span><span className={`text-[12px] font-semibold ${mobileStep === step ? 'text-[#1b2d4f]' : 'text-stone-500'}`}>{label}</span></div>{step < 3 && <span className={`mt-4 h-px flex-1 ${mobileStep > step ? 'bg-[#b8913a]' : 'bg-stone-300'}`} />}</React.Fragment>; })}
+      </div>
+
+      {videos.length === 0 ? <>
+        <div className="text-center"><h1 className="font-display text-2xl font-bold text-[#1b2d4f]">フォームを振り返ろう</h1><p className="mt-1 text-sm text-stone-600">稽古の動画を選んでください</p></div>
+        <section className="overflow-hidden rounded-2xl border border-[#ded3c1] bg-white shadow-sm">
+          <div className="relative h-44 overflow-hidden bg-[radial-gradient(ellipse_at_center,#f1dfb6_0%,#f8f1e3_58%,#fff_100%)]">
+            <Film className="absolute left-7 top-1/2 h-14 w-14 -translate-y-1/2 text-[#b8913a]/70" />
+            <img src={kendokaRight} alt="" aria-hidden className="adult-only absolute -right-6 bottom-0 h-40 w-auto" />
+            <img src={kendokaKids} alt="" aria-hidden className="kids-only absolute right-2 bottom-0 h-36 w-auto" />
+          </div>
+          <div className="p-5"><h2 className="font-display text-lg font-bold text-[#1b2d4f]">全身が映った動画がおすすめ</h2><p className="mt-1 text-sm leading-relaxed text-stone-600">正面・横からの映像があると、より正確に分析できます。</p>
+            <input ref={mobileFileRef} type="file" accept="video/mp4,video/*" multiple onChange={handleFileSelect} className="hidden" />
+            <button type="button" onClick={() => mobileFileRef.current?.click()} className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#1b2d4f] px-4 text-sm font-bold text-white"><Video className="h-5 w-5" />動画を選ぶ</button>
+            <button type="button" onClick={() => setTipsOpen(true)} className="mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border border-[#1b2d4f] bg-white px-4 text-sm font-bold text-[#1b2d4f]"><BookOpen className="h-5 w-5" />撮影のポイント</button>
+          </div>
+        </section>
+        <section className="rounded-xl border border-[#ded3c1] bg-white p-4"><div className="flex gap-3"><Info className="mt-0.5 h-5 w-5 shrink-0 text-[#b8913a]" /><div><h2 className="text-sm font-bold text-[#1b2d4f]">動画を送信する前に</h2><p className="mt-1 text-sm text-stone-600">映っている方の同意を確認してください。</p><button type="button" onClick={() => setHandlingOpen(true)} className="mt-1 min-h-11 text-left text-sm font-semibold text-[#76591f]">動画の取り扱いについて <span aria-hidden>›</span></button></div></div></section>
+        <p className="flex items-center justify-center gap-1.5 text-sm text-stone-500"><Info className="h-4 w-4" />AIの分析は練習の参考情報です。</p>
+      </> : <>
+        <div className="flex items-center justify-between"><button type="button" onClick={resetMobileVideos} disabled={analyzing} className="flex min-h-11 items-center gap-1 text-sm font-semibold text-[#1b2d4f]"><ArrowLeft className="h-4 w-4" />動画選択へ</button><span className="text-sm text-stone-500">{videos.length}件</span></div>
+        {analyzing && <div className="rounded-xl border border-[#d9c38d] bg-[#fffaf0] p-4 text-center"><Loader2 className="mx-auto h-7 w-7 animate-spin text-[#1b2d4f]" /><p className="mt-2 text-sm font-bold text-[#1b2d4f]">{analyzeStatus || '分析を準備しています…'}</p></div>}
+        {playerName && <div className="rounded-lg border border-[#ded3c1] bg-white p-3 text-sm text-stone-700">選手：<b>{playerName}</b>さん <button type="button" onClick={unselectPlayer} disabled={analyzing} className="ml-2 min-h-11 text-[#76591f] underline">選択を外す</button></div>}
+        <section className="space-y-4 rounded-xl border border-[#ded3c1] bg-white p-4 shadow-sm">
+          {videos.map((video) => { const picked = targets[video.id] || []; return <div key={video.id} className="space-y-3 border-b border-stone-100 pb-4 last:border-0 last:pb-0"><Input value={video.title} onChange={(e) => setVideoTitle(video.id, e.target.value)} placeholder="名前・タイトル" className="h-11 bg-white" /><SkeletonVideoPlayer videoUrl={video.url} label={video.title} skeletonData={skeletonData[video.id]} selectable markers={picked} onPick={(point) => handlePick(video.id, point)} /><p className="text-sm leading-relaxed text-stone-600">動画をタップして分析する選手を選択（最大2人）。未選択なら自動判定します。</p><div className="flex justify-end"><button type="button" onClick={() => removeVideo(video.id)} disabled={analyzing} className="flex min-h-11 items-center gap-1 text-sm text-red-600"><X className="h-4 w-4" />この動画を外す</button></div></div>; })}
+        </section>
+        <section className="grid grid-cols-2 gap-3 rounded-xl border border-[#ded3c1] bg-white p-4"><div><label className="mb-1 block text-sm font-semibold text-stone-700">年齢区分</label><Select value={ageCategory} onValueChange={setAgeCategory}><SelectTrigger className="h-11"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="adult">大人</SelectItem><SelectItem value="child">子供</SelectItem></SelectContent></Select></div><div><label className="mb-1 block text-sm font-semibold text-stone-700">技</label><Select value={technique} onValueChange={setTechnique}><SelectTrigger className="h-11"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">選択しない</SelectItem><SelectItem value="men">面</SelectItem><SelectItem value="kote">小手</SelectItem><SelectItem value="do">胴</SelectItem><SelectItem value="tsuki">突き</SelectItem></SelectContent></Select></div></section>
+        <details className="rounded-xl border border-[#ded3c1] bg-white" open={advancedOpen} onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-sm font-bold text-[#1b2d4f] [&::-webkit-details-marker]:hidden">くわしい設定（任意）<span>⌄</span></summary><div className="space-y-3 border-t border-stone-100 p-4"><PoseModelSelector /><MentalCheckCard key={`mobile-m${cardsKey}`} onChange={handleMentalChange} onKokoro={setKokoro} /><FitnessTestCard key={`mobile-f${cardsKey}`} onChange={setFitness} /></div></details>
+        <Button onClick={() => startAnalysis()} disabled={analyzing} className="min-h-12 w-full whitespace-normal rounded-lg bg-[#1b2d4f] text-base font-bold text-white hover:bg-[#13213b]">{analyzing ? <><Loader2 className="mr-2 h-5 w-5 animate-spin" />分析中…</> : '分析をはじめる'}</Button>
+      </>}
+      <ShootingTipsSheet open={tipsOpen} onClose={() => setTipsOpen(false)} />
+      {handlingOpen && <div className="fixed inset-0 z-[80]"><button type="button" className="absolute inset-0 bg-black/40" onClick={() => setHandlingOpen(false)} aria-label="動画の取り扱いを閉じる" /><section role="dialog" aria-modal="true" aria-label="動画の取り扱い" className="absolute inset-x-0 bottom-0 rounded-t-2xl bg-[#fbf8f2] px-5 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"><div className="flex items-center justify-between"><h2 className="font-display text-xl font-bold text-[#1b2d4f]">動画の取り扱い</h2><button type="button" onClick={() => setHandlingOpen(false)} className="grid h-11 w-11 place-items-center" aria-label="閉じる"><X className="h-5 w-5" /></button></div><ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed text-stone-700"><li>姿勢解析サーバーが利用できる場合、動画は骨格抽出のためだけに一時送信され、処理後に一時ファイルを削除します。</li><li>サーバーを利用できない場合は、この端末のブラウザ内で骨格を抽出します。</li><li>元の動画ファイルと骨格データは、この端末内に保存します。</li><li>分析スコアや選手情報はアカウントに保存され、共有対象のご家族・管理者・担当スタッフが確認できます。</li></ul></section></div>}
+    </div>}
+
+    {!usePhoneLayout && <div className="phone-desktop-only max-w-5xl mx-auto h-full hidden flex-col md:flex">
       <div className="mb-3">
         <h1 className="text-xl font-bold text-stone-900">動画アップロード</h1>
         <p className="text-stone-500 text-xs">動画から骨格を抽出し、ブラウザ内でAIが心技体を分析します（動画はこの端末内に保存）</p>
@@ -410,6 +471,6 @@ export default function VideoUpload() {
           </div>
         </details>
       </div>
-    </div>
-  );
+    </div>}
+  </>);
 }

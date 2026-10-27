@@ -2,12 +2,71 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --mobile-tab-height: 64px;
+  --mobile-safe-bottom: env(safe-area-inset-bottom);
+}
+html[data-os="android"] { --mobile-safe-bottom: max(env(safe-area-inset-bottom), 8px); }
+.mobile-sheet-layer {
+  bottom: calc(var(--mobile-tab-height) + var(--mobile-safe-bottom)) !important;
+  max-height: calc(100dvh - var(--mobile-tab-height) - var(--mobile-safe-bottom));
+}
+.mobile-more-sheet {
+  max-height: calc(100dvh - 56px - env(safe-area-inset-top) - var(--mobile-tab-height) - var(--mobile-safe-bottom));
+  overflow-y: auto;
+}
+.mobile-tab-bar {
+  position: fixed !important;
+  bottom: 0 !important;
+  z-index: 100 !important;
+  transform: translateZ(0);
+}
+
+/* Phone shells stay mobile in landscape even after crossing Tailwind's md width. */
+html.is-phone .mobile-header { display: block !important; }
+html.is-phone .desktop-header { display: none !important; }
+html.is-phone .app-header { padding-top: env(safe-area-inset-top) !important; }
+html.is-phone .app-side { display: none !important; }
+html.is-phone main { padding-left: 0 !important; }
+html.is-phone .app-content { padding-bottom: calc(var(--mobile-tab-height) + var(--mobile-safe-bottom) + 1.5rem) !important; }
+html.is-phone .mobile-tab-bar { display: grid !important; }
+html.is-phone .mobile-sheet-layer { display: block !important; }
+html.is-phone .phone-mobile-only { display: block !important; }
+html.is-phone .phone-desktop-only { display: none !important; }
+html.is-phone .chat-widget.flex { display: flex !important; }
+html.is-phone .chat-widget.hidden { display: none !important; }
+html.is-phone .chat-widget {
+  right: 0.75rem !important;
+  bottom: calc(var(--mobile-tab-height) + var(--mobile-safe-bottom) + 0.5rem + var(--chat-keyboard-inset, 0px)) !important;
+  gap: 0.5rem !important;
+}
+html.is-phone .chat-widget > [role="dialog"] {
+  width: calc(100vw - 1.5rem) !important;
+  height: min(600px, calc(var(--chat-viewport-height, 100dvh) - 10rem - env(safe-area-inset-bottom))) !important;
+}
+html.is-phone .chat-fab {
+  width: 3rem !important;
+  height: 3rem !important;
+  padding: 0 !important;
+  gap: 0 !important;
+}
+html.is-phone .chat-fab > span:last-child { display: none !important; }
+html.is-phone .app-bg { background: #f6f1e7 !important; }
+html.is-phone .app-header { background-color: rgba(246, 241, 231, 0.96) !important; }
+html.is-phone .app-content :is(.text-xs, [class*="text-[10px]"], [class*="text-[11px]"], [class*="text-[12px]"]) { font-size: 14px !important; }
+html.is-phone .app-content button { min-height: 44px; }
+html.is-phone #mobile-more-sheet .theme-btn { min-height: 44px; }
+html.is-phone[data-os="ios"] :is(.app-content, .chat-widget) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea),
+html.is-phone[data-os="ios"] :is(input#email, input#password) { font-size: 16px !important; }
+
 /* Mobile application shell: readable copy and finger-sized controls. Print and md+ stay unchanged. */
 @media (max-width: 767px) {
-  .app-content :is(.text-xs, [class*="text-[10px]"], [class*="text-[11px]"]) { font-size: 14px !important; }
+  .app-bg { background: #f6f1e7 !important; }
+  .app-header { background-color: rgba(246, 241, 231, 0.96) !important; }
+  .app-content :is(.text-xs, [class*="text-[10px]"], [class*="text-[11px]"], [class*="text-[12px]"]) { font-size: 14px !important; }
   .app-content button { min-height: 44px; }
   #mobile-more-sheet .theme-btn { min-height: 44px; }
-  html[data-os="android"] .mobile-tab-bar { padding-bottom: max(env(safe-area-inset-bottom), 8px); }
+  html[data-os="android"] .mobile-tab-bar { padding-bottom: var(--mobile-safe-bottom); }
   html[data-os="ios"] :is(.app-content, .chat-widget) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea),
   html[data-os="ios"] :is(input#email, input#password) { font-size: 16px !important; }
 }

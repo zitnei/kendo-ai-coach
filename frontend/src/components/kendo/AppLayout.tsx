@@ -1,8 +1,9 @@
 import React, { Suspense, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { ROLE_LABEL } from '@/lib/api';
-import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, ClipboardList, ShieldCheck, House, BookOpen, ArrowLeft, MoreHorizontal, X } from 'lucide-react';
+import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, ClipboardList, ShieldCheck, House, BookOpen, ArrowLeft, MoreHorizontal, X, Settings } from 'lucide-react';
 import ThemePicker from '@/components/kendo/ThemePicker';
 import { useTheme } from '@/lib/theme';
 import { Button } from '@/components/ui/button';
@@ -36,6 +37,7 @@ export default function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [moreSettingsOnly, setMoreSettingsOnly] = useState(false);
   // デザイン（元の色・金・黒・加賀五彩）。全ページ共通。この端末に覚えておく
   const [theme, setTheme] = useTheme();
   // こどもモード（小学生向けのかわいい見た目）。色のテーマとは別のスイッチで、こどもモードでも色を選べる
@@ -45,8 +47,8 @@ export default function AppLayout() {
   const handleLogout = () => logout(true);
   // 立場で出し分ける項目は、その立場の人にだけ出す（中身の守りはサーバー側で行う）
   const navItems = NAV_ITEMS.filter((i) => !i.roles || (user && i.roles.includes(user.role)));
-  const mobileMainPaths = new Set(['/home', '/upload', '/analyses', '/players']);
-  const mobileMainOrder = ['/home', '/upload', '/analyses', '/players'];
+  const mobileMainPaths = new Set(['/home', '/upload', '/analyses', '/reference-videos']);
+  const mobileMainOrder = ['/home', '/upload', '/analyses', '/reference-videos'];
   const mobileMainItems = mobileMainOrder.flatMap((path) => navItems.filter((item) => item.path === path));
   const mobileMoreItems = navItems.filter((item) => !mobileMainPaths.has(item.path));
   const isPathActive = (path: string) => location.pathname === path || (path !== '/home' && location.pathname.startsWith(`${path}/`));
@@ -55,8 +57,9 @@ export default function AppLayout() {
     if (typeof historyIndex === 'number' && historyIndex > 0) navigate(-1);
     else navigate('/home');
   };
-  const openMore = () => {
+  const openMore = (settingsOnly = false) => {
     if (moreOpen) return;
+    setMoreSettingsOnly(settingsOnly);
     window.history.pushState({ ...window.history.state, mobileMoreSheet: true }, '');
     setMoreOpen(true);
   };
@@ -78,27 +81,38 @@ export default function AppLayout() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+  const pageTitle = location.pathname === '/upload' ? '動画分析'
+    : location.pathname === '/analyses' ? '成長の記録'
+    : location.pathname.startsWith('/analysis/') ? '分析結果'
+    : location.pathname === '/reference-videos' ? '教材'
+    : navItems.find((item) => isPathActive(item.path))?.label || '剣道AIコーチ';
 
   return (
     <div className="app-bg min-h-screen bg-gradient-to-b from-[#f7f2e8] via-[#f4efe4] to-[#efe6d4]">
       {/* Top bar */}
       <header className="app-header sticky top-0 z-50 bg-[#f6f1e7]/85 backdrop-blur-lg border-b border-[#e3dac7] pt-[env(safe-area-inset-top)] md:pt-0">
-        <div className="flex items-center justify-between h-14 px-3 sm:px-6">
-          {location.pathname !== '/home' ? (
-            <button type="button" onClick={goBack} className="md:hidden inline-flex min-h-11 min-w-11 items-center gap-1 text-sm font-semibold text-stone-700" aria-label="前の画面に戻る">
-              <ArrowLeft className="h-5 w-5" /><span>戻る</span>
-            </button>
-          ) : <span className="md:hidden w-11" aria-hidden="true" />}
+        <div className="mobile-header md:hidden">
+          <div className="relative flex h-14 items-center justify-between px-3">
+            {location.pathname === '/home' ? (
+              <Link to="/home" className="flex min-w-0 items-center gap-2"><img src={logo} alt="" className="h-8 w-auto" /><span className="truncate font-display text-base font-bold text-[#1b2d4f]">剣道AIコーチ</span></Link>
+            ) : (
+              <><button type="button" onClick={goBack} className="grid h-11 w-11 place-items-center text-[#1b2d4f]" aria-label="前の画面に戻る"><ArrowLeft className="h-6 w-6" /></button><h1 className="pointer-events-none absolute inset-x-14 text-center font-display text-base font-bold text-[#1b2d4f]">{pageTitle}</h1></>
+            )}
+            <button type="button" onClick={() => openMore(true)} className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-[#1b2d4f]" aria-label="設定を開く"><Settings className="h-5 w-5" /></button>
+          </div>
+          {location.pathname === '/home' && <div className="px-3 pb-3"><div role="group" aria-label="表示モード" className="grid grid-cols-2 rounded-lg bg-[#e9e1d2] p-1 text-sm font-bold"><button type="button" onClick={() => setKids(false)} aria-pressed={!kids} className={`min-h-11 rounded-md ${!kids ? 'bg-[#1b2d4f] text-white shadow-sm' : 'text-stone-600'}`}>おとな</button><button type="button" onClick={() => setKids(true)} aria-pressed={kids} className={`min-h-11 rounded-md ${kids ? 'bg-[#1b2d4f] text-white shadow-sm' : 'text-stone-600'}`}>こども</button></div></div>}
+        </div>
+        <div className="desktop-header hidden h-14 items-center justify-between px-6 md:flex">
           <Link to="/home" className="flex items-center gap-2 min-w-0">
-            {kids && <Kenta className="kids-mascot hidden md:block h-11 w-11 shrink-0" />}
-            <img src={logo} alt="剣道AIコーチ" className="h-7 md:h-9 w-auto shrink-0" />
-            <span className="font-display font-bold text-sm md:text-lg tracking-wide text-stone-800 truncate">
-              <span className="md:hidden">剣道コーチ</span><span className="hidden md:inline">剣道AIコーチ</span>
+            {kids && <Kenta className="kids-mascot h-11 w-11 shrink-0" />}
+            <img src={logo} alt="剣道AIコーチ" className="h-9 w-auto shrink-0" />
+            <span className="font-display font-bold text-lg tracking-wide text-stone-800 truncate">
+              <span>剣道AIコーチ</span>
               <span className="ml-1 sm:ml-1.5 text-[10px] sm:text-xs font-normal text-brand-600/70 align-middle">ver10.26</span>
             </span>
           </Link>
 
-          <div className="hidden md:flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             {user && (
               <span className="hidden sm:inline text-xs text-stone-500 mr-1" title={user.email}>
                 {user.name || user.email}（{ROLE_LABEL[user.role]}）
@@ -164,32 +178,41 @@ export default function AppLayout() {
         </div>
       </main>
 
-      <nav aria-label="メインメニュー" className="mobile-tab-bar fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-stone-200 bg-white/95 px-1 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_18px_rgba(0,0,0,0.08)] backdrop-blur-md md:hidden">
+      {createPortal(<><nav aria-label="メインメニュー" className="mobile-tab-bar fixed inset-x-0 bottom-0 z-[100] grid grid-cols-5 border-t border-stone-200 bg-white/95 px-1 pb-[var(--mobile-safe-bottom)] shadow-[0_-4px_18px_rgba(0,0,0,0.08)] backdrop-blur-md md:hidden">
         {mobileMainItems.map((item) => {
           const Icon = item.icon;
-          const active = isPathActive(item.path);
-          const shortLabel = item.path === '/upload' ? (kids ? 'どうが' : '動画') : item.path === '/analyses' ? (kids ? 'けっか' : '分析') : item.path === '/players' ? (kids ? 'せんしゅ' : '選手') : (kids ? 'ホーム' : item.label);
-          return <Link key={item.path} to={item.path} className={`flex min-h-[64px] flex-col items-center justify-center gap-0.5 px-1 text-[12px] font-semibold ${active ? 'text-brand-700' : 'text-stone-500'}`} aria-current={active ? 'page' : undefined}><Icon className="h-5 w-5" /><span>{shortLabel}</span></Link>;
+          const active = isPathActive(item.path) || (item.path === '/upload' && location.pathname.startsWith('/analysis/'));
+          const shortLabel = item.path === '/upload' ? '分析' : item.path === '/analyses' ? '記録' : item.path === '/reference-videos' ? '教材' : 'ホーム';
+          return <Link key={item.path} to={item.path} onClick={moreOpen ? closeMoreForNavigation : undefined} className="flex min-h-[var(--mobile-tab-height)] items-center justify-center px-1 text-[12px] font-semibold" aria-current={active ? 'page' : undefined}><span className={`flex min-w-[54px] flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1.5 ${active ? 'bg-[#efe3c9] text-[#684d1c]' : 'text-stone-500'}`}><Icon className="h-5 w-5" /><span>{shortLabel}</span></span></Link>;
         })}
-        <button type="button" onClick={openMore} className={`flex min-h-[64px] flex-col items-center justify-center gap-0.5 px-1 text-[12px] font-semibold ${moreOpen || mobileMoreItems.some((item) => isPathActive(item.path)) ? 'text-brand-700' : 'text-stone-500'}`} aria-expanded={moreOpen} aria-controls="mobile-more-sheet"><MoreHorizontal className="h-5 w-5" /><span>{kids ? 'そのほか' : 'その他'}</span></button>
+        <button type="button" onClick={() => moreOpen ? closeMore() : openMore(false)} className="flex min-h-[var(--mobile-tab-height)] items-center justify-center px-1 text-[12px] font-semibold" aria-expanded={moreOpen} aria-controls="mobile-more-sheet"><span className={`flex min-w-[54px] flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1.5 ${moreOpen || mobileMoreItems.some((item) => isPathActive(item.path)) ? 'bg-[#efe3c9] text-[#684d1c]' : 'text-stone-500'}`}><MoreHorizontal className="h-5 w-5" /><span>その他</span></span></button>
       </nav>
 
       {moreOpen && (
-        <div className="fixed inset-0 z-[70] md:hidden" role="presentation">
+        <div
+          className="mobile-sheet-layer fixed inset-x-0 top-0 z-[90] md:hidden"
+          style={{ bottom: 'calc(var(--mobile-tab-height) + var(--mobile-safe-bottom))' }}
+          role="presentation">
           <button type="button" className="absolute inset-0 bg-black/40" onClick={closeMore} aria-label="その他メニューを閉じる" />
-          <section id="mobile-more-sheet" role="dialog" aria-modal="true" aria-label="その他のメニュー" className="absolute inset-x-0 bottom-0 max-h-[min(82dvh,720px)] overflow-y-auto rounded-t-2xl bg-[#fbf8f2] px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl">
-            <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-bold text-stone-900">{kids ? 'そのほかの メニュー' : 'その他'}</h2><button type="button" onClick={closeMore} className="grid h-11 w-11 place-items-center rounded-lg text-stone-600" aria-label="閉じる"><X className="h-5 w-5" /></button></div>
-            <nav className="grid grid-cols-2 gap-2">
+          <section
+            id="mobile-more-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="その他のメニュー"
+            style={{ maxHeight: `calc(100dvh - ${location.pathname === '/home' ? '120px' : '56px'} - env(safe-area-inset-top) - var(--mobile-tab-height) - var(--mobile-safe-bottom))` }}
+            className="mobile-more-sheet absolute inset-x-0 bottom-0 overflow-y-auto overscroll-contain rounded-t-2xl bg-[#fbf8f2] px-4 pb-4 pt-3 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-bold text-stone-900">{moreSettingsOnly ? '設定' : kids ? 'そのほかの メニュー' : 'その他'}</h2><button type="button" onClick={closeMore} className="grid h-11 w-11 place-items-center rounded-lg text-stone-600" aria-label="閉じる"><X className="h-5 w-5" /></button></div>
+            {!moreSettingsOnly && <nav className="grid grid-cols-2 gap-2">
               {mobileMoreItems.map((item) => { const Icon = item.icon; const active = isPathActive(item.path); return <Link key={item.path} to={item.path} onClick={closeMoreForNavigation} className={`flex min-h-12 items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold ${active ? 'border-brand-400 bg-brand-50 text-brand-800' : 'border-stone-200 bg-white text-stone-700'}`}><Icon className="h-5 w-5 shrink-0" /><span className="leading-snug">{kids ? item.kid : item.label}</span></Link>; })}
-            </nav>
+            </nav>}
             <div className="mt-5 space-y-4 border-t border-stone-200 pt-4">
               <div><p className="mb-2 text-sm font-semibold text-stone-700">表示モード</p><div role="group" aria-label="表示モード" className="kids-toggle flex w-full rounded-lg border border-[#ddd2bf] bg-white p-1 text-sm font-bold"><button type="button" onClick={() => setKids(false)} aria-pressed={!kids} className={`min-h-11 flex-1 rounded-md ${!kids ? 'bg-stone-800 text-white' : 'text-stone-600'}`}>おとな</button><button type="button" onClick={() => setKids(true)} aria-pressed={kids} className={`min-h-11 flex-1 rounded-md ${kids ? 'kids-on' : 'text-stone-600'}`}>こども</button></div></div>
               <div className="flex min-h-11 items-center justify-between gap-3"><span className="text-sm font-semibold text-stone-700">デザイン</span><ThemePicker theme={theme} onChange={setTheme} /></div>
-              <button type="button" onClick={handleLogout} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-stone-300 bg-white text-sm font-semibold text-stone-700"><LogOut className="h-4 w-4" />ログアウト</button>
+              <button type="button" onClick={() => { closeMoreForNavigation(); handleLogout(); }} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-stone-300 bg-white text-sm font-semibold text-stone-700"><LogOut className="h-4 w-4" />ログアウト</button>
             </div>
           </section>
         </div>
-      )}
+      )}</>, document.body)}
 
       {/* 右下にいつもいるチャット（開く・閉じる） */}
       <ChatWidget />

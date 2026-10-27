@@ -1,6 +1,7 @@
 // 右下にいつもいるチャット。ボタンで開いたり閉じたりする（どの画面からでも聞ける）。
 // こどもモードは「けんたくん」、おとなは「AIチャット」。「AIチャット」の画面を開いているときは出さない。
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { MessageCircle, X, Maximize2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -37,8 +38,8 @@ export default function ChatWidget() {
   if (pathname === '/chat') return null;
   const title = kids ? 'けんたくんAI' : 'AIチャット';
 
-  return (
-    <div className="chat-widget fixed bottom-[calc(4rem+env(safe-area-inset-bottom)+0.5rem+var(--chat-keyboard-inset,0px))] right-3 z-[60] flex flex-col items-end gap-2 print:hidden md:bottom-4 md:right-4 md:gap-3">
+  return createPortal(
+    <div className={`chat-widget fixed bottom-[calc(4rem+env(safe-area-inset-bottom)+0.5rem+var(--chat-keyboard-inset,0px))] right-3 z-[60] flex-col items-end gap-2 print:hidden md:bottom-4 md:right-4 md:flex md:gap-3 ${pathname === '/home' ? 'hidden' : 'flex'}`}>
       {open && (
         <div role="dialog" aria-label={title}
           className="w-[calc(100vw-1.5rem)] max-w-[400px] h-[min(600px,calc(var(--chat-viewport-height,100dvh)-10rem-env(safe-area-inset-bottom)))] rounded-2xl border border-[#ddd2bf] bg-[#fbf8f2] shadow-2xl p-3 flex flex-col md:w-[calc(100vw-2rem)] md:h-[min(600px,calc(100dvh-7rem))]">
@@ -66,6 +67,6 @@ export default function ChatWidget() {
         {kids ? <Kenta className="w-10 h-10" /> : <span className="w-9 h-9 rounded-full bg-brand-600 flex items-center justify-center"><MessageCircle className="h-5 w-5" /></span>}
         <span className="hidden md:inline">{open ? '閉じる' : kids ? 'けんたくんに きく' : 'AIに質問'}</span>
       </button>
-    </div>
+    </div>, document.body
   );
 }
