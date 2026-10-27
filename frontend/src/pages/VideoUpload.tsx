@@ -33,6 +33,7 @@ type Point = { x: number; y: number };
 export default function VideoUpload() {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const [advancedOpen, setAdvancedOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 768);
   const [videos, setVideos] = useState<UploadVideo[]>([]); // { id, title, url, file }
   const [skeletonData, setSkeletonData] = useState<Record<string, Frame[]>>({}); // id -> frames
   const [targets, setTargets] = useState<Record<string, Point[]>>({}); // id -> [{x,y}...] タップで選んだ選手
@@ -266,11 +267,11 @@ export default function VideoUpload() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 min-h-0">
-        {/* Left: settings + drop zone */}
-        <section className="bg-white rounded-xl border border-stone-100 p-4 flex flex-col gap-3">
+        {/* Mobile first: the choices needed to start an analysis */}
+        <section className="bg-white rounded-xl border border-stone-100 p-4 flex flex-col gap-3 lg:col-start-1">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs text-stone-600 mb-1 block">年齢区分</label>
+              <label className="text-sm md:text-xs text-stone-600 mb-1 block">年齢区分</label>
               <Select value={ageCategory} onValueChange={setAgeCategory}>
                 <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -280,7 +281,7 @@ export default function VideoUpload() {
               </Select>
             </div>
             <div>
-              <label className="text-xs text-stone-600 mb-1 block">技</label>
+              <label className="text-sm md:text-xs text-stone-600 mb-1 block">技</label>
               <Select value={technique} onValueChange={setTechnique}>
                 <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -294,57 +295,50 @@ export default function VideoUpload() {
             </div>
           </div>
 
-          <PoseModelSelector />
-
-          <MentalCheckCard key={`m${cardsKey}`} onChange={handleMentalChange} onKokoro={setKokoro} />
-
-          <FitnessTestCard key={`f${cardsKey}`} onChange={setFitness} />
+          <div className="hidden space-y-3 md:block">
+            <PoseModelSelector />
+            <MentalCheckCard key={`desktop-m${cardsKey}`} onChange={handleMentalChange} onKokoro={setKokoro} />
+            <FitnessTestCard key={`desktop-f${cardsKey}`} onChange={setFitness} />
+          </div>
 
           <label className="border-2 border-dashed border-stone-200 rounded-xl flex items-center justify-center gap-3 cursor-pointer hover:border-brand-300 hover:bg-brand-50/30 transition-all py-10 flex-shrink-0">
             <Upload className="h-6 w-6 text-stone-300" />
             <div>
               <span className="text-sm font-medium text-stone-600">クリックして動画を選択</span>
-              <p className="text-xs text-stone-400">複数可・骨格サーバー起動時は数分の動画も可（未起動時は30秒程度を推奨）</p>
+              <p className="text-sm text-stone-500 md:text-xs md:text-stone-400">複数可・骨格サーバー起動時は数分の動画も可（未起動時は30秒程度を推奨）</p>
             </div>
             <input type="file" accept="video/mp4,video/*" multiple onChange={handleFileSelect} className="hidden" />
           </label>
 
-          <div className="text-xs text-stone-400 leading-relaxed">
+          <div className="hidden text-xs text-stone-400 leading-relaxed md:block">
             ※ 動画はサーバーに送信されず、この端末（ブラウザ）内だけで処理・保存されます。<br />
             ※ ログインすると分析結果（スコアや選手情報）がアカウントに保存され、ご家族と、管理者・担当のスタッフが見られます。<br />
             ※ ログインしていないときは、この端末内にだけ保存されます（後でログインすると引き継がれます）。<br />
             ※ 骨格は最大2人まで検出します（選手二人の動画も可）。<br />
-            ※ 参考資料：文部科学省「
-            <a href="https://www.mext.go.jp/a_menu/sports/stamina/03040901.htm"
-               target="_blank" rel="noreferrer"
-               className="text-brand-600 hover:underline">新体力テスト実施要項</a>
-            」
+            ※ 参考資料：文部科学省「<a href="https://www.mext.go.jp/a_menu/sports/stamina/03040901.htm" target="_blank" rel="noreferrer" className="text-brand-600 hover:underline">新体力テスト実施要項</a>」
           </div>
 
           {videos.length > 0 && (
-            <Button
-              onClick={() => startAnalysis()}
-              disabled={analyzing}
-              className="w-full gap-2 bg-brand-600 hover:bg-brand-700 mt-auto"
-              size="lg">
+            <Button onClick={() => startAnalysis()} disabled={analyzing} className="mt-auto hidden w-full gap-2 bg-brand-600 hover:bg-brand-700 md:flex" size="lg">
               {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {analyzing ? (analyzeStatus || '分析中...') : `${videos.length}件を骨格から分析する`}
             </Button>
           )}
+
         </section>
 
         {/* Right: added videos with skeleton */}
-        <section className="bg-white rounded-xl border border-stone-100 p-4 flex flex-col gap-3 min-h-0">
+        <section className="bg-white rounded-xl border border-stone-100 p-4 flex flex-col gap-3 min-h-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-stone-900">追加した動画</h2>
-            {videos.length > 0 && <span className="text-xs text-stone-400">{videos.length}件</span>}
+            {videos.length > 0 && <span className="text-sm text-stone-500 md:text-xs md:text-stone-400">{videos.length}件</span>}
           </div>
 
           {videos.length === 0 ? (
             <div className="flex-1 flex items-center justify-center">
               <div className="text-center text-stone-300">
                 <Film className="h-10 w-10 mx-auto mb-2" />
-                <p className="text-xs">選んだ動画がここに表示されます</p>
+                <p className="text-sm md:text-xs">選んだ動画がここに表示されます</p>
               </div>
             </div>
           ) : (
@@ -365,13 +359,13 @@ export default function VideoUpload() {
                     selectable
                     markers={picked}
                     onPick={(pt) => handlePick(video.id, pt)} />
-                  <p className="text-[11px] text-stone-500 px-1 leading-relaxed">
+                  <p className="text-sm text-stone-500 px-1 leading-relaxed md:text-[11px]">
                     👆 動画をタップして分析したい選手を選択（最大2人）。
                     {picked.length === 0
                       ? '未選択の場合は自動で選手を判定します。'
                       : <span className="text-brand-700 font-medium">{picked.length}人選択中</span>}
                     {picked.length > 0 && (
-                      <button onClick={() => clearTargets(video.id)} className="text-brand-600 hover:underline ml-1">選択解除</button>
+                      <button onClick={() => clearTargets(video.id)} className="min-h-11 text-brand-600 hover:underline ml-1">選択解除</button>
                     )}
                   </p>
                   <div className="flex items-center justify-between gap-2 px-1">
@@ -381,7 +375,7 @@ export default function VideoUpload() {
                       targets={picked}
                       onComplete={(data) => handleSkeletonExtracted(video.id, data)}
                       buttonLabel={skeletonData[video.id] ? '骨格を再抽出' : '骨格を抽出'} />
-                    <button onClick={() => removeVideo(video.id)} className="text-stone-400 hover:text-red-500 p-1">
+                    <button onClick={() => removeVideo(video.id)} aria-label={`${video.title}を削除`} className="grid h-11 w-11 place-items-center text-stone-400 hover:text-red-500">
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
@@ -390,7 +384,31 @@ export default function VideoUpload() {
               })}
             </div>
           )}
+          {videos.length > 0 && (
+            <Button onClick={() => startAnalysis()} disabled={analyzing} className="min-h-11 w-full gap-2 whitespace-normal bg-brand-600 text-center leading-snug hover:bg-brand-700 md:hidden" size="lg">
+              {analyzing ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : null}
+              {analyzing ? (analyzeStatus || '分析中...') : `${videos.length}件を骨格から分析する`}
+            </Button>
+          )}
         </section>
+
+        <details className="group rounded-xl border border-stone-200 bg-white md:hidden" open={advancedOpen} onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}>
+          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-bold text-stone-800 [&::-webkit-details-marker]:hidden">
+            くわしい設定（任意）<span className="text-stone-400 transition-transform group-open:rotate-180">⌄</span>
+          </summary>
+          <div className="space-y-3 border-t border-stone-100 p-4">
+            <PoseModelSelector />
+            <MentalCheckCard key={`m${cardsKey}`} onChange={handleMentalChange} onKokoro={setKokoro} />
+            <FitnessTestCard key={`f${cardsKey}`} onChange={setFitness} />
+            <div className="text-sm text-stone-500 leading-relaxed">
+              ※ 動画はサーバーに送信されず、この端末（ブラウザ）内だけで処理・保存されます。<br />
+              ※ ログインすると分析結果（スコアや選手情報）がアカウントに保存され、ご家族と、管理者・担当のスタッフが見られます。<br />
+              ※ ログインしていないときは、この端末内にだけ保存されます（後でログインすると引き継がれます）。<br />
+              ※ 骨格は最大2人まで検出します（選手二人の動画も可）。<br />
+              ※ 参考資料：文部科学省「<a href="https://www.mext.go.jp/a_menu/sports/stamina/03040901.htm" target="_blank" rel="noreferrer" className="text-brand-600 hover:underline">新体力テスト実施要項</a>」
+            </div>
+          </div>
+        </details>
       </div>
     </div>
   );

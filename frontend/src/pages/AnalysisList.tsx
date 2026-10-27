@@ -73,27 +73,27 @@ function PlayerResultCard({ player, data, onSelect }: { player: Player; data: Ka
         <div className="flex items-start justify-between gap-4 border-b border-stone-100 pb-4">
           <div className="min-w-0">
             <p className="truncate text-lg font-bold text-stone-900">{data.name || '名前なし'}</p>
-            <p className="mt-1 text-xs text-stone-500">骨格分析 {data.techniques.length}件</p>
+            <p className="mt-1 text-sm text-stone-500 md:text-xs">骨格分析 {data.techniques.length}件</p>
           </div>
           <div className="shrink-0 text-right">
-            <p className="text-[11px] font-medium text-stone-500">総合</p>
-            <p className="text-2xl font-bold text-brand-700">{score.total == null ? '—' : score.total}<span className="ml-0.5 text-xs font-medium text-stone-500">{score.total == null ? '' : '点'}</span></p>
+            <p className="text-sm font-medium text-stone-500 md:text-[11px]">総合</p>
+            <p className="text-2xl font-bold text-brand-700">{score.total == null ? '—' : score.total}<span className="ml-0.5 text-sm font-medium text-stone-500 md:text-xs">{score.total == null ? '' : '点'}</span></p>
           </div>
         </div>
         <dl className="grid grid-cols-3 divide-x divide-stone-100 py-4 text-center">
           {(['shin', 'gi', 'tai'] as const).map((key) => (
             <div key={key} className="px-1">
-              <dt className="text-xs font-semibold text-stone-600">{{ shin: '心', gi: '技', tai: '体' }[key]}</dt>
+              <dt className="text-sm font-semibold text-stone-600 md:text-xs">{{ shin: '心', gi: '技', tai: '体' }[key]}</dt>
               <dd className={`mt-1 text-sm font-bold ${byKey[key]?.score == null ? 'text-stone-400' : 'text-stone-900'}`}>{value(key)}</dd>
             </div>
           ))}
         </dl>
-        <div className="flex items-center justify-between border-t border-stone-100 pt-3 text-xs text-stone-500">
+        <div className="flex items-center justify-between gap-2 border-t border-stone-100 pt-3 text-sm text-stone-500 md:text-xs">
           <span>{data.fitness?.complete ? `体力評価 ${data.fitness.grade}` : '体力評価 未回答'}</span>
           <span>{updated > 0 ? `更新 ${new Date(updated).toLocaleDateString('ja-JP')}` : 'まだ記録がありません'}</span>
         </div>
       </div>
-      <Link to={href} target="_blank" rel="noreferrer" className="relative z-10 mt-3 inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline">
+      <Link to={href} target="_blank" rel="noreferrer" className="relative z-10 mt-3 inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline md:min-h-0 md:text-xs">
         別ページで開く／印刷 <ExternalLink className="h-3.5 w-3.5" />
       </Link>
     </div>
@@ -114,6 +114,7 @@ export default function AnalysisList() {
   const [resetOpen, setResetOpen] = useState(false);
   const [deleteWord, setDeleteWord] = useState('');
   const [resetting, setResetting] = useState(false);
+  const [presetOpen, setPresetOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 768);
   const karteRef = useRef<HTMLDivElement>(null);
   const selectPlayer = (playerId: string) => {
     setPlayerFilter(playerId);
@@ -359,11 +360,15 @@ export default function AnalysisList() {
         </DialogContent>
       </Dialog>
 
-      {/* 本格分析プリセット（小太郎/三郎/小次郎・骨格分析ボタンで解析） */}
-      <PresetAnalysisSection onDone={refresh} />
+      <div className="flex flex-col gap-6">
+        {/* 本格分析プリセット（モバイルでは通常の選手カードより後、初期状態は閉じる） */}
+        <details className="order-2 rounded-xl border border-stone-200 bg-white md:order-1 md:border-0 md:bg-transparent" open={presetOpen} onToggle={(event) => setPresetOpen(event.currentTarget.open)}>
+          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-bold text-stone-800 md:hidden [&::-webkit-details-marker]:hidden">サンプル 本格分析<span aria-hidden="true">⌄</span></summary>
+          <div className="border-t border-stone-100 p-3 md:border-0 md:p-0"><PresetAnalysisSection onDone={refresh} /></div>
+        </details>
 
-      {!loading && (
-        <section className="space-y-4 border-t border-stone-200 pt-7">
+        {!loading && (
+        <section className="order-1 space-y-4 border-t border-stone-200 pt-7 md:order-2">
           <div>
             <p className="text-xs font-semibold tracking-[0.16em] text-brand-700">選手ごとの記録</p>
             <h2 className="mt-1 text-xl font-bold text-stone-900">心・技・体のまとめ</h2>
@@ -389,7 +394,8 @@ export default function AnalysisList() {
             </details>
           )}
         </section>
-      )}
+        )}
+      </div>
 
       {selectedPlayer && (
         <section ref={karteRef} className="scroll-mt-4 rounded-2xl border border-[#d8cdbb] bg-[#faf8f4] p-4 sm:p-6">

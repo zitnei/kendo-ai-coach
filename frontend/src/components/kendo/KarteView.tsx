@@ -199,8 +199,8 @@ export default function KarteView({ playerId = '', name, embedded = false }: Kar
               right={techs.length ? `期間内 ${techs.length}件` : null} />
             {latest ? (
               <>
-                <p className="text-xs text-stone-500 mb-1.5">動画</p>
-                <div className="grid grid-cols-3 gap-2">
+                <p className="text-sm text-stone-500 mb-1.5 md:text-xs">動画</p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {techs.slice(0, 3).map((t) => <VideoTile key={t.analysis.id} row={t} />)}
                 </div>
                 <CoachBox note={`${fmtDate(latest.date)} の分析より。`
@@ -244,7 +244,7 @@ export default function KarteView({ playerId = '', name, embedded = false }: Kar
               <>
                 <FitnessResultSection fitness={data.fitness} aiComment={data.fitnessComment} />
                 {!data.fitnessComment && (
-                  <p className="text-[11px] text-stone-400 mt-1">この記録のときのAIコメントは無いため、アプリの決まった文章を出しています。</p>
+                  <p className="text-sm text-stone-500 mt-1 md:text-[11px] md:text-stone-400">この記録のときのAIコメントは無いため、アプリの決まった文章を出しています。</p>
                 )}
               </>
             )}
@@ -286,7 +286,7 @@ export default function KarteView({ playerId = '', name, embedded = false }: Kar
                 <span className="text-xs text-stone-400"> / 100</span>
               </p>
               {sgt.missing.length > 0 && (
-                <p className="text-[11px] text-stone-500 mb-3">送られた {sgt.categories.filter((c) => c.score != null).map((c) => c.kanji).join('・')} から出しています。</p>
+                <p className="text-sm text-stone-500 mb-3 md:text-[11px]">送られた {sgt.categories.filter((c) => c.score != null).map((c) => c.kanji).join('・')} から出しています。</p>
               )}
               <CoachBox note={aiOverall ? 'この文章はAIが書いています（点数は上のとおり）。' : aiLoading ? undefined : 'AIの文章が作れなかったため、アプリの決まった文章を出しています。'}>
                 {aiLoading && !aiOverall

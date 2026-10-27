@@ -2,6 +2,16 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Mobile application shell: readable copy and finger-sized controls. Print and md+ stay unchanged. */
+@media (max-width: 767px) {
+  .app-content :is(.text-xs, [class*="text-[10px]"], [class*="text-[11px]"]) { font-size: 14px !important; }
+  .app-content button { min-height: 44px; }
+  #mobile-more-sheet .theme-btn { min-height: 44px; }
+  html[data-os="android"] .mobile-tab-bar { padding-bottom: max(env(safe-area-inset-bottom), 8px); }
+  html[data-os="ios"] :is(.app-content, .chat-widget) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea),
+  html[data-os="ios"] :is(input#email, input#password) { font-size: 16px !important; }
+}
+
 @layer base {
   :root {
     --background: 42 36% 95%;
@@ -318,6 +328,14 @@ html[data-kids] .app-nav svg { color: var(--kc); }
 html[data-kids] .app-nav:hover { transform: translateY(-2px) rotate(-1deg); }
 html[data-kids] .app-nav.is-active { background: var(--kc) !important; color: #fff !important; }
 html[data-kids] .app-nav.is-active svg { color: #fff; animation: kids-wiggle 1.4s ease-in-out infinite; }
+
+/* 下部タブは左レールの虹色ルールを受けず、読みやすい固定ナビとして保つ */
+html[data-kids] .mobile-tab-bar {
+  background: rgba(255, 253, 245, 0.97) !important;
+  border-top: 3px solid #ffd84d !important;
+}
+html[data-kids] .mobile-tab-bar a,
+html[data-kids] .mobile-tab-bar button { border-radius: 12px; }
 
 /* 中身: 見出しはピンク、カードはまるく太いふち、ボタンはまるいキャンディ色 */
 html[data-kids] .app-content h1 { color: #ff5c8a !important; }
