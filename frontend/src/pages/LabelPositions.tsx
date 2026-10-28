@@ -34,11 +34,14 @@ export default function LabelPositions() {
   const [showSkeleton, setShowSkeleton] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [displayTime, setDisplayTime] = useState(0);
+  const [quickMode, setQuickMode] = useState(false);
+  const [autoAdvance, setAutoAdvance] = useState(true);
   const displayTimeRef = useRef(0);
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const current = times[index] ?? 0;
+  const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!labeler.trim() && user && (user.role === 'admin' || user.role === 'staff')) setLabeler(user.name || user.full_name || '');
@@ -111,14 +114,49 @@ export default function LabelPositions() {
       manifest: { sha256, bytes: videoFile.size, duration: v.duration, width: v.videoWidth, height: v.videoHeight,
         avg_fps: avgFps, fps_source: avgFps == null ? 'unknown' : 'measured', time_base: 'browser_currentTime_sec' }, anchors: [], items: {}, worklist: work, labeler: labeler.trim(), tool: 'web' };
     const prev = loadDraft<PositionLabels>(`positions:${videoFile.name}:${labeler.trim()}`);
-    setData(prev?.manifest?.sha256 === sha256 ? prev : fresh); setTimes(work); setHashProgress(1); setMessage('');
+    const restored = prev?.manifest?.sha256 === sha256 ? prev : fresh;
+    const restoredTimes = restored.worklist?.length ? restored.worklist : work;
+    const boxesComplete = restoredTimes.length > 0 && restoredTimes.every((t) => {
+      const row = restored.items[keyOf(t)]; return Boolean(row?.p1?.box && row?.p2?.box);
+    });
+    const fieldsMissing = restoredTimes.some((t) => {
+      const row = restored.items[keyOf(t)]; return !row?.maai || !row?.center;
+    });
+    const firstMissing = restoredTimes.findIndex((t) => { const row = restored.items[keyOf(t)]; return !row?.maai || !row?.center; });
+    setData(restored); setTimes(restoredTimes); setIndex(boxesComplete && fieldsMissing ? Math.max(0, firstMissing) : 0); setQuickMode(boxesComplete && fieldsMissing); setHashProgress(1); setMessage('');
   };
+  const frameComplete = (row: PositionLabels['items'][string] | undefined) => Boolean(row?.p1 && row?.p2 && row.maai && row.center);
+  const missingFieldIndices = useMemo(() => data ? times.reduce<number[]>((all, t, i) => {
+    const row = data.items[keyOf(t)]; if (!row?.maai || !row?.center) all.push(i); return all;
+  }, []) : [], [data, times]);
+  const goToNext = useCallback((from: number, quick = quickMode) => {
+    if (quick) {
+      const next = missingFieldIndices.find((i) => i > from) ?? missingFieldIndices.find((i) => i < from);
+      if (next != null) setIndex(next);
+    } else setIndex((i) => Math.min(times.length - 1, i + 1));
+  }, [missingFieldIndices, quickMode, times.length]);
+  const goToPrevious = useCallback((from: number) => {
+    if (quickMode) {
+      const previous = [...missingFieldIndices].reverse().find((i) => i < from) ?? [...missingFieldIndices].reverse().find((i) => i > from);
+      if (previous != null) setIndex(previous);
+    } else setIndex((i) => Math.max(0, i - 1));
+  }, [missingFieldIndices, quickMode]);
+  const scheduleAdvance = useCallback((row: PositionLabels['items'][string]) => {
+    const ready = quickMode ? Boolean(row.maai && row.center) : autoAdvance && frameComplete(row);
+    if (!ready) return;
+    if (advanceTimer.current) clearTimeout(advanceTimer.current);
+    const from = index;
+    advanceTimer.current = setTimeout(() => goToNext(from), 250);
+  }, [autoAdvance, goToNext, index, quickMode]);
+  useEffect(() => () => { if (advanceTimer.current) clearTimeout(advanceTimer.current); }, []);
   const setPerson = (status: PositionStatus, box?: PositionBox) => {
-    setData((d) => d ? { ...d, items: { ...d.items, [keyOf(current)]: {
-      p1: d.items[keyOf(current)]?.p1 || { status: 'unsure' }, p2: d.items[keyOf(current)]?.p2 || { status: 'unsure' },
-      [who]: { status, ...(box ? { box } : {}) },
-    } } } : d);
-    if (who === 'p1') setWho('p2'); else { setWho('p1'); setIndex((i) => Math.min(times.length - 1, i + 1)); }
+    setData((d) => {
+      if (!d) return d;
+      const row = { ...d.items[keyOf(current)], p1: d.items[keyOf(current)]?.p1 || { status: 'unsure' as const }, p2: d.items[keyOf(current)]?.p2 || { status: 'unsure' as const },
+        [who]: { status, ...(box ? { box } : {}) } };
+      scheduleAdvance(row); return { ...d, items: { ...d.items, [keyOf(current)]: row } };
+    });
+    setWho(who === 'p1' ? 'p2' : 'p1');
   };
   const pointer = (e: React.PointerEvent<HTMLCanvasElement>, end = false) => {
     const r = e.currentTarget.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
@@ -133,26 +171,36 @@ export default function LabelPositions() {
     setData({ ...data, anchors: [...data.anchors.filter((a) => Math.abs(a.t - current) > .01), { t: current, p1: item.p1.box, p2: item.p2.box }] });
     setMessage('このコマを本人確認の基準にしました');
   };
-  const setFrameField = (field: 'maai' | 'center', value: string) => setData(d => d ? ({ ...d, items: { ...d.items, [keyOf(current)]: {
-    ...d.items[keyOf(current)], p1: d.items[keyOf(current)]?.p1 || { status: 'unsure' }, p2: d.items[keyOf(current)]?.p2 || { status: 'unsure' }, [field]: value,
-  } } } as PositionLabels) : d);
+  const setFrameField = (field: 'maai' | 'center', value: string) => setData(d => {
+    if (!d) return d;
+    const row = { ...d.items[keyOf(current)], p1: d.items[keyOf(current)]?.p1 || { status: 'unsure' as const }, p2: d.items[keyOf(current)]?.p2 || { status: 'unsure' as const }, [field]: value };
+    scheduleAdvance(row); return { ...d, items: { ...d.items, [keyOf(current)]: row } } as PositionLabels;
+  });
+  const copyPreviousPeople = useCallback(() => {
+    if (!data || index === 0) { setMessage('前の作業コマがありません'); return; }
+    const previous = data.items[keyOf(times[index - 1])];
+    if (!previous?.p1 || !previous?.p2) { setMessage('前のコマに①②の情報がありません'); return; }
+    setData((d) => d ? { ...d, items: { ...d.items, [keyOf(current)]: { ...d.items[keyOf(current)], p1: { ...previous.p1 }, p2: { ...previous.p2 } } } } : d);
+    setMessage('前のコマから①②をコピーしました。必要なら枠を調整してください');
+  }, [current, data, index, times]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!data || e.target instanceof HTMLInputElement) return;
-      const hit = STATUS.find((s) => s[2] === e.key); if (hit) { setPerson(hit[0]); e.preventDefault(); }
+      const hit = STATUS.find((s) => s[2] === e.key); if (hit && !quickMode) { setPerson(hit[0]); e.preventDefault(); }
       else if (e.key === ' ') { togglePlayback(); e.preventDefault(); }
       else if (e.key === '[') { setRate(.25); e.preventDefault(); }
       else if (e.key === ']') { setRate(.5); e.preventDefault(); }
       else if (e.key === '\\') { setRate(1); e.preventDefault(); }
       else if (e.key === ',') { stepFrame(-1); e.preventDefault(); }
       else if (e.key === '.') { stepFrame(1); e.preventDefault(); }
-      else if (e.key === '1' || e.key === '2') setWho(e.key === '1' ? 'p1' : 'p2');
-      else if (e.key === 'ArrowLeft') setIndex((i) => Math.max(0, i - 1));
-      else if (e.key === 'ArrowRight') setIndex((i) => Math.min(times.length - 1, i + 1));
+      else if (!quickMode && (e.key === '1' || e.key === '2')) setWho(e.key === '1' ? 'p1' : 'p2');
+      else if (e.key === 'ArrowLeft') goToPrevious(index);
+      else if (e.key === 'ArrowRight') goToNext(index);
+      else if (!quickMode && e.key.toLowerCase() === 'b') { copyPreviousPeople(); e.preventDefault(); }
       else if ('qwert'.includes(e.key)) setFrameField('maai', MAAI['qwert'.indexOf(e.key)][0]);
       else if ('asdf'.includes(e.key)) setFrameField('center', CENTER['asdf'.indexOf(e.key)][0]);
     }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
-  }, [data, times.length, who, current, togglePlayback, setRate, stepFrame]);
+  }, [data, times.length, who, current, index, quickMode, togglePlayback, setRate, stepFrame, copyPreviousPeople, goToNext, goToPrevious]);
 
   const done = useMemo(() => data ? Object.keys(data.items).length : 0, [data]);
   if (!data) return <Shell><div className="max-w-2xl mx-auto space-y-5"><h1 className="text-xl font-bold">選手の位置を付ける</h1>
@@ -165,19 +213,25 @@ export default function LabelPositions() {
     {hashProgress > 0 && hashProgress < 1 && <p className="text-sm">動画を確認中 {Math.round(hashProgress * 100)}%</p>}{message && <p className="text-sm text-red-600">{message}</p>}</div></Shell>;
 
   const item = data.items[keyOf(current)];
-  return <Shell><div className="grid lg:grid-cols-[1fr_300px] gap-5"><main className="space-y-3">
+  const compactButton = 'min-h-9 h-9 px-2 text-xs';
+  return <Shell><div className="space-y-4"><div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start"><main className="space-y-2 min-w-0">
     <div className="flex justify-between text-sm"><b>{videoFile?.name}</b><span>{index + 1}/{times.length}（表示 {displayTime.toFixed(2)}秒／場面 {current.toFixed(2)}秒）・完了 {done}</span></div>
     <video ref={video} src={url} className="hidden" onSeeked={() => { displayTimeRef.current = video.current?.currentTime || 0; setDisplayTime(displayTimeRef.current); draw(); }} onEnded={returnToFrame} />
-    <canvas ref={canvas} className={`w-full aspect-video bg-black rounded-md touch-none ${playing ? 'cursor-default' : 'cursor-crosshair'}`} onPointerDown={(e) => { if (!playing) pointer(e); }} onPointerUp={(e) => { if (!playing) pointer(e, true); }} aria-label="選手を囲む画面" />
-    <div className="flex flex-wrap gap-2"><Button onClick={togglePlayback}>space {playing ? '停止してこの場面に戻る' : '再生'}</Button><Button variant="outline" onClick={returnToFrame}>この場面に戻る</Button><Button variant="outline" onClick={()=>setRate(.25)}>[ 0.25倍</Button><Button variant="outline" onClick={()=>setRate(.5)}>] 0.5倍</Button><Button variant="outline" onClick={()=>setRate(1)}>\ 1倍</Button><Button variant="outline" disabled={playing} onClick={()=>stepFrame(-1)}>, 1コマ戻る</Button><Button variant="outline" disabled={playing} onClick={()=>stepFrame(1)}>. 1コマ進む</Button></div>
-    <div className="grid grid-cols-2 gap-2"><Button variant={who === 'p1' ? 'default' : 'outline'} onClick={() => setWho('p1')}>①を付ける</Button><Button variant={who === 'p2' ? 'default' : 'outline'} onClick={() => setWho('p2')}>②を付ける</Button></div>
-    <div className="grid sm:grid-cols-3 gap-2">{STATUS.slice(1).map(([s, text, key]) => <Button key={s} variant="outline" onClick={() => setPerson(s)}>{key}　{text}</Button>)}</div>
-    <section className="border-y py-3 space-y-3"><div><p className="mb-2 text-sm font-semibold">間合</p><div className="flex flex-wrap gap-2">{MAAI.map(([v,label],i)=><Button key={v} size="sm" variant={item?.maai===v?'default':'outline'} onClick={()=>setFrameField('maai',v)}>{'qwert'[i]} {label}</Button>)}</div><details className="mt-2 text-sm text-muted-foreground"><summary className="cursor-pointer font-medium text-foreground">見分け方</summary><p className="mt-1">遠間＝竹刀の先が触れていない／一足一刀＝先が少し重なる／近間＝深く重なる／鍔迫り合い＝手元（鍔）がくっつく。</p></details></div><div><p className="mb-2 text-sm font-semibold">中心を取っている方</p><div className="flex flex-wrap gap-2">{CENTER.map(([v,label],i)=><Button key={v} size="sm" variant={item?.center===v?'default':'outline'} onClick={()=>setFrameField('center',v)}>{'asdf'[i]} {label}</Button>)}</div><details className="mt-2 text-sm text-muted-foreground"><summary className="cursor-pointer font-medium text-foreground">見分け方</summary><p className="mt-1">竹刀の先が相手ののど（体の真ん中）に向いている方。2人とも向いていれば互角。</p></details></div></section>
-    <div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={() => setIndex((i) => Math.max(0, i - 1))}>← 前</Button><Button variant="outline" onClick={() => setIndex((i) => Math.min(times.length - 1, i + 1))}>次 →</Button><Button variant="outline" onClick={anchor}>本人確認の基準にする</Button><span className="text-sm text-muted-foreground">最初に1回、①②が分からなくなったら分かるコマでもう1回</span></div>
+    <canvas ref={canvas} className={`w-full aspect-video max-h-[calc(100vh-12rem)] bg-black rounded-md touch-none ${playing ? 'cursor-default' : 'cursor-crosshair'}`} onPointerDown={(e) => { if (!playing) pointer(e); }} onPointerUp={(e) => { if (!playing) pointer(e, true); }} aria-label="選手を囲む画面" />
+    <div className="flex flex-wrap gap-1.5"><Button className={compactButton} onClick={togglePlayback}>space {playing ? '停止' : '再生'}</Button><Button className={compactButton} variant="outline" onClick={returnToFrame}>場面に戻る</Button><Button className={compactButton} variant="outline" onClick={()=>setRate(.25)}>[ 0.25倍</Button><Button className={compactButton} variant="outline" onClick={()=>setRate(.5)}>] 0.5倍</Button><Button className={compactButton} variant="outline" onClick={()=>setRate(1)}>\ 1倍</Button><Button className={compactButton} variant="outline" disabled={playing} onClick={()=>stepFrame(-1)}>, 戻る</Button><Button className={compactButton} variant="outline" disabled={playing} onClick={()=>stepFrame(1)}>. 進む</Button></div>
     {message && <p className="text-sm text-amber-700">{message}</p>}
-  </main><aside className="space-y-3 text-sm"><section className="border rounded-lg p-4 space-y-2"><h2 className="font-bold">付け方</h2><p>選んだ人物の頭から足までをドラッグして囲みます。胴を必ず含めてください。</p><p>①②が分かり直した場面では「本人確認の基準にする」を押します。迷ったら「分からない」です。</p><label className="flex items-center gap-2"><input type="checkbox" checked={showSkeleton} onChange={e=>setShowSkeleton(e.target.checked)}/>骨格の線を表示</label><p>現在: ① {item?.p1.status || '未入力'} / ② {item?.p2.status || '未入力'}</p></section>
+  </main><aside className="border rounded-lg p-3 space-y-3 text-sm lg:sticky lg:top-3">
+    <div className="flex items-center justify-between gap-2"><div><b>{quickMode ? '間合・中心だけ' : 'このコマの入力'}</b>{quickMode && <p className="text-xs text-muted-foreground">残り {missingFieldIndices.length} コマ</p>}</div><Button className={compactButton} variant={quickMode ? 'default' : 'outline'} onClick={() => { setQuickMode((v) => !v); const first = missingFieldIndices[0]; if (!quickMode && first != null) setIndex(first); }}>間合・中心だけ付ける</Button></div>
+    {!quickMode && <><div className="grid grid-cols-2 gap-1.5"><Button className={compactButton} variant={who === 'p1' ? 'default' : 'outline'} onClick={() => setWho('p1')}>1　①を付ける</Button><Button className={compactButton} variant={who === 'p2' ? 'default' : 'outline'} onClick={() => setWho('p2')}>2　②を付ける</Button></div>
+    <div className="grid grid-cols-2 gap-1.5">{STATUS.slice(1).map(([s, text, key]) => <Button className={compactButton} key={s} variant="outline" onClick={() => setPerson(s)}><kbd>{key}</kbd> {text}</Button>)}</div>
+    <Button className={`w-full ${compactButton}`} variant="outline" onClick={copyPreviousPeople}><kbd>b</kbd>　前のコマと同じ（①②）</Button></>}
+    <section className="border-y py-2 space-y-2"><div><p className="mb-1 text-xs font-semibold">間合</p><div className="grid grid-cols-3 gap-1">{MAAI.map(([v,label],i)=><Button className={compactButton} key={v} variant={item?.maai===v?'default':'outline'} onClick={()=>setFrameField('maai',v)}><kbd>{'qwert'[i]}</kbd> {label}</Button>)}</div></div><div><p className="mb-1 text-xs font-semibold">中心</p><div className="grid grid-cols-4 gap-1">{CENTER.map(([v,label],i)=><Button className={compactButton} key={v} variant={item?.center===v?'default':'outline'} onClick={()=>setFrameField('center',v)}><kbd>{'asdf'[i]}</kbd> {label}</Button>)}</div></div></section>
+    <div className="grid grid-cols-2 gap-1.5"><Button className={compactButton} variant="outline" onClick={() => goToPrevious(index)}>← 前</Button><Button className={compactButton} variant="outline" onClick={() => goToNext(index)}>次 →</Button></div>
+    {!quickMode && <><Button className={`w-full ${compactButton}`} variant="outline" onClick={anchor}>本人確認の基準にする</Button><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={autoAdvance} onChange={e=>setAutoAdvance(e.target.checked)}/>入力完了で自動的に次へ</label></>}
+    <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={showSkeleton} onChange={e=>setShowSkeleton(e.target.checked)}/>骨格の線を表示</label><p className="text-xs text-muted-foreground">現在: ① {item?.p1.status || '未入力'} / ② {item?.p2.status || '未入力'}</p>
+  </aside></div><div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start"><details className="border rounded-lg p-3 text-sm"><summary className="cursor-pointer font-semibold">付け方とキー操作</summary><div className="mt-2 space-y-1 text-muted-foreground"><p>人物を選び、頭から足までドラッグして囲みます。胴を必ず含めてください。</p><p>間合: q 遠間 / w 一足一刀 / e 近間 / r 鍔迫り合い / t 分からない。中心: a ① / s ② / d 互角 / f 分からない。</p><p>space 再生・停止 / 1・2 人物 / v・h・c・u・n・o 状態 / b 前コマの①② / ←→ 作業場面</p></div></details><div className="space-y-3 text-sm">
     <CompletenessChecklist data={data} onJump={(text)=>{const m=text.match(/(\d+)コマ/);if(m)setIndex(Math.max(0, times.length-Number(m[1])));}} />
     <LabelSubmitAction data={data} />
     <Button variant="outline" className="w-full" onClick={() => saveExport(exportName(data.video_name, '位置', data.labeler), data, data.video_name)}><Download className="w-4 h-4 mr-1" />書き出す</Button>
-    <p className="text-xs text-muted-foreground">キー: space 再生／停止、[ 0.25倍、] 0.5倍、\ 1倍、, . 1コマ、1/2 人物、v 見える、h 隠れ、c 鍔迫り合い、u 分からない、n 未登場、o 画面外、←→ 作業場面</p></aside></div></Shell>;
+  </div></div></div></Shell>;
 }
