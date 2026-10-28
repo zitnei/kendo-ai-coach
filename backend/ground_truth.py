@@ -12,6 +12,7 @@ from pathlib import Path
 
 import cv2
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
 
 import accounts
 from gt_completeness import check_complete
@@ -330,6 +331,48 @@ def list_runs(sha: str, user: dict = Depends(accounts.require_admin)):
     with accounts.db() as c:
         rows = c.execute("SELECT id,config_version,git_hash,model_tier,schema_version,sha256,mode,metrics_json,created FROM gt_runs WHERE sha256=? ORDER BY created DESC", (sha,)).fetchall()
     return [{**dict(r), "metrics": json.loads(r["metrics_json"])} for r in rows]
+
+
+def _video_folder(sha):
+    if not re.fullmatch(r"[0-9a-f]{64}", sha):
+        raise HTTPException(404, "動画が見つかりません")
+    with accounts.db() as c:
+        row = c.execute("SELECT stored_name,mime FROM gt_videos WHERE sha256=?", (sha,)).fetchone()
+    if not row:
+        raise HTTPException(404, "動画が見つかりません")
+    return EVAL_DIR / sha, row
+
+
+@router.get("/videos/{sha}/file")
+def video_file(sha: str, user: dict = Depends(accounts.require_admin)):
+    """答え合わせ画面用。評価用に預かった動画をそのまま返す（管理者だけ）。"""
+    folder, row = _video_folder(sha)
+    path = folder / row["stored_name"]
+    if not path.is_file():
+        raise HTTPException(404, "動画のファイルがありません")
+    return FileResponse(path, media_type=row["mime"] or "video/mp4")
+
+
+@router.post("/videos/{sha}/evaluate")
+def reevaluate(sha: str, user: dict = Depends(accounts.require_admin)):
+    """いまのアプリで、この動画をもう一度分析して正解と比べる（答え合わせ用の骨格も作り直す）。"""
+    _video_folder(sha)
+    import gt_worker
+    gt_worker.enqueue(sha)
+    _audit(user, "video.evaluate", sha)
+    return {"ok": True}
+
+
+@router.get("/videos/{sha}/skeleton")
+def video_skeleton(sha: str, mode: str = "auto", user: dict = Depends(accounts.require_admin)):
+    """答え合わせ画面用。いちばん新しい評価で、アプリが出した骨格（①②）を返す（管理者だけ）。"""
+    if mode not in ("auto", "tap"):
+        raise HTTPException(400, "mode は auto か tap です")
+    folder, _ = _video_folder(sha)
+    path = folder / f"skeleton_{mode}.json.gz"
+    if not path.is_file():
+        raise HTTPException(404, "まだ骨格がありません。評価が終わるまで待つか、評価をやり直してください")
+    return FileResponse(path, media_type="application/json", headers={"Content-Encoding": "gzip", "Cache-Control": "no-store"})
 
 
 @router.get("/summary")

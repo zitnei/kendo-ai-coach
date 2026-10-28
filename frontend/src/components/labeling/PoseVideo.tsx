@@ -249,7 +249,7 @@ export default PoseVideo;
 
 function boxesAt(label: PositionLabels | null | undefined, t: number): {p1?:PositionBox;p2?:PositionBox}|null {
   if(!label)return null; const rows=Object.entries(label.items).map(([k,v])=>({t:Number(k),v})).sort((a,b)=>a.t-b.t);
-  const before=[...rows].reverse().find(x=>x.t<=t), after=rows.find(x=>x.t>=t); if(!before||!after||after.t-before.t>2)return null;
+  const before=[...rows].reverse().find(x=>x.t<=t), after=rows.find(x=>x.t>=t); if(!before||!after||after.t-before.t>3)return null;
   const ratio=after.t===before.t?0:(t-before.t)/(after.t-before.t), out:{p1?:PositionBox;p2?:PositionBox}={};
   for(const person of ['p1','p2'] as const){const a=before.v[person],b=after.v[person];if(a.status!=='visible'||b.status!=='visible'||!a.box||!b.box)continue;out[person]={x:a.box.x+(b.box.x-a.box.x)*ratio,y:a.box.y+(b.box.y-a.box.y)*ratio,w:a.box.w+(b.box.w-a.box.w)*ratio,h:a.box.h+(b.box.h-a.box.h)*ratio};}
   return out;

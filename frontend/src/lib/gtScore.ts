@@ -41,9 +41,30 @@ export function scoreTracking(positions: PositionLabels, skeleton: Skeleton): Tr
   return out;
 }
 
+/** 正解のコマごとに、アプリの①②が合っていたかを返す（scoreTracking と同じ決まり）。 */
+export type TrackingScene = { t: number; who: 'p1' | 'p2'; cls: TrackingClass; frame: number; swapped: boolean };
+export function trackingScenes(positions: PositionLabels, skeleton: Skeleton): TrackingScene[] {
+  const out: TrackingScene[] = [];
+  for (const [ts, item] of Object.entries(positions.items).sort((a, b) => Number(a[0]) - Number(b[0]))) {
+    const fi = poseIndex(skeleton, Number(ts)), frame = skeleton.frames[fi];
+    for (const [who, pi] of [['p1', 0], ['p2', 1]] as const) {
+      const gt = item[who];
+      if (gt.status !== 'visible' && gt.status !== 'offscreen' && gt.status !== 'not_yet_visible') continue;
+      const me = hip(frame?.poses?.[pi]);
+      const cls: TrackingClass = gt.status !== 'visible' || !gt.box || !me ? 'missing' : inside(me, gt.box) ? 'correct' : 'wrong_person';
+      // 別の人のうち、相手の四角に入っている＝①と②の番号が入れ替わっている
+      const otherBox = item[who === 'p1' ? 'p2' : 'p1'];
+      const swapped = cls === 'wrong_person' && !!me && otherBox?.status === 'visible' && !!otherBox.box && inside(me, otherBox.box);
+      out.push({ t: Number(ts), who, cls, frame: fi, swapped });
+    }
+  }
+  return out;
+}
+
 export type DetectedStrike = { t: number; side?: 'L' | 'R'; player?: number; frame?: number };
 export type StrikeScore = { truth: number; detected: number; hits: number; missed: number; extra: number; precision: number; recall: number; f1: number };
-export function scoreStrikes(labels: StrikeLabels, detected: DetectedStrike[], skeleton: Skeleton, tol = STRIKE_TOL): StrikeScore {
+/** 正解の打突とアプリが見つけた打突を、近い順に1対1で結ぶ（scoreStrikes と答え合わせ画面で共用）。 */
+export function matchStrikes(labels: StrikeLabels, detected: DetectedStrike[], skeleton: Skeleton, tol = STRIKE_TOL) {
   const sideAt = (d: DetectedStrike): 'L' | 'R' | undefined => {
     if (d.side) return d.side;
     if (d.player == null) return undefined;
@@ -54,8 +75,14 @@ export function scoreStrikes(labels: StrikeLabels, detected: DetectedStrike[], s
   const det = detected.filter((d) => inSpans(labels.reviewed, d.t)).map((d) => ({ ...d, side: sideAt(d) }));
   const candidates = truth.flatMap((g) => det.map((d) => ({ g, d, dt: Math.abs(g.t - d.t) })))
     .filter((x) => x.dt <= tol && (!x.d.side || x.d.side === x.g.side)).sort((a, b) => a.dt - b.dt);
-  const gs = new Set<object>(), ds = new Set<object>(); let hits = 0;
-  for (const x of candidates) if (!gs.has(x.g) && !ds.has(x.d)) { gs.add(x.g); ds.add(x.d); hits++; }
+  const gs = new Set<object>(), ds = new Set<object>(), pairs: { g: StrikeMark; d: DetectedStrike & { side?: 'L' | 'R' } }[] = [];
+  for (const x of candidates) if (!gs.has(x.g) && !ds.has(x.d)) { gs.add(x.g); ds.add(x.d); pairs.push({ g: x.g, d: x.d }); }
+  return { truth, det, pairs, missed: truth.filter((g) => !gs.has(g)), extra: det.filter((d) => !ds.has(d)) };
+}
+
+export function scoreStrikes(labels: StrikeLabels, detected: DetectedStrike[], skeleton: Skeleton, tol = STRIKE_TOL): StrikeScore {
+  const { truth, det, pairs } = matchStrikes(labels, detected, skeleton, tol);
+  const hits = pairs.length;
   const precision = det.length ? hits / det.length : (truth.length ? 0 : 1), recall = truth.length ? hits / truth.length : 1;
   return { truth: truth.length, detected: det.length, hits, missed: truth.length - hits, extra: det.length - hits,
     precision, recall, f1: precision + recall ? 2 * precision * recall / (precision + recall) : 0 };

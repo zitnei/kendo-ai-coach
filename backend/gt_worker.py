@@ -1,4 +1,5 @@
 """Persistent single-thread evaluation worker for Phase A."""
+import gzip
 import json
 import os
 import threading
@@ -53,6 +54,20 @@ def _labels(sha):
     return out
 
 
+def _save_skeleton(folder, mode, result):
+    """答え合わせ画面で見せるため、アプリの骨格（①②）を動画の横に保存する。失敗しても評価は続ける。"""
+    try:
+        keep = ("poses", "status", "source_time_sec")
+        frames = [{k: f[k] for k in keep if k in f} for f in result.get("frames", [])]
+        data = json.dumps({"frames": frames, "pose_fps": result.get("pose_fps", 10)}, ensure_ascii=False, separators=(",", ":"))
+        tmp = folder / f"skeleton_{mode}.json.gz.tmp"
+        with gzip.open(tmp, "wt", encoding="utf-8") as fh:
+            fh.write(data)
+        os.replace(tmp, folder / f"skeleton_{mode}.json.gz")
+    except Exception as e:
+        print(f"[gt_worker] skeleton save failed: {e}", flush=True)
+
+
 def _process(row):
     import main
     with accounts.db() as c:
@@ -70,7 +85,8 @@ def _process(row):
             pct = int(((0 if mode == "auto" else 50) + (done / max(total, 1) * 50)))
             with accounts.db() as c:
                 c.execute("UPDATE gt_jobs SET progress=? WHERE id=?", (min(pct, 99), row["id"]))
-        _, metrics, _ = gt_eval.run_evaluation(path, labels, mode, progress)
+        result, metrics, _ = gt_eval.run_evaluation(path, labels, mode, progress)
+        _save_skeleton(Path(path).parent, mode, result)
         git_hash = os.environ.get("KENDO_GIT_HASH", "")
         git_file = Path(__file__).with_name("GIT_HASH")
         if not git_hash and git_file.exists():

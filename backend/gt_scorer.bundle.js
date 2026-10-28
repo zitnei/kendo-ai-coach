@@ -1,7 +1,7 @@
-// frontend/scripts/.gt-scorer-entry.ts
+// scripts/.gt-scorer-entry.ts
 import { readFileSync } from "node:fs";
 
-// frontend/src/lib/matchAnalysis.ts
+// src/lib/matchAnalysis.ts
 var mid = (a, b) => a && b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null;
 var vis = (p) => !!p && typeof p.x === "number" && (p.visibility == null || p.visibility > 0.3);
 function poseAt(frame, idx) {
@@ -259,7 +259,7 @@ function analyzeMatchBoth(frames2, fps2 = 10) {
   return { left, right, hasRight };
 }
 
-// frontend/src/lib/labeling.ts
+// src/lib/labeling.ts
 var STRIKE_TOL = 0.4;
 var inSpans = (spans, t, pad = 0) => spans.some(([a, b]) => t >= a - pad && t <= b + pad);
 var poseIndex = (skel, t) => Math.max(0, Math.min(skel.frames.length - 1, Math.round(t * skel.pose_fps)));
@@ -330,13 +330,13 @@ var SHA256_K = new Uint32Array([
   3329325298
 ]);
 
-// frontend/src/lib/gtScore.ts
+// src/lib/gtScore.ts
 var hip = (p) => {
   const a = p?.left_hip, b = p?.right_hip;
   if (a && b) return [(a.x + b.x) / 2, (a.y + b.y) / 2];
   return a ? [a.x, a.y] : b ? [b.x, b.y] : null;
 };
-function scoreStrikes(labels2, detected2, skeleton, tol = STRIKE_TOL) {
+function matchStrikes(labels2, detected2, skeleton, tol = STRIKE_TOL) {
   const sideAt = (d) => {
     if (d.side) return d.side;
     if (d.player == null) return void 0;
@@ -346,13 +346,17 @@ function scoreStrikes(labels2, detected2, skeleton, tol = STRIKE_TOL) {
   const truth = labels2.marks.filter((m) => inSpans(labels2.reviewed, m.t, 0.01));
   const det = detected2.filter((d) => inSpans(labels2.reviewed, d.t)).map((d) => ({ ...d, side: sideAt(d) }));
   const candidates = truth.flatMap((g) => det.map((d) => ({ g, d, dt: Math.abs(g.t - d.t) }))).filter((x) => x.dt <= tol && (!x.d.side || x.d.side === x.g.side)).sort((a, b) => a.dt - b.dt);
-  const gs = /* @__PURE__ */ new Set(), ds = /* @__PURE__ */ new Set();
-  let hits = 0;
+  const gs = /* @__PURE__ */ new Set(), ds = /* @__PURE__ */ new Set(), pairs = [];
   for (const x of candidates) if (!gs.has(x.g) && !ds.has(x.d)) {
     gs.add(x.g);
     ds.add(x.d);
-    hits++;
+    pairs.push({ g: x.g, d: x.d });
   }
+  return { truth, det, pairs, missed: truth.filter((g) => !gs.has(g)), extra: det.filter((d) => !ds.has(d)) };
+}
+function scoreStrikes(labels2, detected2, skeleton, tol = STRIKE_TOL) {
+  const { truth, det, pairs } = matchStrikes(labels2, detected2, skeleton, tol);
+  const hits = pairs.length;
   const precision = det.length ? hits / det.length : truth.length ? 0 : 1, recall = truth.length ? hits / truth.length : 1;
   return {
     truth: truth.length,
@@ -366,9 +370,11 @@ function scoreStrikes(labels2, detected2, skeleton, tol = STRIKE_TOL) {
   };
 }
 
-// frontend/scripts/.gt-scorer-entry.ts
+// scripts/.gt-scorer-entry.ts
 var frames = JSON.parse(readFileSync(process.argv[2], "utf8"));
 var labels = JSON.parse(readFileSync(process.argv[3], "utf8"));
+var tuning = process.argv[4] ? JSON.parse(readFileSync(process.argv[4], "utf8")) : {};
+Object.assign(STRIKE_TUNING, tuning);
 var fps = Number(frames.pose_fps) || 10;
 var found = analyzeMatchBoth(frames.frames, fps);
 var detected = found.left.strikes.map((x) => ({ ...x, player: 0 })).concat((found.right?.strikes || []).map((x) => ({ ...x, player: 1 })));
