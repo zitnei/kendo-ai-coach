@@ -152,7 +152,7 @@ export default function LabelTracking() {
           </div>
 
           {cur ? (
-            <div className="relative max-w-[640px]">
+            <div className="relative max-w-[1100px]">
               <TrackFrame video={videoEl} skel={src.skel} frameIndex={cur[0]} />
               {asking && (
                 <div className="absolute inset-0 bg-black/70 text-white p-6 space-y-2 rounded-md">
