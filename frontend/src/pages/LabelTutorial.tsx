@@ -16,6 +16,7 @@ type Step = {
   shots?: string[];                  // 写真（LABEL_SHOTS の名前）
   tips?: string[];                   // コツ・注意
   table?: [string, string][];        // 見分け方やキーの表
+  video?: string;                    // 字幕つきの操作動画（public/tutorial-video/〇〇.mp4）
   go?: { to: string; label: string };
 };
 
@@ -37,7 +38,7 @@ const STEPS: Step[] = [
   },
   // ---- 選手の位置 ----
   {
-    key: 'pos-setup', chapter: '選手の位置', icon: Upload, color: 'bg-emerald-600', title: '動画を開く',
+    key: 'pos-setup', chapter: '選手の位置', icon: Upload, color: 'bg-emerald-600', title: '動画を開く', video: 'label-positions',
     say: 'まずは名前を入れて、動画を選ぼう。',
     lines: ['「選手の位置」を開きます。', '自分の名前を入れます。', '動画を選んで「はじめる」を押します。'],
     shots: ['label-pos-setup'],
@@ -75,7 +76,7 @@ const STEPS: Step[] = [
   },
   // ---- 打突 ----
   {
-    key: 'str-setup', chapter: '打突', icon: Upload, color: 'bg-blue-600', title: '打突の印付けを開く',
+    key: 'str-setup', chapter: '打突', icon: Upload, color: 'bg-blue-600', title: '打突の印付けを開く', video: 'label-strikes',
     say: '次は「打った瞬間」に印を付けるよ。',
     lines: ['「打突の印付け」を開きます。', '動画と、その動画の骨格のファイルを選んで「はじめる」を押します。'],
     shots: ['label-str-setup'],
@@ -261,6 +262,15 @@ export default function LabelTutorial() {
               {s.say}
             </div>
           </div>
+
+          {s.video && (
+            <figure className="mt-5 rounded-2xl border-4 border-[#f0e3c8] bg-[#fffaf0] p-2 sm:p-3 shadow-[0_6px_0_#ead9b5]">
+              <div className="mb-2 px-1 text-sm font-bold text-stone-800">まず動画で流れを見る（約1分・字幕つき・音なし）</div>
+              <video key={s.video} src={`/tutorial-video/${s.video}.mp4`} poster={`/tutorial-video/${s.video}.jpg`}
+                controls playsInline preload="metadata" className="w-full rounded-xl bg-black" />
+              <figcaption className="mt-1 px-1 text-xs text-stone-500">試合の動画の部分は、顔が分からないようにぼかしています。</figcaption>
+            </figure>
+          )}
 
           <ol className="mt-4 space-y-3">
             {s.lines.map((l, n) => (
