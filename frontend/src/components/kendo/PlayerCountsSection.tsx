@@ -6,40 +6,34 @@ import { Users, Info } from 'lucide-react';
 // もの（観る力・中心・時間・心）は「判定困難」と明示する。すべて推定。
 const sumTech = (t: any) => (t ? (t.men || 0) + (t.kote || 0) + (t.do || 0) : 0);
 
-type RowDef = { label: string; get?: (m: any) => number | string; hard?: boolean };
+type RowDef = { label: string; get?: (m: any) => number | string; hard?: boolean; reference?: boolean };
 const GROUPS: { title: string; rows: RowDef[] }[] = [
   {
     title: '技の種類',
     rows: [
-      { label: '仕掛け技', get: (m) => sumTech(m.byCategory.shikake) },
-      { label: '応じ技', get: (m) => sumTech(m.byCategory.oji) },
-      { label: '引き技', get: (m) => sumTech(m.byCategory.hiki) },
+      { label: '仕掛け技', get: (m) => sumTech(m.byCategory.shikake), reference: true },
+      { label: '応じ技', get: (m) => sumTech(m.byCategory.oji), reference: true },
+      { label: '引き技', get: (m) => sumTech(m.byCategory.hiki), reference: true },
     ],
   },
   {
     title: '打突の好機',
     rows: [
-      { label: '出頭', get: (m) => m.chances.debana },
-      { label: '居付いたところ', get: (m) => m.chances.itsuki },
-      { label: '受けたところ', get: (m) => m.chances.uke },
-      { label: '打った後', get: (m) => m.chances.ato },
-      { label: '下がったところ', get: (m) => m.chances.sagari },
+      { label: '出頭', hard: true }, { label: '居付いたところ', hard: true }, { label: '受けたところ', hard: true }, { label: '打った後', hard: true }, { label: '下がったところ', hard: true },
     ],
   },
   {
     title: '剣道の力',
     rows: [
       { label: '観る力（観察・洞察）', hard: true },
-      { label: '動かす力（攻め）', get: (m) => m.powers.semeru },
-      { label: '打つ力（打突）', get: (m) => m.powers.utsu },
-      { label: '決める力（残心）', get: (m) => m.powers.kimeru },
+      { label: '動かす力（攻め）', hard: true }, { label: '打つ力（打突）', hard: true }, { label: '決める力（残心）', hard: true },
     ],
   },
   {
     title: '駆け引きの4ポイント',
     rows: [
       { label: '中心', hard: true },
-      { label: '間合（平均距離）', get: (m) => (m.maai == null ? '—' : m.maai) },
+      { label: '間合（平均距離）', get: (m) => (m.maai == null ? '—' : m.maai), reference: true },
       { label: '時間（タイミング）', hard: true },
       { label: '心・メンタル・戦術', hard: true },
     ],
@@ -47,10 +41,10 @@ const GROUPS: { title: string; rows: RowDef[] }[] = [
 ];
 
 function Cell({ m, row }: { m: any; row: RowDef }) {
-  if (row.hard) return <span className="text-[11px] text-stone-400">判定困難</span>;
+  if (row.hard) return <span className="text-[11px] text-stone-500">判定困難（測定中）</span>;
   if (!m) return <span className="text-stone-300">—</span>;
   const v = row.get!(m);
-  return <span className="font-bold text-stone-800">{v}</span>;
+  return <span className="font-bold text-stone-800">{v}{row.reference&&<small className="ml-1 font-normal text-amber-700">参考</small>}</span>;
 }
 
 export default function PlayerCountsSection({ playerCounts }: { playerCounts?: any }) {

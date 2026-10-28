@@ -229,7 +229,9 @@ export const kitNumber = (videoName: string): number | null => KIT_VIDEOS[stem(v
 /** 作業した人が書き出すファイルの名前。セットの動画なら「動画1_骨格の判定__名前.json」 */
 export function exportName(videoName: string, kind: string, labeler: string): string {
   const n = kitNumber(videoName);
-  return n ? `動画${n}_${kind}__${safeName(labeler)}.json` : `${stem(videoName)}__${safeName(labeler)}.json`;
+  const prefix = n ? `動画${n}` : stem(videoName).slice(0, 8);
+  const suffix = kind === '位置' || kind === 'positions' ? '' : `_${safeName(kind)}`;
+  return `${prefix}_${safeName(labeler)}${suffix}.json`;
 }
 
 export type SavedNotice = { name: string; via: 'picker' | 'download'; videoName: string };
@@ -274,12 +276,15 @@ export type VideoManifest = {
 export type PositionStatus = 'visible' | 'hidden' | 'clinch' | 'unsure' | 'not_yet_visible' | 'offscreen';
 export type PositionBox = { x: number; y: number; w: number; h: number };
 export type PositionPerson = { status: PositionStatus; box?: PositionBox };
-export type PositionItem = { p1: PositionPerson; p2: PositionPerson };
+export type MaaiLabel = 'toma' | 'issoku' | 'chikama' | 'tsubazeri' | 'unsure';
+export type CenterLabel = 'p1' | 'p2' | 'even' | 'unsure';
+export type PositionItem = { p1: PositionPerson; p2: PositionPerson; maai?: MaaiLabel; center?: CenterLabel };
 export type PositionAnchor = { t: number; p1: PositionBox; p2: PositionBox };
 export type PositionLabels = {
   version: 1; kind: 'positions'; schema_version: 1; video_name: string; manifest: VideoManifest;
   anchors: PositionAnchor[]; items: Record<string, PositionItem>; labeler: string; tool: 'web';
   labelers?: string[]; checked_by?: string;
+  worklist?: number[];
 };
 const POSITION_STATUSES = new Set<PositionStatus>(['visible', 'hidden', 'clinch', 'unsure', 'not_yet_visible', 'offscreen']);
 const finite = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
@@ -390,17 +395,31 @@ export type Side = 'L' | 'R';
 export type StrikeTech = 'men' | 'kote' | 'do' | 'tsuki' | 'kotemen' | 'unsure';
 export type StrikeCat = 'shikake' | 'oji' | 'hiki' | 'unsure';
 export type StrikeChance = 'debana' | 'itsuki' | 'uke' | 'ato' | 'sagari' | 'none' | 'unsure';
-export type StrikeZanshin = 'yes' | 'no' | 'unsure';
-export type StrikeDetail = { tech?: StrikeTech; cat?: StrikeCat; chance?: StrikeChance; zanshin?: StrikeZanshin };
+export type StrikeZanshin = 'full' | 'weak' | 'none' | 'unsure';
+export type StrikeDetail = {
+  tech?: StrikeTech; cat?: StrikeCat; chance?: StrikeChance; zanshin?: StrikeZanshin;
+  attacker?: 'p1' | 'p2'; target?: 'men' | 'kote' | 'do' | 'tsuki' | 'unsure';
+  contact?: 'hit' | 'miss' | 'unsure'; ippon?: 'yes' | 'no' | 'unsure';
+  timing?: 'before' | 'same' | 'after' | 'unsure'; aiuchi_group?: string;
+  defense?: 'dodge' | 'block' | 'counter' | 'hit_taken' | 'unsure';
+};
 export type DetailField = keyof StrikeDetail;
 export type StrikeMark = { t: number; frame: number; side: Side } & StrikeDetail;
+export type SemeMark = { t_start: number; t_end?: number; by: 'p1' | 'p2'; type: 'kensaki' | 'ashi' | 'feint' | 'kiai' | 'other'; result: 'opp_retreat' | 'opp_attack' | 'no_reaction' | 'self_strike' | 'unsure' };
 
 /** 画面に出す選択肢（アプリの試合分析の項目と同じ名前） */
 export const DETAIL_FIELDS: { key: DetailField; title: string; options: [string, string][] }[] = [
+  { key: 'attacker', title: '人物', options: [['p1', '①'], ['p2', '②']] },
   { key: 'tech', title: '技', options: [['men', '面'], ['kote', '小手'], ['do', '胴'], ['tsuki', '突き'], ['kotemen', '小手面'], ['unsure', '分からない']] },
   { key: 'cat', title: '分類', options: [['shikake', '仕掛け技（自分から）'], ['oji', '応じ技（相手に応じて）'], ['hiki', '引き技（鍔迫り合いから）'], ['unsure', '分からない']] },
   { key: 'chance', title: '好機', options: [['debana', '出頭'], ['itsuki', '居付いたところ'], ['uke', '受けたところ'], ['ato', '打った後'], ['sagari', '下がったところ'], ['none', 'どれでもない'], ['unsure', '分からない']] },
-  { key: 'zanshin', title: '残心', options: [['yes', 'あり'], ['no', 'なし'], ['unsure', '分からない']] },
+  { key: 'target', title: '狙い', options: [['men', '面'], ['kote', '小手'], ['do', '胴'], ['tsuki', '突き'], ['unsure', '分からない']] },
+  { key: 'contact', title: '命中', options: [['hit', '当たった'], ['miss', '外れた'], ['unsure', '分からない']] },
+  { key: 'ippon', title: '一本', options: [['yes', '旗あり'], ['no', '旗なし'], ['unsure', '分からない']] },
+  { key: 'timing', title: '順序', options: [['before', '相手より先'], ['same', '同時'], ['after', '相手の後'], ['unsure', '分からない']] },
+  { key: 'defense', title: '守り', options: [['dodge', 'よけた'], ['block', '受けた'], ['counter', '応じて打った'], ['hit_taken', '打たれた'], ['unsure', '分からない']] },
+  { key: 'aiuchi_group', title: '相打ち', options: [['1', '組 1'], ['2', '組 2'], ['3', '組 3']] },
+  { key: 'zanshin', title: '残心', options: [['full', '十分'], ['weak', '不十分'], ['none', 'なし'], ['unsure', '分からない']] },
 ];
 export const detailText = (f: DetailField, v: string | undefined) =>
   (v ? (DETAIL_FIELDS.find((x) => x.key === f)?.options.find(([k]) => k === v)?.[1] ?? v) : '');
@@ -416,7 +435,8 @@ export function detailSummary(m: StrikeDetail): string {
 const pickDetail = (m: any): StrikeDetail => {
   const out: StrikeDetail = {};
   for (const f of DETAIL_FIELDS) {
-    const v = m?.[f.key];
+    let v = m?.[f.key];
+    if (f.key === 'zanshin') v = v === 'yes' ? 'full' : v === 'no' ? 'none' : v;
     if (typeof v === 'string' && f.options.some(([k]) => k === v)) (out as any)[f.key] = v;
   }
   return out;
@@ -430,6 +450,7 @@ export type StrikeLabels = {
   frames_file: string;
   pose_fps: number;
   marks: StrikeMark[];
+  seme: SemeMark[];
   reviewed: Span[];
   attribution: 'side';
   labeler: string;
@@ -443,7 +464,7 @@ export type StrikeLabels = {
 export function newStrikeLabels(videoName: string, skelFile: string, skel: Skeleton, labeler: string, vfps: number): StrikeLabels {
   return {
     version: 1, kind: 'strikes', video: videoName, video_name: videoName, video_fps: vfps,
-    frames_file: skelFile, pose_fps: skel.pose_fps, marks: [], reviewed: [], attribution: 'side',
+    frames_file: skelFile, pose_fps: skel.pose_fps, marks: [], seme: [], reviewed: [], attribution: 'side',
     labeler, tool: 'web',
   };
 }
@@ -462,7 +483,8 @@ export function parseStrikeLabels(text: string, fallbackName = ''): StrikeLabels
     kind: 'strikes',
     video_name: d.video_name || stem(d.video || '') || '',
     pose_fps: Number(d.pose_fps) || POSE_FPS,
-    marks: d.marks.map((m) => ({ t: Number(m.t), frame: Number(m.frame) || 0, side: markSide(m), ...pickDetail(m) })),
+    marks: d.marks.map((m) => ({ t: Number(m.t), frame: Number(m.frame) || 0, side: markSide(m), ...pickDetail(m), ...(m.attacker === 'p1' || m.attacker === 'p2' ? { attacker: m.attacker } : {}), ...(typeof m.aiuchi_group === 'string' ? { aiuchi_group: m.aiuchi_group } : {}) })),
+    seme: Array.isArray(d.seme) ? d.seme : [],
     reviewed: mergeSpans(d.reviewed || []),
     labeler: d.labeler || fallbackName || '名前なし',
   };
@@ -584,6 +606,51 @@ export function buildWorklist(frames: SkelFrame[], n: number): [number, 'uniform
   for (const i of spread(jumps, nFlag)) if (!have.has(i)) picked.push([i, 'flagged']);
   picked.sort((a, b) => a[0] - b[0]);
   return picked;
+}
+
+export type Completeness = { complete: boolean; missing: string[] };
+
+const formatTime = (seconds: number) => {
+  const s = Math.max(0, Math.round(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/** UI とサーバーで同じ規則を使う、表示に依存しない完全性判定。 */
+export function checkComplete(label: PositionLabels | StrikeLabels | any): Completeness {
+  const missing: string[] = [];
+  if (label?.kind === 'positions') {
+    const targets = Array.isArray(label.worklist) && label.worklist.length
+      ? label.worklist.map((t: number) => Number(t).toFixed(3)) : Object.keys(label.items || {});
+    let p1 = 0, p2 = 0, maai = 0, center = 0;
+    for (const key of targets) {
+      const item = label.items?.[key] ?? label.items?.[String(Number(key))];
+      const valid = (p: any) => !!p?.status && (p.status !== 'visible' || !!p.box);
+      if (!valid(item?.p1)) p1++;
+      if (!valid(item?.p2)) p2++;
+      if (!item?.maai) maai++;
+      if (!item?.center) center++;
+    }
+    if (p1) missing.push(`${p1}コマで①が未入力`);
+    if (p2) missing.push(`${p2}コマで②が未入力`);
+    if (maai) missing.push(`間合が未入力 ${maai}コマ`);
+    if (center) missing.push(`中心が未入力 ${center}コマ`);
+    if (!Array.isArray(label.anchors) || !label.anchors.length) missing.push('本人確認の基準が未設定');
+  } else if (label?.kind === 'strikes') {
+    const duration = Number(label.manifest?.duration || label.duration || 0);
+    const spans = mergeSpans(label.reviewed || []).map(([a, b]) => [Math.max(0, a), Math.min(duration, b)] as Span);
+    if (duration > 0) {
+      let cursor = 0;
+      for (const [a, b] of spans) {
+        if (a - cursor > REVIEW_GAP) missing.push(`見ていない区間 ${formatTime(cursor)}〜${formatTime(a)}`);
+        cursor = Math.max(cursor, b);
+      }
+      if (duration - cursor > REVIEW_GAP) missing.push(`見ていない区間 ${formatTime(cursor)}〜${formatTime(duration)}`);
+    } else if (!spans.length) missing.push('見た区間が未入力');
+    const noAttacker = (label.marks || []).filter((m: any) => !m.attacker && !(m.side === 'L' || m.side === 'R')).length;
+    if (noAttacker) missing.push(`打った選手が未選択 ${noAttacker}件`);
+    if (label.partial) missing.push('途中データの印が付いています');
+  }
+  return { complete: missing.length === 0, missing };
 }
 
 // ---- チェック（複数人の印の突き合わせ） ----

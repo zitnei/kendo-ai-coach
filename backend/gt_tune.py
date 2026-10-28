@@ -38,7 +38,10 @@ SEARCH_VALUES = {
 def _latest_data():
     with accounts.db() as c:
         videos = [dict(r) for r in c.execute("SELECT sha256,original_name,stored_name,venue,shoot_date FROM gt_videos")]
-        labels = c.execute("SELECT sha256,kind,data FROM gt_labels ORDER BY created_date").fetchall()
+        labels = c.execute("""SELECT sha256,kind,data FROM gt_labels WHERE complete=1
+            AND id IN (SELECT id FROM gt_labels g2 WHERE g2.sha256=gt_labels.sha256
+              AND g2.kind=gt_labels.kind AND g2.created_by=gt_labels.created_by AND g2.complete=1
+              ORDER BY created_date DESC LIMIT 1) ORDER BY created_date""").fetchall()
         runs = c.execute("SELECT sha256,mode,metrics_json FROM gt_runs ORDER BY created").fetchall()
     by_label, by_run = {}, {}
     for r in labels:
@@ -58,7 +61,7 @@ def readiness():
         checks = {
             "video": True,
             "positions": bool(lab.get("positions")),
-            "strikes_reviewed": bool(reviewed and any(float(b) > float(a) for a, b in reviewed)),
+            "strikes_reviewed": bool(lab.get("strikes")),
             "auto_run": bool(run.get("auto")),
             "tap_run": bool(run.get("tap")),
         }

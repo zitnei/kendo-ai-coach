@@ -146,6 +146,8 @@ function PositionCheck({ files }: { files: PositionLabels[] }) {
   const conflicts = times.filter((t) => (['p1', 'p2'] as const).some((p) => {
     const vals = files.map((f) => f.items[t]?.[p]).filter(Boolean);
     return vals.length !== files.length || vals.slice(1).some((v) => !positionsAgree(vals[0], v));
+  }) || (['maai','center'] as const).some(field => {
+    const vals=files.map(f=>f.items[t]?.[field]); return vals.some(v=>v!==vals[0]);
   }));
   const choose = (t: string, from: PositionLabels) => setDecisions((d) => ({ ...d, [t]: from.items[t] }));
   const checked = () => {
@@ -162,7 +164,7 @@ function PositionCheck({ files }: { files: PositionLabels[] }) {
     <p className="text-sm">枠の中心が正解枠の高さの15%以内で、状態も同じなら一致です。食い違いは元の回答から正しいものを選びます。</p>
     <p className="text-sm">一致 {times.length - conflicts.length} / 食い違い {conflicts.length} / 決定済み {Object.keys(decisions).length}</p>
     <div className="space-y-2 max-h-[60vh] overflow-auto">{conflicts.map((t) => <div key={t} className="border rounded-lg p-3"><b>{Number(t).toFixed(2)}秒</b>
-      <div className="flex flex-wrap gap-2 mt-2">{files.map((f) => <Button key={f.labeler} variant={decisions[t] === f.items[t] ? 'default' : 'outline'} disabled={!f.items[t]} onClick={() => choose(t, f)}>{f.labeler}: ①{f.items[t]?.p1.status || 'なし'} / ②{f.items[t]?.p2.status || 'なし'}</Button>)}</div></div>)}</div>
+      <div className="flex flex-wrap gap-2 mt-2">{files.map((f) => <Button key={f.labeler} variant={decisions[t] === f.items[t] ? 'default' : 'outline'} disabled={!f.items[t]} onClick={() => choose(t, f)}>{f.labeler}: ①{f.items[t]?.p1.status || 'なし'} / ②{f.items[t]?.p2.status || 'なし'} / 間合 {f.items[t]?.maai||'未回答'} / 中心 {f.items[t]?.center||'未回答'}</Button>)}</div></div>)}</div>
     <div className="flex flex-wrap gap-2"><LabelSubmitAction data={out} disabled={conflicts.some((t) => !decisions[t])} /><Button variant="outline" disabled={conflicts.some((t) => !decisions[t])} onClick={exportChecked}>チェック済みを書き出す</Button></div></div></Shell>;
 }
 

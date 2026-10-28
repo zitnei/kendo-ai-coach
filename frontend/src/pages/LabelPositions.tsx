@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import LabelSubmitAction from '@/components/labeling/LabelSubmitAction';
+import CompletenessChecklist from '@/components/labeling/CompletenessChecklist';
 import { useAuth } from '@/lib/AuthContext';
 import { Shell } from '@/pages/LabelStrikes';
 import {
@@ -15,6 +16,8 @@ const STATUS: [PositionStatus, string, string][] = [
   ['unsure', '分からない', 'u'], ['not_yet_visible', 'まだ登場していない', 'n'], ['offscreen', '画面外', 'o'],
 ];
 const keyOf = (t: number) => t.toFixed(3);
+const MAAI = [['toma','遠間'],['issoku','一足一刀'],['chikama','近間'],['tsubazeri','鍔迫り合い'],['unsure','分からない']] as const;
+const CENTER = [['p1','①'],['p2','②'],['even','互角'],['unsure','分からない']] as const;
 
 export default function LabelPositions() {
   const { user } = useAuth();
@@ -28,6 +31,7 @@ export default function LabelPositions() {
   const [who, setWho] = useState<'p1' | 'p2'>('p1');
   const [hashProgress, setHashProgress] = useState(0);
   const [message, setMessage] = useState('');
+  const [showSkeleton, setShowSkeleton] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
@@ -48,7 +52,7 @@ export default function LabelPositions() {
     c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
     const ctx = c.getContext('2d'); if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.drawImage(v, 0, 0, w, h);
-    if (skel) {
+    if (skel && showSkeleton) {
       const f = skel.frames[poseIndex(skel, current)];
       (f?.poses || []).forEach((p, i) => drawPose(ctx, p, i ? '#2563eb' : '#166534', (x, y) => [x * w, y * h], `骨格P${i + 1}`));
     }
@@ -59,7 +63,7 @@ export default function LabelPositions() {
       ctx.strokeRect(b.x * w, b.y * h, b.w * w, b.h * h);
       ctx.fillStyle = ctx.strokeStyle; ctx.font = 'bold 16px sans-serif'; ctx.fillText(i ? '②' : '①', b.x * w + 4, b.y * h + 18);
     });
-  }, [current, data, skel, who]);
+  }, [current, data, skel, who, showSkeleton]);
   useEffect(() => { draw(); }, [draw]);
 
   const start = async () => {
@@ -74,7 +78,7 @@ export default function LabelPositions() {
     const work = [...new Set([...base, ...extra].map((t) => Number(t.toFixed(3))))].sort((a, b) => a - b);
     const fresh: PositionLabels = { version: 1, kind: 'positions', schema_version: 1, video_name: videoFile.name,
       manifest: { sha256, bytes: videoFile.size, duration: v.duration, width: v.videoWidth, height: v.videoHeight,
-        avg_fps: avgFps, fps_source: avgFps == null ? 'unknown' : 'measured', time_base: 'browser_currentTime_sec' }, anchors: [], items: {}, labeler: labeler.trim(), tool: 'web' };
+        avg_fps: avgFps, fps_source: avgFps == null ? 'unknown' : 'measured', time_base: 'browser_currentTime_sec' }, anchors: [], items: {}, worklist: work, labeler: labeler.trim(), tool: 'web' };
     const prev = loadDraft<PositionLabels>(`positions:${videoFile.name}:${labeler.trim()}`);
     setData(prev?.manifest?.sha256 === sha256 ? prev : fresh); setTimes(work); setHashProgress(1); setMessage('');
   };
@@ -98,6 +102,9 @@ export default function LabelPositions() {
     setData({ ...data, anchors: [...data.anchors.filter((a) => Math.abs(a.t - current) > .01), { t: current, p1: item.p1.box, p2: item.p2.box }] });
     setMessage('このコマを本人確認の基準にしました');
   };
+  const setFrameField = (field: 'maai' | 'center', value: string) => setData(d => d ? ({ ...d, items: { ...d.items, [keyOf(current)]: {
+    ...d.items[keyOf(current)], p1: d.items[keyOf(current)]?.p1 || { status: 'unsure' }, p2: d.items[keyOf(current)]?.p2 || { status: 'unsure' }, [field]: value,
+  } } } as PositionLabels) : d);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!data || e.target instanceof HTMLInputElement) return;
@@ -105,6 +112,8 @@ export default function LabelPositions() {
       else if (e.key === '1' || e.key === '2') setWho(e.key === '1' ? 'p1' : 'p2');
       else if (e.key === 'ArrowLeft') setIndex((i) => Math.max(0, i - 1));
       else if (e.key === 'ArrowRight') setIndex((i) => Math.min(times.length - 1, i + 1));
+      else if ('qwert'.includes(e.key)) setFrameField('maai', MAAI['qwert'.indexOf(e.key)][0]);
+      else if ('asdf'.includes(e.key)) setFrameField('center', CENTER['asdf'.indexOf(e.key)][0]);
     }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
   }, [data, times.length, who, current]);
 
@@ -125,9 +134,11 @@ export default function LabelPositions() {
     <canvas ref={canvas} className="w-full aspect-video bg-black rounded-md touch-none cursor-crosshair" onPointerDown={(e) => pointer(e)} onPointerUp={(e) => pointer(e, true)} aria-label="選手を囲む画面" />
     <div className="grid grid-cols-2 gap-2"><Button variant={who === 'p1' ? 'default' : 'outline'} onClick={() => setWho('p1')}>①を付ける</Button><Button variant={who === 'p2' ? 'default' : 'outline'} onClick={() => setWho('p2')}>②を付ける</Button></div>
     <div className="grid sm:grid-cols-3 gap-2">{STATUS.slice(1).map(([s, text, key]) => <Button key={s} variant="outline" onClick={() => setPerson(s)}>{key}　{text}</Button>)}</div>
+    <section className="border-y py-3 space-y-3"><div><p className="mb-2 text-sm font-semibold">間合</p><div className="flex flex-wrap gap-2">{MAAI.map(([v,label],i)=><Button key={v} size="sm" variant={item?.maai===v?'default':'outline'} onClick={()=>setFrameField('maai',v)}>{'qwert'[i]} {label}</Button>)}</div></div><div><p className="mb-2 text-sm font-semibold">中心を取っている方</p><div className="flex flex-wrap gap-2">{CENTER.map(([v,label],i)=><Button key={v} size="sm" variant={item?.center===v?'default':'outline'} onClick={()=>setFrameField('center',v)}>{'asdf'[i]} {label}</Button>)}</div></div></section>
     <div className="flex gap-2"><Button variant="outline" onClick={() => setIndex((i) => Math.max(0, i - 1))}>← 前</Button><Button variant="outline" onClick={() => setIndex((i) => Math.min(times.length - 1, i + 1))}>次 →</Button><Button variant="outline" onClick={anchor}>本人確認の基準にする</Button></div>
     {message && <p className="text-sm text-amber-700">{message}</p>}
-  </main><aside className="space-y-3 text-sm"><section className="border rounded-lg p-4 space-y-2"><h2 className="font-bold">付け方</h2><p>選んだ人物の頭から足までをドラッグして囲みます。胴を必ず含めてください。</p><p>①②が分かり直した場面では「本人確認の基準にする」を押します。迷ったら「分からない」です。</p><p>現在: ① {item?.p1.status || '未入力'} / ② {item?.p2.status || '未入力'}</p></section>
+  </main><aside className="space-y-3 text-sm"><section className="border rounded-lg p-4 space-y-2"><h2 className="font-bold">付け方</h2><p>選んだ人物の頭から足までをドラッグして囲みます。胴を必ず含めてください。</p><p>①②が分かり直した場面では「本人確認の基準にする」を押します。迷ったら「分からない」です。</p><label className="flex items-center gap-2"><input type="checkbox" checked={showSkeleton} onChange={e=>setShowSkeleton(e.target.checked)}/>骨格の線を表示</label><p>現在: ① {item?.p1.status || '未入力'} / ② {item?.p2.status || '未入力'}</p></section>
+    <CompletenessChecklist data={data} onJump={(text)=>{const m=text.match(/(\d+)コマ/);if(m)setIndex(Math.max(0, times.length-Number(m[1])));}} />
     <LabelSubmitAction data={data} />
     <Button variant="outline" className="w-full" onClick={() => saveExport(exportName(data.video_name, '位置', data.labeler), data, data.video_name)}><Download className="w-4 h-4 mr-1" />書き出す</Button>
     <p className="text-xs text-muted-foreground">キー: 1/2 人物、v 見える、h 隠れ、c 鍔迫り合い、u 分からない、n 未登場、o 画面外、←→ 移動</p></aside></div></Shell>;

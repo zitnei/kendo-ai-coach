@@ -1,4 +1,4 @@
-import { inSpans, poseIndex, STRIKE_TOL, type Pose, type PositionLabels, type Skeleton, type StrikeLabels } from './labeling';
+import { inSpans, poseIndex, STRIKE_TOL, type Pose, type PositionLabels, type Skeleton, type StrikeLabels, type StrikeMark } from './labeling';
 
 export type TrackingClass = 'correct' | 'wrong_person' | 'missing';
 export type PlayerTrackingScore = {
@@ -59,4 +59,45 @@ export function scoreStrikes(labels: StrikeLabels, detected: DetectedStrike[], s
   const precision = det.length ? hits / det.length : (truth.length ? 0 : 1), recall = truth.length ? hits / truth.length : 1;
   return { truth: truth.length, detected: det.length, hits, missed: truth.length - hits, extra: det.length - hits,
     precision, recall, f1: precision + recall ? 2 * precision * recall / (precision + recall) : 0 };
+}
+
+export type AgreementMetric = { agreement: number | null; kappa: number | null; n: number };
+export type HumanAgreement = { time_f1: number; fields: Record<string, AgreementMetric>; positions: Record<'maai' | 'center', AgreementMetric> };
+const metric = (pairs: [string, string][]): AgreementMetric => {
+  const n = pairs.length;
+  if (!n) return { agreement: null, kappa: null, n: 0 };
+  const agree = pairs.filter(([a, b]) => a === b).length / n;
+  const av = new Map<string, number>(), bv = new Map<string, number>();
+  pairs.forEach(([a, b]) => { av.set(a, (av.get(a) || 0) + 1); bv.set(b, (bv.get(b) || 0) + 1); });
+  const pe = [...new Set([...av.keys(), ...bv.keys()])].reduce((s, k) => s + ((av.get(k) || 0) / n) * ((bv.get(k) || 0) / n), 0);
+  return { agreement: agree, kappa: pe === 1 ? (agree === 1 ? 1 : null) : (agree - pe) / (1 - pe), n };
+};
+const matchMarks = (a: StrikeMark[], b: StrikeMark[], tol: number) => {
+  const candidates = a.flatMap(x => b.map(y => ({ x, y, dt: Math.abs(x.t - y.t) }))).filter(z => z.dt <= tol).sort((x, y) => x.dt - y.dt);
+  const aa = new Set<StrikeMark>(), bb = new Set<StrikeMark>(), pairs: [StrikeMark, StrikeMark][] = [];
+  for (const c of candidates) if (!aa.has(c.x) && !bb.has(c.y)) { aa.add(c.x); bb.add(c.y); pairs.push([c.x, c.y]); }
+  return pairs;
+};
+export function scoreHumanAgreement(a: StrikeLabels, b: StrikeLabels, pa?: PositionLabels, pb?: PositionLabels, tol = STRIKE_TOL): HumanAgreement {
+  const ar = a.reviewed || [], br = b.reviewed || [];
+  const spans = ar.length && br.length ? ar.filter(([x, y]) => br.some(([u, v]) => Math.max(x, u) < Math.min(y, v))) : [];
+  const am = a.marks.filter(m => !spans.length || inSpans(spans, m.t)), bm = b.marks.filter(m => !spans.length || inSpans(spans, m.t));
+  const pairs = matchMarks(am, bm, tol), p = pairs.length / (bm.length || 1), r = pairs.length / (am.length || 1);
+  const fields: Record<string, AgreementMetric> = {};
+  for (const f of ['tech','cat','chance','zanshin','attacker','target','contact','ippon','timing','defense'] as const) {
+    fields[f] = metric(pairs.flatMap(([x, y]) => x[f] && y[f] && x[f] !== 'unsure' && y[f] !== 'unsure' ? [[String(x[f]), String(y[f])] as [string,string]] : []));
+  }
+  const pos = (field: 'maai' | 'center') => metric(pa && pb ? Object.keys(pa.items).flatMap(t => pa.items[t]?.[field] && pb.items[t]?.[field] && pa.items[t][field] !== 'unsure' && pb.items[t][field] !== 'unsure' ? [[String(pa.items[t][field]), String(pb.items[t][field])] as [string,string]] : []) : []);
+  return { time_f1: p + r ? 2 * p * r / (p + r) : 0, fields, positions: { maai: pos('maai'), center: pos('center') } };
+}
+
+export const appMaaiClass = (distance: number | null | undefined) => distance == null ? null : distance > .35 ? 'toma' : distance > .2 ? 'issoku' : distance > .1 ? 'chikama' : 'tsubazeri';
+export function scoreAppPositions(labels: PositionLabels, skeleton: Skeleton, centerScore?: number | null) {
+  let maaiN=0, maaiHit=0, p1=0, decided=0;
+  for (const [ts,item] of Object.entries(labels.items)) {
+    if (item.maai && item.maai !== 'unsure') { const f=skeleton.frames[poseIndex(skeleton,Number(ts))], a=hip(f?.poses?.[0]), b=hip(f?.poses?.[1]); const got=a&&b?appMaaiClass(Math.abs(a[0]-b[0])):null; if(got){maaiN++;if(got===item.maai)maaiHit++;} }
+    if (item.center && item.center !== 'unsure' && item.center !== 'even') { decided++; if(item.center==='p1')p1++; }
+  }
+  const ratio=decided?p1/decided:null;
+  return { maai:{accuracy:maaiN?maaiHit/maaiN:null,n:maaiN}, center:{accuracy:ratio!=null&&centerScore!=null?Math.max(0,1-Math.abs(centerScore/100-ratio)):null,human_p1_ratio:ratio,n:decided} };
 }

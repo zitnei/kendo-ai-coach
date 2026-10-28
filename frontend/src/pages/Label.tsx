@@ -1,8 +1,10 @@
 // 印付け（正解データ作り）のトップ（/label）。ログイン不要。
 // 社内スタッフがブラウザだけで印付けとチェックを行う。
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Swords, ScanEye, ClipboardCheck, ShieldCheck, Youtube, GraduationCap, Wrench, MapPin, BookOpen } from 'lucide-react';
+import CompletenessChecklist from '@/components/labeling/CompletenessChecklist';
+import { checkComplete } from '@/lib/labeling';
 
 const Card = ({ to, icon: Icon, title, children }: {
   to: string; icon: React.ComponentType<{ className?: string }>; title: string; children: React.ReactNode;
@@ -14,6 +16,8 @@ const Card = ({ to, icon: Icon, title, children }: {
 );
 
 export default function Label() {
+  const [checked, setChecked] = useState<any>(null);
+  const [checkError, setCheckError] = useState('');
   return (
     <div className="min-h-screen bg-background text-foreground">
       <div className="max-w-3xl mx-auto px-4 py-6 space-y-6">
@@ -25,6 +29,16 @@ export default function Label() {
             インストールは要りません。PCのブラウザ（Chrome / Edge）で開いてください。
           </p>
         </header>
+
+        <section className="border-y border-stone-200 py-5 space-y-3">
+          <h2 className="text-lg font-bold">正解ファイルを読み込んで確かめる</h2>
+          <p className="text-sm text-muted-foreground">別のPCで作ったファイルも、送る前に入力済みの項目と抜けを確認できます。</p>
+          <label className="inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm font-medium">
+            正解ファイルを読み込んで確かめる
+            <input className="sr-only" type="file" accept=".json" onChange={async e=>{const f=e.target.files?.[0];if(!f)return;try{const raw=JSON.parse(await f.text());checkComplete(raw);setChecked(raw);setCheckError('');}catch(x:any){setChecked(null);setCheckError(`読み込めませんでした: ${x?.message||x}`);}}}/>
+          </label>
+          {checked&&<CompletenessChecklist data={checked}/>} {checkError&&<p className="text-sm text-red-700">{checkError}</p>}
+        </section>
 
         <section className="border-y py-5 space-y-3">
           <h2 className="text-xl font-bold">はじめての方へ</h2>

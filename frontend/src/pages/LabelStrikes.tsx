@@ -11,14 +11,19 @@ import PoseVideo, { type PoseVideoHandle } from '@/components/labeling/PoseVideo
 import StrikeDetailPanel from '@/components/labeling/StrikeDetailPanel';
 import SaveNotice from '@/components/labeling/SaveNotice';
 import LabelSubmitAction from '@/components/labeling/LabelSubmitAction';
+import CompletenessChecklist from '@/components/labeling/CompletenessChecklist';
 import {
   newStrikeLabels, parseStrikeLabels, loadDraft, saveDraft, saveExport, exportName, mergeSpans, spansTotal,
   stem, safeName, detailSummary, type StrikeLabels, type StrikeMark, type Side, type Span, type DetailField,
+  type SemeMark, type PositionLabels, parsePositionLabels,
 } from '@/lib/labeling';
+import { api } from '@/lib/api';
+import { useAuth } from '@/lib/AuthContext';
 
 const draftKey = (s: LabelSource) => `strikes:${s.videoName}:${s.labeler}`;
 
 export default function LabelStrikes() {
+  const { isAdmin, isStaff } = useAuth();
   const [src, setSrc] = useState<LabelSource | null>(null);
   const [data, setData] = useState<StrikeLabels | null>(null);
   const [msg, setMsg] = useState('');
@@ -28,12 +33,20 @@ export default function LabelStrikes() {
   const seenBuf = useRef<Span[]>([]);
   const added = useRef<StrikeMark[]>([]);     // このセッションで付けた順（取り消し用）
   const [sel, setSel] = useState<StrikeMark | null>(null);   // 中身（技・分類・好機・残心）を付ける印
+  const [semeSel, setSemeSel] = useState<SemeMark | null>(null);
+  const [positions, setPositions] = useState<PositionLabels | null>(null);
+  const [showSkeleton, setShowSkeleton] = useState(false);
 
   const start = (s: LabelSource) => {
     const prev = loadDraft<StrikeLabels>(draftKey(s));
     setData(prev && prev.video_name === s.videoName ? { ...prev, manifest: prev.manifest || s.manifest } : { ...newStrikeLabels(s.videoName, s.skelName, s.skel, s.labeler, 30), manifest: s.manifest });
     if (prev) setMsg(`前回の続きです（印 ${prev.marks.length} 件）`);
     setSrc(s);
+    const sourceSha = s.manifest?.sha256;
+    if ((isAdmin || isStaff) && sourceSha) api<any[]>('GET','/gt/labels').then(rows=>{
+      const row=rows.find(r=>r.sha256===sourceSha&&r.kind==='positions'&&r.complete);
+      if(row)setPositions(row.data);
+    }).catch(()=>{});
   };
 
   // 変わるたびにこのブラウザへ保存する。途中で閉じても手作業は消えない
@@ -63,6 +76,17 @@ export default function LabelStrikes() {
     setData((d) => (d ? { ...d, video_fps: p.fps(), marks: [...d.marks, m].sort((a, b) => a.t - b.t) } : d));
     setMsg(`${side === 'L' ? '左' : '右'}の選手の打突に印を付けました（${t.toFixed(2)}秒）。間違えたら u で取り消せます`);
   }, [data]);
+  const choosePerson = useCallback((attacker:'p1'|'p2') => {
+    if (sel) { setDetail('attacker', attacker); return; }
+    const p=player.current;if(!p||!data)return;p.pause();const t=Math.round(p.time()*1000)/1000;
+    const m:StrikeMark={t,frame:Math.round(t*p.fps()),side:attacker==='p1'?'L':'R',attacker};added.current.push(m);setSel(m);setData(d=>d?{...d,marks:[...d.marks,m].sort((a,b)=>a.t-b.t)}:d);
+  }, [sel, data]);
+  const markSeme = useCallback((by: 'p1' | 'p2') => {
+    const p = player.current; if (!p) return; p.pause();
+    const m: SemeMark = { t_start: Math.round(p.time() * 1000) / 1000, by, type: 'kensaki', result: 'unsure' };
+    setData(d => d ? { ...d, seme: [...(d.seme || []), m] } : d); setSemeSel(m); setSel(null);
+  }, []);
+  const setSeme = (patch: Partial<SemeMark>) => { if (!semeSel) return; const next={...semeSel,...patch}; setData(d=>d?{...d,seme:(d.seme||[]).map(x=>x===semeSel?next:x)}:d); setSemeSel(next); };
 
   const removeMark = (m: StrikeMark) => {
     setData((d) => (d ? { ...d, marks: d.marks.filter((x) => x !== m) } : d));
@@ -109,8 +133,13 @@ export default function LabelStrikes() {
       if (!p) return;
       const k = e.key;
       if (k === ' ') p.toggle();
-      else if (k === '1') mark('L');
-      else if (k === '2') mark('R');
+      else if (k === '1') positions ? choosePerson('p1') : mark('L');
+      else if (k === '2') positions ? choosePerson('p2') : mark('R');
+      else if (k === '3') markSeme('p1');
+      else if (k === '4') markSeme('p2');
+      else if (k === '[') p.rate(.25);
+      else if (k === ']') p.rate(.5);
+      else if (k === '\\') p.rate(1);
       else if (k === ',') p.step(-1);
       else if (k === '.') p.step(1);
       else if (k === 'j') p.jump(p.time() - 1);
@@ -124,7 +153,7 @@ export default function LabelStrikes() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [src, mark, undo, removeNear]);
+  }, [src, mark, markSeme, undo, removeNear, positions, choosePerson]);
 
   const importFile = async (f: File | undefined) => {
     if (!f || !src) return;
@@ -176,6 +205,7 @@ export default function LabelStrikes() {
           <PoseVideo
             ref={player} src={src.videoUrl} skel={src.skel} marks={data.marks} reviewed={data.reviewed}
             onSeen={(s) => seenBuf.current.push(s)} onReady={({ duration }) => setDur(duration)}
+            showSkeleton={showSkeleton} positions={positions} onPersonClick={positions?choosePerson:undefined}
           />
           {msg && <p className="text-sm text-orange-600 dark:text-orange-400">{msg}</p>}
           {!storageOk && (
@@ -189,7 +219,9 @@ export default function LabelStrikes() {
               2　右の選手が打突した
             </Button>
           </div>
+          <div className="flex flex-wrap items-center gap-4 text-sm"><label className="flex items-center gap-2"><input type="checkbox" checked={showSkeleton} onChange={e=>setShowSkeleton(e.target.checked)}/>骨格を表示</label><label className="flex items-center gap-2">選手位置ファイル<input type="file" accept=".json" onChange={async e=>{const f=e.target.files?.[0];if(!f)return;try{const d=parsePositionLabels(await f.text());if(d.manifest.sha256!==src.manifest?.sha256){setMsg('別の動画の選手位置ファイルです');return;}setPositions(d);setMsg('選手位置を読み込みました。枠をクリックして打った選手を選べます');}catch(x:any){setMsg(`選手位置を読めませんでした: ${x?.message||x}`)}}}/></label></div>
           <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => p()?.rate(.25)}>[ 0.25倍</Button><Button variant="outline" onClick={() => p()?.rate(.5)}>] 0.5倍</Button><Button variant="outline" onClick={() => p()?.rate(1)}>\ 1倍</Button>
             <Button variant="outline" onClick={() => p()?.jump(p()!.time() - 5)}>J ‹‹ 5秒</Button>
             <Button variant="outline" onClick={() => p()?.jump(p()!.time() - 1)}>j ‹ 1秒</Button>
             <Button variant="outline" onClick={() => p()?.step(-1)}>, 1コマ戻る</Button>
@@ -203,6 +235,7 @@ export default function LabelStrikes() {
 
           {/* 打突の中身。分かる人だけ・分かる所だけ。迷ったら空のままか「分からない」 */}
           <StrikeDetailPanel sel={sel} timeText={(t) => `${t.toFixed(2)}秒`} onSet={setDetail} />
+          <div className="border rounded-lg p-3 space-y-3"><div className="font-bold">攻めの印</div><div className="grid grid-cols-2 gap-2"><Button variant="outline" onClick={()=>markSeme('p1')}>3　①が攻めた</Button><Button variant="outline" onClick={()=>markSeme('p2')}>4　②が攻めた</Button></div>{semeSel&&<><div className="flex flex-wrap gap-2">{([['kensaki','剣先'],['ashi','足で詰める'],['feint','打つと見せる'],['kiai','声'],['other','その他']] as const).map(([v,l])=><Button size="sm" key={v} variant={semeSel.type===v?'default':'outline'} onClick={()=>setSeme({type:v})}>{l}</Button>)}</div><div className="flex flex-wrap gap-2">{([['opp_retreat','相手が下がった'],['opp_attack','相手が打った'],['no_reaction','反応なし'],['self_strike','自分が打った'],['unsure','分からない']] as const).map(([v,l])=><Button size="sm" key={v} variant={semeSel.result===v?'default':'outline'} onClick={()=>setSeme({result:v})}>{l}</Button>)}</div></>}</div>
         </div>
 
         <aside className="space-y-3 text-sm">
@@ -219,6 +252,7 @@ export default function LabelStrikes() {
           <div className="border rounded-lg p-3 space-y-2">
             <div className="font-bold">保存</div>
             <p className="text-xs text-muted-foreground">付けるたびにこのブラウザに保存しています。終わったら書き出して、まとめ役に送ってください。</p>
+            <CompletenessChecklist data={output} onJump={(text)=>{const m=text.match(/区間 (\d+):(\d+)/);if(m)p()?.jump(Number(m[1])*60+Number(m[2]));}} />
             <LabelSubmitAction data={output} />
             <Button variant="outline" className="w-full" onClick={exportFile}><Download className="w-4 h-4 mr-1" />書き出す（.json）</Button>
             <label className="block">

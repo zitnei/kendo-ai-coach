@@ -97,6 +97,69 @@ def score_strikes(frames: dict, labels: dict, strike_config=None, timeout=60):
         return json.loads(proc.stdout)
 
 
+def _agreement_metric(pairs):
+    n = len(pairs)
+    if not n:
+        return {"agreement": None, "kappa": None, "n": 0}
+    agreement = sum(a == b for a, b in pairs) / n
+    av, bv = {}, {}
+    for a, b in pairs:
+        av[a] = av.get(a, 0) + 1
+        bv[b] = bv.get(b, 0) + 1
+    pe = sum(av.get(k, 0) / n * bv.get(k, 0) / n for k in set(av) | set(bv))
+    kappa = (1 if agreement == 1 else None) if pe == 1 else (agreement - pe) / (1 - pe)
+    return {"agreement": agreement, "kappa": kappa, "n": n}
+
+
+def score_human_agreement(a, b, pa=None, pb=None, tol=0.4):
+    am, bm = list(a.get("marks", [])), list(b.get("marks", []))
+    candidates = sorted(((abs(float(x["t"]) - float(y["t"])), i, j) for i, x in enumerate(am) for j, y in enumerate(bm)
+                         if abs(float(x["t"]) - float(y["t"])) <= tol))
+    used_a, used_b, matched = set(), set(), []
+    for _, i, j in candidates:
+        if i not in used_a and j not in used_b:
+            used_a.add(i); used_b.add(j); matched.append((am[i], bm[j]))
+    precision, recall = len(matched) / (len(bm) or 1), len(matched) / (len(am) or 1)
+    fields = {}
+    for field in ("tech", "cat", "chance", "zanshin", "attacker", "target", "contact", "ippon", "timing", "defense"):
+        pairs = [(x[field], y[field]) for x, y in matched if x.get(field) not in (None, "unsure") and y.get(field) not in (None, "unsure")]
+        fields[field] = _agreement_metric(pairs)
+    positions = {}
+    for field in ("maai", "center"):
+        pairs = []
+        if pa and pb:
+            for ts, x in pa.get("items", {}).items():
+                y = pb.get("items", {}).get(ts, {})
+                if x.get(field) not in (None, "unsure") and y.get(field) not in (None, "unsure"):
+                    pairs.append((x[field], y[field]))
+        positions[field] = _agreement_metric(pairs)
+    return {"time_f1": 2 * precision * recall / (precision + recall) if precision + recall else 0,
+            "fields": fields, "positions": positions}
+
+
+def score_app_positions(labels, skeleton, center_score=None):
+    maai_n = maai_hit = p1 = decided = 0
+    frames, fps = skeleton.get("frames", []), float(skeleton.get("pose_fps", 10) or 10)
+    for ts, item in labels.get("items", {}).items():
+        if item.get("maai") not in (None, "unsure") and frames:
+            frame = frames[max(0, min(len(frames) - 1, round(float(ts) * fps)))]
+            poses = frame.get("poses", [])
+            if len(poses) >= 2 and poses[0] and poses[1]:
+                def hx(p):
+                    a, b = p.get("left_hip"), p.get("right_hip")
+                    return ((a["x"] + b["x"]) / 2) if a and b else (a or b or {}).get("x")
+                a, b = hx(poses[0]), hx(poses[1])
+                if a is not None and b is not None:
+                    d = abs(a - b); got = "toma" if d > .35 else "issoku" if d > .2 else "chikama" if d > .1 else "tsubazeri"
+                    maai_n += 1; maai_hit += got == item["maai"]
+        if item.get("center") not in (None, "unsure", "even"):
+            decided += 1; p1 += item["center"] == "p1"
+    ratio = p1 / decided if decided else None
+    return {"maai": {"accuracy": maai_hit / maai_n if maai_n else None, "n": maai_n},
+            "center": {"accuracy": max(0, 1 - abs(center_score / 100 - ratio)) if ratio is not None and center_score is not None else None,
+                       "human_p1_ratio": ratio, "n": decided}}
+
+
 def run_evaluation(video_path: str, labels: dict, mode: str, progress_cb=None, strike_config=None):
     import main  # lazy: avoids startup circular import
     positions = labels.get("positions")

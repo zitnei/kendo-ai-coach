@@ -14,6 +14,7 @@ import cv2
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 
 import accounts
+from gt_completeness import check_complete
 
 router = APIRouter(prefix="/api/gt")
 MAX_LABEL_BYTES = 5 * 1024 * 1024
@@ -32,6 +33,18 @@ def _init():
             id TEXT PRIMARY KEY, sha256 TEXT NOT NULL, video_name TEXT NOT NULL, kind TEXT NOT NULL,
             labeler TEXT NOT NULL, data TEXT NOT NULL, created_by TEXT NOT NULL, created_date TEXT NOT NULL)""")
         c.execute("CREATE INDEX IF NOT EXISTS gt_labels_sha ON gt_labels(sha256)")
+        columns = {r["name"] for r in c.execute("PRAGMA table_info(gt_labels)")}
+        if "attempt" not in columns:
+            c.execute("ALTER TABLE gt_labels ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1")
+            counts = {}
+            for row in c.execute("SELECT id,sha256,kind,created_by FROM gt_labels ORDER BY created_date,id").fetchall():
+                key = (row["sha256"], row["kind"], row["created_by"])
+                counts[key] = counts.get(key, 0) + 1
+                c.execute("UPDATE gt_labels SET attempt=? WHERE id=?", (counts[key], row["id"]))
+        if "complete" not in columns:
+            c.execute("ALTER TABLE gt_labels ADD COLUMN complete INTEGER NOT NULL DEFAULT 0")
+        if "missing" not in columns:
+            c.execute("ALTER TABLE gt_labels ADD COLUMN missing TEXT NOT NULL DEFAULT '[]'")
         c.execute("""CREATE TABLE IF NOT EXISTS gt_videos (
             sha256 TEXT PRIMARY KEY, original_name TEXT NOT NULL, stored_name TEXT NOT NULL,
             mime TEXT NOT NULL, bytes INTEGER NOT NULL, duration REAL NOT NULL, venue TEXT NOT NULL,
@@ -63,6 +76,11 @@ def _audit(user, action, sha=None, detail=None):
 
 def _holdout(venue, shoot_date):
     return hashlib.sha256(f"{venue}\0{shoot_date}".encode()).digest()[0] < 64
+
+
+def _next_attempt(c, sha256, kind, created_by):
+    return c.execute("SELECT COUNT(*) n FROM gt_labels WHERE sha256=? AND kind=? AND created_by=?",
+                     (sha256, kind, created_by)).fetchone()["n"] + 1
 
 
 def cleanup_expired():
@@ -108,10 +126,26 @@ def _validate(data):
             raise HTTPException(400, "manifest.avg_fps が正しくありません")
     elif manifest.get("fps_source") != "unknown" or manifest.get("avg_fps") is not None:
         raise HTTPException(400, "manifest.fps_source が正しくありません")
-    if data["kind"] == "positions" and (data.get("version") != 1 or data.get("schema_version") != 1 or not isinstance(data.get("items"), dict)):
-        raise HTTPException(400, "positions の形が正しくありません")
-    if data["kind"] == "strikes" and not isinstance(data.get("marks"), list):
-        raise HTTPException(400, "strikes の形が正しくありません")
+    if data["kind"] == "positions":
+        if data.get("version") != 1 or data.get("schema_version") != 1 or not isinstance(data.get("items"), dict):
+            raise HTTPException(400, "positions の形が正しくありません")
+        for item in data["items"].values():
+            if item.get("maai") not in (None, "toma", "issoku", "chikama", "tsubazeri", "unsure") or item.get("center") not in (None, "p1", "p2", "even", "unsure"):
+                raise HTTPException(400, "positions の間合・中心が正しくありません")
+    if data["kind"] == "strikes":
+        if not isinstance(data.get("marks"), list) or not isinstance(data.get("seme", []), list):
+            raise HTTPException(400, "strikes の形が正しくありません")
+        allowed = {"attacker": {"p1", "p2"}, "contact": {"hit", "miss", "unsure"}, "ippon": {"yes", "no", "unsure"},
+                   "timing": {"before", "same", "after", "unsure"}, "zanshin": {"yes", "no", "full", "weak", "none", "unsure"},
+                   "defense": {"dodge", "block", "counter", "hit_taken", "unsure"}}
+        for mark in data["marks"]:
+            if not isinstance(mark, dict) or not isinstance(mark.get("t"), (int, float)):
+                raise HTTPException(400, "打突の時刻が正しくありません")
+            if any(mark.get(k) is not None and mark[k] not in values for k, values in allowed.items()):
+                raise HTTPException(400, "打突の追加項目が正しくありません")
+        for seme in data.get("seme", []):
+            if seme.get("by") not in ("p1", "p2") or seme.get("type") not in ("kensaki", "ashi", "feint", "kiai", "other") or seme.get("result") not in ("opp_retreat", "opp_attack", "no_reaction", "self_strike", "unsure"):
+                raise HTTPException(400, "攻めの印が正しくありません")
     if data["kind"] == "tracking" and not isinstance(data.get("items"), dict):
         raise HTTPException(400, "tracking の形が正しくありません")
     return manifest
@@ -133,24 +167,28 @@ async def add_label(request: Request, user: dict = Depends(accounts.require_admi
     labeler = str(data.get("labeler") or user.get("name") or "名前なし")[:100]
     data["labeler"] = labeler
     iid, now = uuid.uuid4().hex, accounts.now_iso()
+    completeness = check_complete(data)
     with accounts.db() as c:
-        c.execute("INSERT INTO gt_labels VALUES(?,?,?,?,?,?,?,?)", (iid, manifest["sha256"].lower(), str(data.get("video_name") or ""),
-                  data["kind"], labeler, json.dumps(data, ensure_ascii=False), user["id"], now))
+        attempt = _next_attempt(c, manifest["sha256"].lower(), data["kind"], user["id"])
+        c.execute("""INSERT INTO gt_labels(id,sha256,video_name,kind,labeler,data,created_by,created_date,attempt,complete,missing)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (iid, manifest["sha256"].lower(), str(data.get("video_name") or ""),
+                  data["kind"], labeler, json.dumps(data, ensure_ascii=False), user["id"], now, attempt,
+                  int(completeness["complete"]), json.dumps(completeness["missing"], ensure_ascii=False)))
         has_video = c.execute("SELECT 1 FROM gt_videos WHERE sha256=?", (manifest["sha256"].lower(),)).fetchone()
-    if has_video:
+    if has_video and completeness["complete"]:
         import gt_worker
         gt_worker.enqueue(manifest["sha256"].lower())
-    return {"id": iid, "ok": True}
+    return {"id": iid, "ok": True, "attempt": attempt, **completeness}
 
 
 @router.get("/labels")
 def list_labels(user: dict = Depends(accounts.require_admin_or_staff)):
     with accounts.db() as c:
         if user["role"] == "admin":
-            rows = c.execute("SELECT id,sha256,video_name,kind,labeler,created_by,created_date,data FROM gt_labels ORDER BY created_date DESC").fetchall()
+            rows = c.execute("SELECT id,sha256,video_name,kind,labeler,created_by,created_date,attempt,complete,missing,data FROM gt_labels ORDER BY created_date DESC").fetchall()
         else:
-            rows = c.execute("SELECT id,sha256,video_name,kind,labeler,created_by,created_date,data FROM gt_labels WHERE created_by=? ORDER BY created_date DESC", (user["id"],)).fetchall()
-        return [{**dict(r), "data": json.loads(r["data"])} for r in rows]
+            rows = c.execute("SELECT id,sha256,video_name,kind,labeler,created_by,created_date,attempt,complete,missing,data FROM gt_labels WHERE created_by=? ORDER BY created_date DESC", (user["id"],)).fetchall()
+        return [{**dict(r), "complete": bool(r["complete"]), "missing": json.loads(r["missing"]), "data": json.loads(r["data"])} for r in rows]
 
 
 @router.delete("/labels/{iid}")
@@ -239,7 +277,7 @@ async def upload_video(file: UploadFile = File(...), consent: str = Form(...), v
 def _video_rows():
     with accounts.db() as c:
         videos = [dict(r) for r in c.execute("SELECT * FROM gt_videos ORDER BY created DESC")]
-        labels = c.execute("SELECT sha256,kind,COUNT(*) n FROM gt_labels GROUP BY sha256,kind").fetchall()
+        labels = c.execute("SELECT sha256,kind,COUNT(*) n FROM gt_labels WHERE complete=1 GROUP BY sha256,kind").fetchall()
         jobs = c.execute("SELECT * FROM gt_jobs ORDER BY created DESC").fetchall()
         runs = c.execute("SELECT * FROM gt_runs ORDER BY created DESC").fetchall()
     by_label = {}
@@ -325,6 +363,10 @@ def tuning_readiness(user: dict = Depends(accounts.require_admin)):
 
 @router.post("/tuning")
 def start_tuning(user: dict = Depends(accounts.require_admin)):
+    # 学習は準備中。今の作りは本番の設定値を一時的に書きかえるため、同時に動く利用者の解析に影響しうる。
+    # また候補ごとに骨格を取り直すので非常に遅い。設定を引数で渡す形と候補キャッシュ（段階B）ができるまで止める。
+    if os.environ.get("KENDO_GT_TUNING_ENABLED") != "1":
+        raise HTTPException(409, "学習は準備中です（安全に動かす仕組みを作っています）")
     import gt_tune
     ready = gt_tune.readiness()
     if not ready["enabled"]:

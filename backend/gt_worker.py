@@ -44,7 +44,10 @@ def enqueue_tune():
 def _labels(sha):
     out = {}
     with accounts.db() as c:
-        for row in c.execute("SELECT kind,data FROM gt_labels WHERE sha256=? ORDER BY created_date", (sha,)):
+        for row in c.execute("""SELECT kind,data FROM gt_labels WHERE sha256=? AND complete=1
+            AND id IN (SELECT id FROM gt_labels g2 WHERE g2.sha256=gt_labels.sha256
+              AND g2.kind=gt_labels.kind AND g2.created_by=gt_labels.created_by AND g2.complete=1
+              ORDER BY created_date DESC LIMIT 1) ORDER BY created_date""", (sha,)):
             if row["kind"] in ("positions", "strikes"):
                 out[row["kind"]] = json.loads(row["data"])
     return out

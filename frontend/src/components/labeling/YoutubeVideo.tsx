@@ -76,6 +76,7 @@ const YoutubeVideo = forwardRef<PoseVideoHandle, Props>(function YoutubeVideo(
     jump: (t: number) => seek(t),
     step: (frames: number) => { yt.current?.pauseVideo(); seek(time() + frames * STEP); },
     playRange: (a: number, b: number) => { seek(a); stopAt.current = b; yt.current?.playVideo(); },
+    rate: (value: number) => yt.current?.setPlaybackRate?.(value),
   }), [dur]);
 
   const pct = (t: number) => `${dur ? (t / dur) * 100 : 0}%`;

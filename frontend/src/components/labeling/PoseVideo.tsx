@@ -5,7 +5,7 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
   drawPose, poseIndex, POSE_COLORS, SIDE_COLORS, STATUS_TEXT, REVIEW_GAP,
-  type Skeleton, type Side, type Span,
+  type Skeleton, type Side, type Span, type PositionLabels, type PositionBox,
 } from '@/lib/labeling';
 
 export type PoseVideoHandle = {
@@ -21,6 +21,7 @@ export type PoseVideoHandle = {
   step: (frames: number) => void;
   /** 指定の区間だけ再生して止める（チェックで場面を見返す用） */
   playRange: (a: number, b: number) => void;
+  rate: (value: number) => void;
 };
 
 type Props = {
@@ -31,6 +32,9 @@ type Props = {
   highlight?: number | null;        // 帯の上に目印を出す時刻（チェックで見ている印）
   onSeen?: (span: Span) => void;
   onReady?: (info: { duration: number }) => void;
+  showSkeleton?: boolean;
+  positions?: PositionLabels | null;
+  onPersonClick?: (person: 'p1' | 'p2') => void;
 };
 
 const STD_FPS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120];
@@ -38,7 +42,7 @@ const STD_FPS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120];
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 
 const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
-  { src, skel, marks = [], reviewed = [], highlight = null, onSeen, onReady }, ref,
+  { src, skel, marks = [], reviewed = [], highlight = null, onSeen, onReady, showSkeleton = true, positions, onPersonClick }, ref,
 ) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -72,9 +76,9 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
     const fr = skel.frames[poseIndex(skel, v.currentTime)];
     const poses = fr?.poses || [];
     const status = fr?.status || [];
-    for (const k of [0, 1]) {
-      drawPose(ctx, poses[k], POSE_COLORS[k], (x, y) => [x * w, y * h], `P${k + 1}`, STATUS_TEXT[status[k] ?? ''] ?? '');
-    }
+    if (showSkeleton) for (const k of [0, 1]) drawPose(ctx, poses[k], POSE_COLORS[k], (x, y) => [x * w, y * h], `P${k + 1}`, STATUS_TEXT[status[k] ?? ''] ?? '');
+    const boxes = boxesAt(positions, v.currentTime);
+    (['p1','p2'] as const).forEach((person, i) => { const b=boxes?.[person]; if(!b)return;ctx.strokeStyle=i?'#2563eb':'#166534';ctx.lineWidth=3;ctx.strokeRect(b.x*w,b.y*h,b.w*w,b.h*h);ctx.fillStyle=ctx.strokeStyle;ctx.font='bold 16px sans-serif';ctx.fillText(i?'②':'①',b.x*w+4,b.y*h+18); });
     // いま付いている印を大きく出す
     const near = marks.filter((m) => Math.abs(m.t - v.currentTime) < 0.35);
     ctx.font = 'bold 18px sans-serif';
@@ -86,7 +90,7 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
       ctx.fillStyle = SIDE_COLORS[m.side];
       ctx.fillText(text, 12, 28 + j * 26);
     });
-  }, [skel, marks]);
+  }, [skel, marks, showSkeleton, positions]);
 
   // 毎フレーム: 骨格を描き、見た範囲を記録する
   useEffect(() => {
@@ -185,6 +189,7 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
       stopAtRef.current = Math.min(b, duration());
       v.play();
     },
+    rate: (value) => { if (videoRef.current) videoRef.current.playbackRate = value; },
   }));
 
   const onBarClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -215,7 +220,7 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
         />
-        <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />
+        <canvas ref={canvasRef} className={`absolute inset-0 w-full h-full ${onPersonClick?'cursor-pointer':'pointer-events-none'}`} onClick={e=>{if(!onPersonClick||!positions)return;const r=e.currentTarget.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,b=boxesAt(positions,videoRef.current?.currentTime||0);for(const person of ['p1','p2'] as const){const q=b?.[person];if(q&&x>=q.x&&x<=q.x+q.w&&y>=q.y&&y<=q.y+q.h){onPersonClick(person);break;}}}} />
       </div>
       <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
         <span>{fmt(t)} / {fmt(dur)}　{playing ? '再生中' : '停止中'}</span>
@@ -238,3 +243,11 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
 });
 
 export default PoseVideo;
+
+function boxesAt(label: PositionLabels | null | undefined, t: number): {p1?:PositionBox;p2?:PositionBox}|null {
+  if(!label)return null; const rows=Object.entries(label.items).map(([k,v])=>({t:Number(k),v})).sort((a,b)=>a.t-b.t);
+  const before=[...rows].reverse().find(x=>x.t<=t), after=rows.find(x=>x.t>=t); if(!before||!after||after.t-before.t>2)return null;
+  const ratio=after.t===before.t?0:(t-before.t)/(after.t-before.t), out:{p1?:PositionBox;p2?:PositionBox}={};
+  for(const person of ['p1','p2'] as const){const a=before.v[person],b=after.v[person];if(a.status!=='visible'||b.status!=='visible'||!a.box||!b.box)continue;out[person]={x:a.box.x+(b.box.x-a.box.x)*ratio,y:a.box.y+(b.box.y-a.box.y)*ratio,w:a.box.w+(b.box.w-a.box.w)*ratio,h:a.box.h+(b.box.h-a.box.h)*ratio};}
+  return out;
+}

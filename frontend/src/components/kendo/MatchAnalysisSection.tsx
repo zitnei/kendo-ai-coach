@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Swords, Info, CheckCircle2, Circle } from 'lucide-react';
 import type { MatchAnalysis, Checklist, ChecklistGroup } from '@/lib/matchAnalysis';
+import { useAuth } from '@/lib/AuthContext';
 
 const ABILITY = [
   { key: 'miru', label: '観る力', color: 'bg-[#477CB0]' },
@@ -18,11 +19,12 @@ const CHANCE = [
   { key: 'sagari', label: '下がり' },
 ] as const;
 
-function Stat({ label, value, sub }: { label: string; value: React.ReactNode; sub?: string }) {
+function Stat({ label, value, sub, reference=false }: { label: string; value: React.ReactNode; sub?: string; reference?: boolean }) {
   return (
     <div className="bg-stone-50 rounded-xl p-3 text-center">
       <p className="text-2xl font-bold text-stone-900 leading-none">{value}</p>
       <p className="text-xs text-stone-500 mt-1">{label}</p>
+      {reference && <span className="text-[10px] text-amber-700">参考</span>}
       {sub && <p className="text-[10px] text-stone-400">{sub}</p>}
     </div>
   );
@@ -80,6 +82,8 @@ function ChecklistSection({ checklist }: { checklist: Checklist }) {
 }
 
 export default function MatchAnalysisSection({ match, playerLabel }: { match?: MatchAnalysis & { abilities?: any; elements?: any; checklist?: Checklist }; playerLabel?: string }) {
+  const { isAdmin } = useAuth();
+  const [showRaw, setShowRaw] = useState(false);
   if (!match) return null;
   const ab = match.abilities || {};
   const bc = match.byCategory;
@@ -96,6 +100,7 @@ export default function MatchAnalysisSection({ match, playerLabel }: { match?: M
         </h3>
         <span className="text-[10px] bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-medium">動画からの推定</span>
       </div>
+      {isAdmin && <label className="flex items-center gap-2 text-xs text-stone-600"><input type="checkbox" checked={showRaw} onChange={e=>setShowRaw(e.target.checked)}/>テスト用の数値を表示</label>}
 
       {match.checklist && <ChecklistSection checklist={match.checklist} />}
 
@@ -113,7 +118,7 @@ export default function MatchAnalysisSection({ match, playerLabel }: { match?: M
                 <div className="flex-1 bg-stone-100 rounded-full h-2.5">
                   <div className={`h-2.5 rounded-full transition-all duration-700 ${e.color}`} style={{ width: `${v ?? 0}%` }} />
                 </div>
-                <span className="text-sm font-bold text-stone-800 w-9 text-right">{v ?? '—'}</span>
+                <span className="min-w-32 text-right text-xs font-semibold text-stone-700">{e.key==='distance' ? <>{showRaw ? (v ?? '—') : '参考'}</> : <>{showRaw ? (v ?? '—') : '判定困難（測定中）'}</>}</span>
               </div>
             );
           })}
@@ -121,7 +126,7 @@ export default function MatchAnalysisSection({ match, playerLabel }: { match?: M
         {el.distance?.value != null ? (
           <p className="text-[11px] text-stone-500 mt-2">
             {/* 古い分析には帯や安定度が無いことがある。空のかっこを出さない */}
-            間合：<span className="font-semibold text-stone-700">{el.distance.zone || `平均距離 ${el.distance.value}`}</span>
+            間合 <span className="text-amber-700">参考</span>：<span className="font-semibold text-stone-700">{el.distance.zone || `平均距離 ${el.distance.value}`}</span>
             {el.distance.stabilityScore != null && <>（安定度 {el.distance.stabilityScore}）</>}／ タイミング：出頭を捉えた割合 {el.timing?.debanaRate != null ? `${Math.round(el.timing.debanaRate * 100)}%` : '—'}
           </p>
         ) : (
@@ -133,18 +138,19 @@ export default function MatchAnalysisSection({ match, playerLabel }: { match?: M
       {/* 打突回数 + 技の種類（簡易） */}
       <div>
         <p className="text-xs font-semibold text-stone-600 mb-2">打突（振り）の回数・技の種類<span className="text-[10px] text-stone-400 font-normal">（{match.durationSec}秒中／推定）</span></p>
-        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-          <Stat label="総打突数" value={match.strikeCount} />
-          <Stat label="面" value={match.bySimple.men} />
-          <Stat label="小手" value={match.bySimple.kote} />
-          <Stat label="胴" value={match.bySimple.do} />
-          <Stat label="小手面" value={match.bySimple.kotemen} />
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+          <Stat reference label="総打突数" value={match.strikeCount} />
+          <Stat reference label="面" value={match.bySimple.men} />
+          <Stat reference label="小手" value={match.bySimple.kote} />
+          <Stat reference label="胴" value={match.bySimple.do} />
+          <Stat reference label="小手面" value={match.bySimple.kotemen} />
+          <Stat reference label="残心" value={match.zanshinCount} />
         </div>
       </div>
 
       {/* 3分類 × 技 */}
       <div>
-        <p className="text-xs font-semibold text-stone-600 mb-2">3分類 × 技（推定）</p>
+        <p className="text-xs font-semibold text-stone-600 mb-2">3分類 × 技 <span className="font-normal text-amber-700">参考</span></p>
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-center border-collapse min-w-[320px]">
             <thead>
@@ -176,14 +182,14 @@ export default function MatchAnalysisSection({ match, playerLabel }: { match?: M
       {/* 打突の好機 */}
       <div>
         <p className="text-xs font-semibold text-stone-600 mb-2">打突の好機（5つのチャンス・推定）</p>
-        {match.hasOpponent ? (
+        {showRaw && match.hasOpponent ? (
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
             {CHANCE.map((c) => <Stat key={c.key} label={c.label} value={(match.chances as any)[c.key]} />)}
             <Stat label="その他" value={match.chances.unknown} />
           </div>
         ) : (
           <p className="text-xs text-stone-400 bg-stone-50 rounded-lg p-3 flex items-center gap-1.5">
-            <Info className="h-3.5 w-3.5 shrink-0" /> 相手が動画に写っていないため、好機は判定できません（相手の骨格が必要です）。
+            <Info className="h-3.5 w-3.5 shrink-0" /> 判定困難（測定中）
           </p>
         )}
       </div>
@@ -200,7 +206,7 @@ export default function MatchAnalysisSection({ match, playerLabel }: { match?: M
                 <div className="flex-1 bg-stone-100 rounded-full h-2.5">
                   <div className={`h-2.5 rounded-full transition-all duration-700 ${a.color}`} style={{ width: `${v}%` }} />
                 </div>
-                <span className="text-sm font-bold text-stone-800 w-9 text-right">{v}</span>
+                <span className="min-w-32 text-right text-xs font-semibold text-stone-700">{showRaw ? v : '判定困難（測定中）'}</span>
               </div>
             );
           })}
