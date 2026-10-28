@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 $Backend = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $Stamp   = Get-Date -Format 'yyyyMMdd-HHmmss'
 $Remote  = '/root/kendo-ai-coach/backend'
-$Files   = @('main.py', 'tracking.py', 'stabilize.py', 'accounts.py', 'ground_truth.py', 'gt_worker.py', 'gt_eval.py', 'gt_tune.py', 'gt_scorer.bundle.js', 'shinai_detect.py', 'llm_comment.py', 'chat_ai.py')
+$Files   = @('main.py', 'tracking.py', 'stabilize.py', 'accounts.py', 'ground_truth.py', 'gt_worker.py', 'gt_eval.py', 'gt_tune.py', 'gt_completeness.py', 'gt_scorer.bundle.js', 'shinai_detect.py', 'llm_comment.py', 'chat_ai.py')
 # 指示文（AIコーチのコメントの書き方）。文章の調子を変えるときはこのファイルを直す
 $PromptFiles = @('prompts/coach_comment.txt', 'prompts/section_rules.txt')
 $SshOpt  = @('-i', $Key, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ConnectionAttempts=3')
