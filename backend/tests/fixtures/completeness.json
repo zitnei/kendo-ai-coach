@@ -2,16 +2,31 @@
   {
     "name": "positions_complete",
     "label": {"kind":"positions","worklist":[1],"items":{"1.000":{"p1":{"status":"visible","box":{"x":0.1,"y":0.1,"w":0.2,"h":0.5}},"p2":{"status":"unsure"},"maai":"unsure","center":"even"}},"anchors":[{"t":1}]},
-    "expected": {"complete":true,"missing":[]}
+    "expected": {"complete":true,"missing":[],"notes":[]}
+  },
+  {
+    "name": "positions_old_tool_full_video_is_complete_with_notes",
+    "label": {"kind":"positions","manifest":{"duration":10},"anchors":[],"items":{"1.000":{"p1":{"status":"visible","box":{"x":0.1,"y":0.1,"w":0.2,"h":0.5}},"p2":{"status":"absent"}},"5.000":{"p1":{"status":"occluded"},"p2":{"status":"unsure"}},"8.000":{"p1":{"status":"unsure"},"p2":{"status":"unsure"}}}},
+    "expected": {"complete":true,"missing":[],"notes":["間合が未入力 3コマ","中心が未入力 3コマ","本人確認の基準が未設定"]}
+  },
+  {
+    "name": "positions_old_tool_stops_early",
+    "label": {"kind":"positions","manifest":{"duration":105},"anchors":[{"t":1}],"items":{"1.000":{"p1":{"status":"unsure"},"p2":{"status":"unsure"},"maai":"near","center":"p1"},"4.000":{"p1":{"status":"unsure"},"p2":{"status":"unsure"},"maai":"near","center":"p1"},"70.000":{"p1":{"status":"unsure"},"p2":{"status":"unsure"},"maai":"near","center":"p1"}}},
+    "expected": {"complete":false,"missing":["付いていない区間 0:04〜1:10","付いていない区間 1:10〜1:45"],"notes":[]}
+  },
+  {
+    "name": "positions_missing_player_still_blocks",
+    "label": {"kind":"positions","worklist":[1],"items":{"1.000":{"p1":{"status":"visible"},"p2":{"status":"unsure"}}},"anchors":[{"t":1}]},
+    "expected": {"complete":false,"missing":["1コマで①が未入力"],"notes":["間合が未入力 1コマ","中心が未入力 1コマ"]}
   },
   {
     "name": "strikes_gaps",
     "label": {"kind":"strikes","manifest":{"duration":105},"reviewed":[[0,80]],"marks":[{"t":2,"side":"L"}]},
-    "expected": {"complete":false,"missing":["見ていない区間 1:20〜1:45"]}
+    "expected": {"complete":false,"missing":["見ていない区間 1:20〜1:45"],"notes":[]}
   },
   {
     "name": "strikes_unsure_attacker_is_answered",
     "label": {"kind":"strikes","manifest":{"duration":10},"reviewed":[[0,10]],"marks":[{"t":2,"attacker":"unsure"}]},
-    "expected": {"complete":true,"missing":[]}
+    "expected": {"complete":true,"missing":[],"notes":[]}
   }
 ]

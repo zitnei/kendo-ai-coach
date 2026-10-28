@@ -45,6 +45,14 @@ def _init():
             c.execute("ALTER TABLE gt_labels ADD COLUMN complete INTEGER NOT NULL DEFAULT 0")
         if "missing" not in columns:
             c.execute("ALTER TABLE gt_labels ADD COLUMN missing TEXT NOT NULL DEFAULT '[]'")
+        # 判定の決まりが変わったときのために、保存済みの位置データを今の決まりで判定し直す
+        for row in c.execute("SELECT id,data FROM gt_labels WHERE kind='positions'").fetchall():
+            try:
+                result = check_complete(json.loads(row["data"]))
+            except Exception:
+                continue
+            c.execute("UPDATE gt_labels SET complete=?, missing=? WHERE id=?",
+                      (int(result["complete"]), json.dumps(result["missing"], ensure_ascii=False), row["id"]))
         c.execute("""CREATE TABLE IF NOT EXISTS gt_videos (
             sha256 TEXT PRIMARY KEY, original_name TEXT NOT NULL, stored_name TEXT NOT NULL,
             mime TEXT NOT NULL, bytes INTEGER NOT NULL, duration REAL NOT NULL, venue TEXT NOT NULL,

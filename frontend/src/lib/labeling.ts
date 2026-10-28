@@ -18,6 +18,7 @@ export type SkelFrame = { poses?: (Pose | null)[]; status?: string[] };
 export type Skeleton = { frames: SkelFrame[]; video_name?: string; pose_fps: number };
 
 export const POSE_FPS = 10;          // 骨格を取った間隔。label_strikes.py と同じ
+export const COVER_GAP = 5;          // 位置の印がこれより長く空いていたら「付いていない区間」（秒）
 export const REVIEW_GAP = 0.5;       // これ以内の移動なら「その間も見た」とみなす（秒）
 export const WEAK_CONF = 0.40;       // 骨格の確信度がこれ未満なら、信用できない印を出す
 export const STRIKE_TOL = 0.4;       // 何秒ずれるまでを「同じ打突」とみなすか（eval_strikes と同じ）
@@ -608,7 +609,8 @@ export function buildWorklist(frames: SkelFrame[], n: number): [number, 'uniform
   return picked;
 }
 
-export type Completeness = { complete: boolean; missing: string[] };
+/** missing は完成を止める抜け。notes は無くても使える「あると良いもの」。 */
+export type Completeness = { complete: boolean; missing: string[]; notes: string[] };
 
 const formatTime = (seconds: number) => {
   const s = Math.max(0, Math.round(seconds));
@@ -617,7 +619,7 @@ const formatTime = (seconds: number) => {
 
 /** UI とサーバーで同じ規則を使う、表示に依存しない完全性判定。 */
 export function checkComplete(label: PositionLabels | StrikeLabels | any): Completeness {
-  const missing: string[] = [];
+  const missing: string[] = [], notes: string[] = [];
   if (label?.kind === 'positions') {
     const targets = Array.isArray(label.worklist) && label.worklist.length
       ? label.worklist.map((t: number) => Number(t).toFixed(3)) : Object.keys(label.items || {});
@@ -632,9 +634,21 @@ export function checkComplete(label: PositionLabels | StrikeLabels | any): Compl
     }
     if (p1) missing.push(`${p1}コマで①が未入力`);
     if (p2) missing.push(`${p2}コマで②が未入力`);
-    if (maai) missing.push(`間合が未入力 ${maai}コマ`);
-    if (center) missing.push(`中心が未入力 ${center}コマ`);
-    if (!Array.isArray(label.anchors) || !label.anchors.length) missing.push('本人確認の基準が未設定');
+    if (!(Array.isArray(label.worklist) && label.worklist.length)) {
+      // 古い道具のファイルはコマの一覧が無いので、動画の最初から最後まで付いているかを見る
+      const duration = Number(label.manifest?.duration || 0);
+      const times = Object.keys(label.items || {}).map(Number).sort((a, b) => a - b);
+      if (duration > 0 && times.length) {
+        const edges = [0, ...times, duration];
+        for (let i = 1; i < edges.length; i++) {
+          if (edges[i] - edges[i - 1] > COVER_GAP) missing.push(`付いていない区間 ${formatTime(edges[i - 1])}〜${formatTime(edges[i])}`);
+        }
+      } else if (!times.length) missing.push('選手の位置が1コマもありません');
+    }
+    // 間合・中心・本人確認の基準は無くても追跡の正解には使える（あると良いもの）
+    if (maai) notes.push(`間合が未入力 ${maai}コマ`);
+    if (center) notes.push(`中心が未入力 ${center}コマ`);
+    if (!Array.isArray(label.anchors) || !label.anchors.length) notes.push('本人確認の基準が未設定');
   } else if (label?.kind === 'strikes') {
     const duration = Number(label.manifest?.duration || label.duration || 0);
     const spans = mergeSpans(label.reviewed || []).map(([a, b]) => [Math.max(0, a), Math.min(duration, b)] as Span);
@@ -650,7 +664,7 @@ export function checkComplete(label: PositionLabels | StrikeLabels | any): Compl
     if (noAttacker) missing.push(`打った選手が未選択 ${noAttacker}件`);
     if (label.partial) missing.push('途中データの印が付いています');
   }
-  return { complete: missing.length === 0, missing };
+  return { complete: missing.length === 0, missing, notes };
 }
 
 // ---- チェック（複数人の印の突き合わせ） ----

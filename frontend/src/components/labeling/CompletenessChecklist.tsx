@@ -9,5 +9,6 @@ export default function CompletenessChecklist({ data, onJump }: { data: any; onJ
       {result.missing.map((item) => <li key={item} className="flex items-center justify-between gap-2"><span>・{item}</span>{onJump && <button className="shrink-0 underline" onClick={() => onJump(item)}>移動</button>}</li>)}
     </ul>}
     {!result.complete && <p className="mt-2 text-xs text-stone-600">送信・書き出しはできますが、途中データとして扱われます。</p>}
+    {result.notes.length > 0 && <div className="mt-2 text-xs text-stone-600"><p>あると良いもの（無くても使えます）</p><ul>{result.notes.map((item) => <li key={item}>・{item}</li>)}</ul></div>}
   </section>;
 }

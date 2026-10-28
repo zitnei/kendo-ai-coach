@@ -1,5 +1,8 @@
 """Pure ground-truth completeness rules mirrored by frontend/src/lib/labeling.ts."""
 
+COVER_GAP = 5.0  # 位置の印がこれより長く空いていたら「付いていない区間」
+
+
 def _merge(spans):
     out = []
     for a, b in sorted((round(float(a), 2), round(float(b), 2)) for a, b in spans if float(b) > float(a)):
@@ -11,12 +14,12 @@ def _merge(spans):
 
 
 def _time(value):
-    seconds = max(0, round(value))
+    seconds = max(0, int(float(value) + 0.5))  # JS の Math.round と同じ丸め
     return f"{seconds // 60}:{seconds % 60:02d}"
 
 
 def check_complete(label):
-    missing = []
+    missing, notes = [], []
     if label.get("kind") == "positions":
         items = label.get("items") or {}
         targets = [f"{float(t):.3f}" for t in label.get("worklist", [])] or list(items)
@@ -31,9 +34,20 @@ def check_complete(label):
             counts["center"] += not bool(item.get("center"))
         if counts["p1"]: missing.append(f'{counts["p1"]}コマで①が未入力')
         if counts["p2"]: missing.append(f'{counts["p2"]}コマで②が未入力')
-        if counts["maai"]: missing.append(f'間合が未入力 {counts["maai"]}コマ')
-        if counts["center"]: missing.append(f'中心が未入力 {counts["center"]}コマ')
-        if not label.get("anchors"): missing.append("本人確認の基準が未設定")
+        if not label.get("worklist"):
+            # 古い道具のファイルはコマの一覧が無いので、動画の最初から最後まで付いているかを見る
+            duration = float((label.get("manifest") or {}).get("duration") or 0)
+            times = sorted(float(t) for t in items)
+            if duration > 0 and times:
+                edges = [0.0] + times + [duration]
+                for a, b in zip(edges, edges[1:]):
+                    if b - a > COVER_GAP: missing.append(f"付いていない区間 {_time(a)}〜{_time(b)}")
+            elif not times:
+                missing.append("選手の位置が1コマもありません")
+        # 間合・中心・本人確認の基準は無くても追跡の正解には使える（あると良いもの）
+        if counts["maai"]: notes.append(f'間合が未入力 {counts["maai"]}コマ')
+        if counts["center"]: notes.append(f'中心が未入力 {counts["center"]}コマ')
+        if not label.get("anchors"): notes.append("本人確認の基準が未設定")
     elif label.get("kind") == "strikes":
         duration = float((label.get("manifest") or {}).get("duration") or label.get("duration") or 0)
         spans = [[max(0, a), min(duration, b)] for a, b in _merge(label.get("reviewed") or [])]
@@ -48,4 +62,4 @@ def check_complete(label):
         count = sum(m.get("attacker") not in ("p1", "p2", "unsure") and m.get("side") not in ("L", "R") for m in label.get("marks", []))
         if count: missing.append(f"打った選手が未選択 {count}件")
         if label.get("partial"): missing.append("途中データの印が付いています")
-    return {"complete": not missing, "missing": missing}
+    return {"complete": not missing, "missing": missing, "notes": notes}
