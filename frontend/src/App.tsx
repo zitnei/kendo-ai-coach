@@ -40,6 +40,7 @@ const LabelTeacher = lazy(() => import('@/pages/LabelTeacher'));
 const LabelFix = lazy(() => import('@/pages/LabelFix'));
 const LabelPositions = lazy(() => import('@/pages/LabelPositions'));
 const LabelGuide = lazy(() => import('@/pages/LabelGuide'));
+const LabelTutorial = lazy(() => import('@/pages/LabelTutorial'));
 const GroundTruth = lazy(() => import('@/pages/GroundTruth'));
 const Proposals = lazy(() => import('@/pages/Proposals'));
 
@@ -133,6 +134,7 @@ const AuthenticatedApp = () => {
           <Route path="/label/fix" element={<LabelFix />} />
           <Route path="/label/positions" element={<LabelPositions />} />
           <Route path="/label/guide" element={<LabelGuide />} />
+          <Route path="/label/tutorial" element={<LabelTutorial />} />
         </Route>
       </Route>
     </Routes>

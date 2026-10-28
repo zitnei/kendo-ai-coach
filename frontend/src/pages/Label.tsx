@@ -49,6 +49,7 @@ export default function Label() {
           </ol>
           <p className="text-sm">目安: 位置10〜15分、打突は2分動画で30〜45分。迷った時は推測せず「分からない」にしてください。</p>
           <p className="text-sm">スタッフのアカウントでログインすると、作った正解データをそのままアプリに送れます。「書き出す」はバックアップ用です。</p>
+          <Link className="inline-flex items-center gap-1 rounded-lg bg-[#e8553d] px-3 py-1.5 text-sm font-bold text-white hover:bg-[#d4472f]" to="/label/tutorial">使い方（写真で説明）</Link>
           <Link className="inline-flex items-center gap-1 text-sm underline" to="/label/guide"><BookOpen className="w-4 h-4" />印刷用の手順書</Link>
         </section>
 
