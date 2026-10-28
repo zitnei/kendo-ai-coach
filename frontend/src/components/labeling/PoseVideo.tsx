@@ -35,6 +35,8 @@ type Props = {
   showSkeleton?: boolean;
   positions?: PositionLabels | null;
   onPersonClick?: (person: 'p1' | 'p2') => void;
+  fitViewport?: boolean;
+  overlay?: React.ReactNode;
 };
 
 const STD_FPS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120];
@@ -42,7 +44,7 @@ const STD_FPS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120];
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 
 const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
-  { src, skel, marks = [], reviewed = [], highlight = null, onSeen, onReady, showSkeleton = true, positions, onPersonClick }, ref,
+  { src, skel, marks = [], reviewed = [], highlight = null, onSeen, onReady, showSkeleton = true, positions, onPersonClick, fitViewport = false, overlay }, ref,
 ) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -205,7 +207,7 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
   const pct = (x: number) => `${Math.max(0, Math.min(100, (x / Math.max(dur, 1e-6)) * 100))}%`;
 
   return (
-    <div className="space-y-1">
+    <div className={`space-y-1 ${fitViewport ? 'w-full lg:max-w-[calc(177.78vh-32rem)]' : ''}`}>
       <div className="relative w-full bg-black rounded-md overflow-hidden" style={{ aspectRatio: String(aspect) }}>
         <video
           ref={videoRef} src={src} playsInline muted preload="auto"
@@ -221,6 +223,7 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
           onPause={() => setPlaying(false)}
         />
         <canvas ref={canvasRef} className={`absolute inset-0 w-full h-full ${onPersonClick?'cursor-pointer':'pointer-events-none'}`} onClick={e=>{if(!onPersonClick||!positions)return;const r=e.currentTarget.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,b=boxesAt(positions,videoRef.current?.currentTime||0);for(const person of ['p1','p2'] as const){const q=b?.[person];if(q&&x>=q.x&&x<=q.x+q.w&&y>=q.y&&y<=q.y+q.h){onPersonClick(person);break;}}}} />
+        {overlay}
       </div>
       <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
         <span>{fmt(t)} / {fmt(dur)}　{playing ? '再生中' : '停止中'}</span>

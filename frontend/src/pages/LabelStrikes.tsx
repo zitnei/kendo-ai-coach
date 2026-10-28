@@ -15,7 +15,7 @@ import CompletenessChecklist from '@/components/labeling/CompletenessChecklist';
 import {
   newStrikeLabels, parseStrikeLabels, loadDraft, saveDraft, saveExport, exportName, mergeSpans, spansTotal,
   stem, safeName, detailSummary, type StrikeLabels, type StrikeMark, type Side, type Span, type DetailField,
-  type SemeMark, type PositionLabels, parsePositionLabels,
+  type SemeMark, type PositionLabels, parsePositionLabels, DETAIL_FIELDS,
 } from '@/lib/labeling';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
@@ -36,6 +36,33 @@ export default function LabelStrikes() {
   const [semeSel, setSemeSel] = useState<SemeMark | null>(null);
   const [positions, setPositions] = useState<PositionLabels | null>(null);
   const [showSkeleton, setShowSkeleton] = useState(false);
+  const [quickEnabled, setQuickEnabled] = useState(() => {
+    try { return localStorage.getItem('label-strikes:quick-questions') !== 'false'; } catch { return true; }
+  });
+  const [quickFields, setQuickFields] = useState<DetailField[]>([]);
+  const [quickIndex, setQuickIndex] = useState(0);
+  const [quickCollapsed, setQuickCollapsed] = useState(false);
+  const quickOpen = quickIndex < quickFields.length;
+
+  useEffect(() => {
+    try { localStorage.setItem('label-strikes:quick-questions', String(quickEnabled)); } catch { /* 保存できない環境では既定値を使う */ }
+  }, [quickEnabled]);
+
+  const openQuickQuestions = useCallback((m: StrikeMark) => {
+    if (!quickEnabled) return;
+    setQuickFields([
+      ...(!m.attacker ? ['attacker' as const] : []),
+      'tech', 'cat', 'chance', 'contact', 'ippon', 'timing', 'defense', 'zanshin',
+    ]);
+    setQuickIndex(0);
+    setQuickCollapsed(false);
+  }, [quickEnabled]);
+
+  const closeQuickQuestions = useCallback((resume = false) => {
+    setQuickIndex(quickFields.length);
+    setQuickCollapsed(false);
+    if (resume) player.current?.toggle();
+  }, [quickFields.length]);
 
   const start = (s: LabelSource) => {
     const prev = loadDraft<StrikeLabels>(draftKey(s));
@@ -74,13 +101,13 @@ export default function LabelStrikes() {
     added.current.push(m);
     setSel(m);
     setData((d) => (d ? { ...d, video_fps: p.fps(), marks: [...d.marks, m].sort((a, b) => a.t - b.t) } : d));
+    openQuickQuestions(m);
     setMsg(`${side === 'L' ? '左' : '右'}の選手の打突に印を付けました（${t.toFixed(2)}秒）。間違えたら u で取り消せます`);
-  }, [data]);
+  }, [data, openQuickQuestions]);
   const choosePerson = useCallback((attacker:'p1'|'p2') => {
-    if (sel) { setDetail('attacker', attacker); return; }
     const p=player.current;if(!p||!data)return;p.pause();const t=Math.round(p.time()*1000)/1000;
-    const m:StrikeMark={t,frame:Math.round(t*p.fps()),side:attacker==='p1'?'L':'R',attacker};added.current.push(m);setSel(m);setData(d=>d?{...d,marks:[...d.marks,m].sort((a,b)=>a.t-b.t)}:d);
-  }, [sel, data]);
+    const m:StrikeMark={t,frame:Math.round(t*p.fps()),side:attacker==='p1'?'L':'R',attacker};added.current.push(m);setSel(m);setData(d=>d?{...d,marks:[...d.marks,m].sort((a,b)=>a.t-b.t)}:d);openQuickQuestions(m);
+  }, [data, openQuickQuestions]);
   const markSeme = useCallback((by: 'p1' | 'p2') => {
     const p = player.current; if (!p) return; p.pause();
     const m: SemeMark = { t_start: Math.round(p.time() * 1000) / 1000, by, type: 'kensaki', result: 'unsure' };
@@ -101,6 +128,19 @@ export default function LabelStrikes() {
     setData((d) => (d ? { ...d, marks: d.marks.map((x) => (x === sel ? nm : x)) } : d));
     added.current = added.current.map((x) => (x === sel ? nm : x));
     setSel(nm);
+  };
+
+  const answerQuickQuestion = (value: string) => {
+    const field = quickFields[quickIndex];
+    if (!field) return;
+    setDetail(field, value);
+    if (quickIndex + 1 >= quickFields.length) closeQuickQuestions();
+    else setQuickIndex((i) => i + 1);
+  };
+
+  const skipQuickQuestion = () => {
+    if (quickIndex + 1 >= quickFields.length) closeQuickQuestions();
+    else setQuickIndex((i) => i + 1);
   };
 
   const undo = useCallback(() => {
@@ -128,11 +168,25 @@ export default function LabelStrikes() {
   useEffect(() => {
     if (!src) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
       const p = player.current;
       if (!p) return;
       const k = e.key;
-      if (k === ' ') p.toggle();
+      if (quickOpen) {
+        const field = quickFields[quickIndex];
+        const question = DETAIL_FIELDS.find((item) => item.key === field);
+        const numbered = question?.options.filter(([value]) => value !== 'unsure') || [];
+        if (/^[1-9]$/.test(k)) {
+          const option = numbered[Number(k) - 1];
+          if (option) answerQuickQuestion(option[0]); else return;
+        } else if (k === '0') {
+          const unsure = question?.options.find(([value]) => value === 'unsure');
+          if (unsure) answerQuickQuestion(unsure[0]); else return;
+        } else if (k.toLowerCase() === 's' || k === 'ArrowRight') skipQuickQuestion();
+        else if (k === 'Escape' || k === 'Enter') closeQuickQuestions();
+        else if (k === ' ') closeQuickQuestions(true);
+        else return;
+      } else if (k === ' ') p.toggle();
       else if (k === '1') positions ? choosePerson('p1') : mark('L');
       else if (k === '2') positions ? choosePerson('p2') : mark('R');
       else if (k === '0' && sel) setDetail('attacker', 'unsure');
@@ -154,7 +208,7 @@ export default function LabelStrikes() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [src, mark, markSeme, undo, removeNear, positions, choosePerson, sel]);
+  }, [src, mark, markSeme, undo, removeNear, positions, choosePerson, sel, quickOpen, quickFields, quickIndex, closeQuickQuestions]);
 
   const importFile = async (f: File | undefined) => {
     if (!f || !src) return;
@@ -180,7 +234,7 @@ export default function LabelStrikes() {
   };
   if (!src || !data) {
     return (
-      <Shell>
+      <Shell wide>
         <LabelSetup title="打突の印付け" onReady={start} />
       </Shell>
     );
@@ -193,10 +247,41 @@ export default function LabelStrikes() {
   const seen = spansTotal(data.reviewed);
   const p = () => player.current;
 
+  const compactButton = 'min-h-8 h-8 px-2 text-xs';
+  const strikeLabel = (person: 'p1' | 'p2') => positions
+    ? `${person === 'p1' ? '1　①' : '2　②'}が打突した`
+    : `${person === 'p1' ? '1　左' : '2　右'}の選手が打突した`;
+  const quickQuestion = quickOpen ? DETAIL_FIELDS.find((field) => field.key === quickFields[quickIndex]) : undefined;
+  const quickOptions = quickQuestion?.options.filter(([value]) => value !== 'unsure') || [];
+  const quickUnsure = quickQuestion?.options.find(([value]) => value === 'unsure');
+  const quickOverlay = quickQuestion && quickCollapsed ? (
+    <div className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-between gap-3 border-t border-white/20 bg-neutral-950/90 px-3 py-2 text-white">
+      <span className="text-sm font-semibold">{quickQuestion.title} <span className="ml-1 text-xs font-normal text-neutral-300">{quickIndex + 1}/{quickFields.length}</span></span>
+      <button className="min-h-8 rounded border border-white/30 px-3 text-xs hover:bg-white/10" onClick={() => setQuickCollapsed(false)}>質問を開く</button>
+    </div>
+  ) : quickQuestion ? (
+    <section className="absolute inset-x-0 bottom-0 z-10 max-h-[48%] overflow-y-auto border-t border-white/20 bg-neutral-950/90 px-3 py-2 text-white backdrop-blur-sm" aria-label={`${quickQuestion.title}のクイック回答`}>
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <div className="flex items-baseline gap-2"><span className="text-base font-bold">{quickQuestion.title}</span><span className="text-xs text-neutral-300">{quickIndex + 1}/{quickFields.length}</span></div>
+        <div className="flex items-center gap-3"><button className="min-h-8 text-xs text-neutral-200 underline-offset-2 hover:underline" onClick={() => setQuickCollapsed(true)}>たたむ</button><button className="min-h-8 text-xs text-neutral-200 underline-offset-2 hover:underline" onClick={() => closeQuickQuestions()}>ここで終わる <kbd>Enter / Esc</kbd></button></div>
+      </div>
+      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 xl:grid-cols-4">
+        {quickOptions.map(([value, text], index) => (
+          <button key={value} className="min-h-11 rounded-md border border-white/30 bg-white/10 px-2 text-sm font-semibold hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white" onClick={() => answerQuickQuestion(value)}>
+            <kbd className="mr-1.5 text-neutral-300">{index + 1}</kbd>{text}
+          </button>
+        ))}
+        {quickUnsure && <button className="min-h-11 rounded-md border border-white/30 bg-white/10 px-2 text-sm hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white" onClick={() => answerQuickQuestion(quickUnsure[0])}><kbd className="mr-1.5 text-neutral-300">0</kbd>{quickUnsure[1]}</button>}
+        <button className="min-h-11 rounded-md border border-white/30 px-2 text-sm text-neutral-200 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-white" onClick={skipQuickQuestion}>とばす <kbd className="ml-1 text-neutral-400">s / →</kbd></button>
+      </div>
+      <p className="mt-1.5 text-[11px] text-neutral-400"><kbd>space</kbd> 質問を閉じて再生</p>
+    </section>
+  ) : null;
+
   return (
-    <Shell>
-      <div className="grid lg:grid-cols-[1fr_300px] gap-4">
-        <div className="space-y-2">
+    <Shell wide>
+      <div className="grid lg:grid-cols-[minmax(0,1fr)_410px] gap-4 items-start">
+        <main className="min-w-0 space-y-2">
           <div className="flex flex-wrap gap-x-4 text-sm">
             <b>{src.videoName}</b>
             <span>左 <b style={{ color: '#d08c00' }}>{nL}</b> 本 / 右 <b style={{ color: '#3a6fe0' }}>{nR}</b> 本</span>
@@ -206,66 +291,65 @@ export default function LabelStrikes() {
           <PoseVideo
             ref={player} src={src.videoUrl} skel={src.skel} marks={data.marks} reviewed={data.reviewed}
             onSeen={(s) => seenBuf.current.push(s)} onReady={({ duration }) => setDur(duration)}
-            showSkeleton={showSkeleton} positions={positions} onPersonClick={positions?choosePerson:undefined}
+            showSkeleton={showSkeleton} positions={positions} onPersonClick={positions && !quickOpen ? choosePerson : undefined}
+            fitViewport
+            overlay={quickOverlay}
           />
           {msg && <p className="text-sm text-orange-600 dark:text-orange-400">{msg}</p>}
           {!storageOk && (
             <p className="text-sm text-red-600">このブラウザに保存できません（シークレットウィンドウ等）。こまめに「書き出す」を押してください。</p>
           )}
-          <div className="grid grid-cols-2 gap-2">
-            <Button className="h-14 text-base" style={{ background: '#d08c00' }} onClick={() => mark('L')}>
-              1　左の選手が打突した
-            </Button>
-            <Button className="h-14 text-base" style={{ background: '#3a6fe0' }} onClick={() => mark('R')}>
-              2　右の選手が打突した
-            </Button>
+          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1">
+            <Button className={compactButton} variant="outline" onClick={() => p()?.rate(.25)}><kbd>[</kbd> 0.25倍</Button><Button className={compactButton} variant="outline" onClick={() => p()?.rate(.5)}><kbd>]</kbd> 0.5倍</Button><Button className={compactButton} variant="outline" onClick={() => p()?.rate(1)}><kbd>\</kbd> 1倍</Button>
+            <Button className={compactButton} variant="outline" onClick={() => p()?.jump(p()!.time() - 5)}><kbd>J</kbd> −5秒</Button>
+            <Button className={compactButton} variant="outline" onClick={() => p()?.jump(p()!.time() - 1)}><kbd>j</kbd> −1秒</Button>
+            <Button className={compactButton} variant="outline" onClick={() => p()?.step(-1)}><kbd>,</kbd> −1コマ</Button>
+            <Button className={compactButton} onClick={() => p()?.toggle()}><kbd>space</kbd> 再生／停止</Button>
+            <Button className={compactButton} variant="outline" onClick={() => p()?.step(1)}><kbd>.</kbd> +1コマ</Button>
+            <Button className={compactButton} variant="outline" onClick={() => p()?.jump(p()!.time() + 1)}><kbd>l</kbd> +1秒</Button>
+            <Button className={compactButton} variant="outline" onClick={() => p()?.jump(p()!.time() + 5)}><kbd>L</kbd> +5秒</Button>
+            <Button className={compactButton} variant="outline" onClick={undo}><kbd>u</kbd> 取り消す</Button>
+            <Button className={compactButton} variant="outline" onClick={removeNear}><kbd>x</kbd> 近くを消す</Button>
           </div>
-          <div className="flex flex-wrap items-center gap-4 text-sm"><label className="flex items-center gap-2"><input type="checkbox" checked={showSkeleton} onChange={e=>setShowSkeleton(e.target.checked)}/>骨格を表示</label><label className="flex items-center gap-2">選手位置ファイル<input type="file" accept=".json" onChange={async e=>{const f=e.target.files?.[0];if(!f)return;try{const d=parsePositionLabels(await f.text());if(d.manifest.sha256!==src.manifest?.sha256){setMsg('別の動画の選手位置ファイルです');return;}setPositions(d);setMsg('選手位置を読み込みました。枠をクリックして打った選手を選べます');}catch(x:any){setMsg(`選手位置を読めませんでした: ${x?.message||x}`)}}}/></label></div>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => p()?.rate(.25)}>[ 0.25倍</Button><Button variant="outline" onClick={() => p()?.rate(.5)}>] 0.5倍</Button><Button variant="outline" onClick={() => p()?.rate(1)}>\ 1倍</Button>
-            <Button variant="outline" onClick={() => p()?.jump(p()!.time() - 5)}>J ‹‹ 5秒</Button>
-            <Button variant="outline" onClick={() => p()?.jump(p()!.time() - 1)}>j ‹ 1秒</Button>
-            <Button variant="outline" onClick={() => p()?.step(-1)}>, 1コマ戻る</Button>
-            <Button onClick={() => p()?.toggle()}>space 再生／停止</Button>
-            <Button variant="outline" onClick={() => p()?.step(1)}>. 1コマ進む</Button>
-            <Button variant="outline" onClick={() => p()?.jump(p()!.time() + 1)}>l 1秒 ›</Button>
-            <Button variant="outline" onClick={() => p()?.jump(p()!.time() + 5)}>L 5秒 ››</Button>
-            <Button variant="outline" onClick={undo}>u 取り消す</Button>
-            <Button variant="outline" onClick={removeNear}>x 近くの印を消す</Button>
-          </div>
-
-          {/* 打突の中身。分かる人だけ・分かる所だけ。迷ったら空のままか「分からない」 */}
-          <StrikeDetailPanel sel={sel} timeText={(t) => `${t.toFixed(2)}秒`} onSet={setDetail} />
-          <div className="border rounded-lg p-3 space-y-3"><div className="font-bold">攻めの印</div><div className="grid grid-cols-2 gap-2"><Button variant="outline" onClick={()=>markSeme('p1')}>3　①が攻めた</Button><Button variant="outline" onClick={()=>markSeme('p2')}>4　②が攻めた</Button></div>{semeSel&&<><div className="flex flex-wrap gap-2">{([['kensaki','剣先'],['ashi','足で詰める'],['feint','打つと見せる'],['kiai','声'],['other','その他']] as const).map(([v,l])=><Button size="sm" key={v} variant={semeSel.type===v?'default':'outline'} onClick={()=>setSeme({type:v})}>{l}</Button>)}</div><div className="flex flex-wrap gap-2">{([['opp_retreat','相手が下がった'],['opp_attack','相手が打った'],['no_reaction','反応なし'],['self_strike','自分が打った'],['unsure','分からない']] as const).map(([v,l])=><Button size="sm" key={v} variant={semeSel.result===v?'default':'outline'} onClick={()=>setSeme({result:v})}>{l}</Button>)}</div></>}</div>
-        </div>
-
-        <aside className="space-y-3 text-sm">
-          <div className="border rounded-lg p-3 space-y-1">
-            <div className="font-bold">付け方</div>
-            <ul className="list-disc pl-5 space-y-1">
-              <li>押すのは<b>画面の左右</b>です。骨格の色（緑・シアン）は気にしないでください。</li>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"><label className="flex items-center gap-2"><input type="checkbox" checked={showSkeleton} onChange={e=>setShowSkeleton(e.target.checked)}/>骨格を表示</label><label className="flex items-center gap-2">選手位置ファイル<input className="max-w-52" type="file" accept=".json" onChange={async e=>{const f=e.target.files?.[0];if(!f)return;try{const d=parsePositionLabels(await f.text());if(d.manifest.sha256!==src.manifest?.sha256){setMsg('別の動画の選手位置ファイルです');return;}setPositions(d);setMsg('選手位置を読み込みました。枠をクリックして打った選手を選べます');}catch(x:any){setMsg(`選手位置を読めませんでした: ${x?.message||x}`)}}}/></label></div>
+          <LabelSubmitAction data={output} />
+          <details className="border rounded-lg p-3 text-sm">
+            <summary className="cursor-pointer font-semibold">付け方・保存・抜けありチェック</summary>
+            <div className="mt-3 grid gap-4 xl:grid-cols-2">
+              <div><div className="font-bold mb-1">付け方</div><ul className="list-disc pl-5 space-y-1 text-muted-foreground">
+              <li>{positions ? <>打った選手（①②）を押すか、枠をクリック。</> : <>打った選手（画面の左／右）を押してください。骨格の色は気にしないでください。</>}</li>
               <li>止めてから <b>, .</b> で打った瞬間のコマに合わせて押すと正確です。</li>
               <li><b>迷ったら付けない。</b>間違った印は、印が無いことより害になります。</li>
               <li>P1・P2 の線が観客や審判に乗っている場面は、印を付けずに通り過ぎてください。</li>
               <li>飛ばした所は「見た範囲」に入りません。最後まで再生かコマ送りで見てください。</li>
-            </ul>
-          </div>
-          <div className="border rounded-lg p-3 space-y-2">
-            <div className="font-bold">保存</div>
-            <p className="text-xs text-muted-foreground">付けるたびにこのブラウザに保存しています。終わったら書き出して、まとめ役に送ってください。</p>
+              </ul></div>
+              <div className="space-y-2"><div className="font-bold">保存</div><p className="text-xs text-muted-foreground">付けるたびにこのブラウザに保存しています。</p>
             <CompletenessChecklist data={output} onJump={(text)=>{const m=text.match(/区間 (\d+):(\d+)/);if(m)p()?.jump(Number(m[1])*60+Number(m[2]));}} />
-            <LabelSubmitAction data={output} />
             <Button variant="outline" className="w-full" onClick={exportFile}><Download className="w-4 h-4 mr-1" />書き出す（.json）</Button>
             <label className="block">
               <span className="text-xs text-muted-foreground">別のPCで付けた続きを読み込む</span>
               <span className="mt-1 flex items-center gap-1 text-xs"><Upload className="w-3 h-3" />
                 <input type="file" accept=".json" onChange={(e) => importFile(e.target.files?.[0])} />
               </span>
-            </label>
+            </label></div></div>
+          </details>
+        </main>
+
+        <aside className="space-y-2 text-sm lg:sticky lg:top-3 lg:max-h-[calc(100vh-1.5rem)] lg:overflow-y-auto lg:pr-1">
+          <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={quickEnabled} onChange={(e) => { setQuickEnabled(e.target.checked); if (!e.target.checked && quickOpen) closeQuickQuestions(); }} />印のあとに質問を出す</label>
+          <div className="grid grid-cols-2 gap-2">
+            <Button disabled={quickOpen} className="h-12 text-base font-semibold" style={{ background: '#9a6700' }} onClick={() => positions ? choosePerson('p1') : mark('L')}>
+              {strikeLabel('p1')}
+            </Button>
+            <Button disabled={quickOpen} className="h-12 text-base font-semibold" style={{ background: '#315f9f' }} onClick={() => positions ? choosePerson('p2') : mark('R')}>
+              {strikeLabel('p2')}
+            </Button>
           </div>
-          <div className="border rounded-lg p-3">
+          <div className="border rounded-lg p-2 space-y-1.5"><div className="grid grid-cols-2 gap-1.5"><Button className={compactButton} variant="outline" onClick={()=>markSeme('p1')}><kbd>3</kbd>　①が攻めた</Button><Button className={compactButton} variant="outline" onClick={()=>markSeme('p2')}><kbd>4</kbd>　②が攻めた</Button></div>{semeSel&&<><div className="flex flex-wrap gap-1">{([['kensaki','剣先'],['ashi','足で詰める'],['feint','打つと見せる'],['kiai','声'],['other','その他']] as const).map(([v,l])=><Button className={compactButton} key={v} variant={semeSel.type===v?'default':'outline'} onClick={()=>setSeme({type:v})}>{l}</Button>)}</div><div className="flex flex-wrap gap-1">{([['opp_retreat','相手が下がった'],['opp_attack','相手が打った'],['no_reaction','反応なし'],['self_strike','自分が打った'],['unsure','分からない']] as const).map(([v,l])=><Button className={compactButton} key={v} variant={semeSel.result===v?'default':'outline'} onClick={()=>setSeme({result:v})}>{l}</Button>)}</div></>}</div>
+          <StrikeDetailPanel compact sel={sel} timeText={(t) => `${t.toFixed(2)}秒`} onSet={setDetail} />
+          <div className="border rounded-lg p-2">
             <div className="font-bold mb-1">付けた印（{data.marks.length}）</div>
-            <ul className="max-h-72 overflow-auto divide-y">
+            <ul className="max-h-52 overflow-auto divide-y">
               {data.marks.map((m, i) => (
                 <li key={`${m.t}-${m.side}-${i}`} className={`py-1 px-1 ${sel === m ? 'bg-muted rounded' : ''}`}>
                   <div className="flex items-center justify-between">
@@ -286,10 +370,10 @@ export default function LabelStrikes() {
   );
 }
 
-export function Shell({ children }: { children: React.ReactNode }) {
+export function Shell({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <div className="max-w-6xl mx-auto px-4 py-4 space-y-4">
+      <div className={`${wide ? 'max-w-[1600px]' : 'max-w-6xl'} mx-auto px-4 py-4 space-y-4`}>
         <Link to="/label" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
           <ArrowLeft className="w-4 h-4" />印付けのトップへ
         </Link>
