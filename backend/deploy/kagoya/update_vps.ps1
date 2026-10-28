@@ -8,7 +8,8 @@
 param(
   [string]$Ip   = '133.18.141.81',
   [int]$Port    = 2222,
-  [string]$Key  = (Join-Path $env:USERPROFILE '.ssh\kendo_vps')
+  [string]$Key  = (Join-Path $env:USERPROFILE '.ssh\kendo_vps'),
+  [switch]$CheckOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,6 +23,28 @@ $SshOpt  = @('-i', $Key, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o',
 
 function Say($m, $c = 'Cyan') { Write-Host ''; Write-Host "== $m" -ForegroundColor $c }
 
+function Test-LocalPythonDependencies {
+  $sent = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+  foreach ($f in $Files) { [void]$sent.Add(($f -replace '\\', '/')) }
+  $missing = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+  foreach ($f in $Files | Where-Object { $_ -like '*.py' }) {
+    $text = [System.IO.File]::ReadAllText((Join-Path $Backend $f))
+    $modules = @()
+    foreach ($match in [regex]::Matches($text, '(?m)^\s*from\s+([A-Za-z_]\w*)\s+import\s+')) { $modules += $match.Groups[1].Value }
+    foreach ($match in [regex]::Matches($text, '(?m)^\s*import\s+([^#\r\n]+)')) {
+      foreach ($part in $match.Groups[1].Value.Split(',')) { $modules += (($part.Trim() -split '\s+as\s+')[0] -split '\.')[0] }
+    }
+    foreach ($module in $modules | Select-Object -Unique) {
+      $local = "$module.py"
+      if ((Test-Path (Join-Path $Backend $local)) -and -not $sent.Contains($local)) { [void]$missing.Add($local) }
+    }
+  }
+  if ($missing.Count) { throw "送信対象に必要なローカル Python モジュールが不足しています: $(@($missing) -join ', ')。`$Files に追加してください。" }
+  Say 'Python の依存ファイル確認: OK' Green
+}
+
+Test-LocalPythonDependencies
+if ($CheckOnly) { Say '確認のみで終了しました（VPS には接続していません）' Green; exit 0 }
 if (-not (Test-Path $Key)) { throw "鍵がありません: $Key" }
 
 # ---- 送るファイル（Linux で動くよう改行を LF にそろえる）----------------------
@@ -58,20 +81,33 @@ for f in $FileList; do cp -p "_new-$Stamp/`$f" "`$f"; done
 mkdir -p prompts
 cp -p _new-$Stamp/prompts/* prompts/
 systemctl restart kendo-backend
-for i in `$(seq 1 60); do curl -fsS -m 3 http://127.0.0.1:8000/health >/dev/null 2>&1 && { echo "起動OK: `$(curl -sS http://127.0.0.1:8000/health)"; exit 0; }; sleep 2; done
+for i in `$(seq 1 60); do curl -fsS -m 3 http://127.0.0.1:8000/health >/dev/null 2>&1 && { echo "起動OK: `$(curl -sS http://127.0.0.1:8000/health)"; echo '__SWAP_OK__'; exit 0; }; sleep 2; done
 echo 'X 起動しないので元に戻します'
 journalctl -u kendo-backend -n 20 --no-pager
 for f in $FileList; do if [ -f "_bak-$Stamp/`$f" ]; then cp -p "_bak-$Stamp/`$f" "`$f"; fi; done
 cp -p _bak-$Stamp/prompts/* prompts/ 2>/dev/null || true
 systemctl restart kendo-backend
+for i in `$(seq 1 60); do curl -fsS -m 3 http://127.0.0.1:8000/health >/dev/null 2>&1 && { echo '__ROLLBACK_OK__'; exit 1; }; sleep 2; done
+echo '__ROLLBACK_FAILED__'
 exit 1
 "@
 $script = $script -replace "`r`n", "`n"
 $tmp = Join-Path $stage 'swap.sh'
 [System.IO.File]::WriteAllText($tmp, $script, $utf8)
 & scp.exe @SshOpt -P $Port $tmp "root@${Ip}:$Remote/_new-$Stamp/swap.sh"
-& ssh.exe @SshOpt -p $Port "root@$Ip" "bash $Remote/_new-$Stamp/swap.sh"
-if ($LASTEXITCODE -ne 0) { throw '新しいコードで起動しなかったので、元のコードに戻しました。上のログをご確認ください' }
+if ($LASTEXITCODE -ne 0) { throw '入れ替えスクリプトを送れませんでした（scp）' }
+$Log = "$Remote/_new-$Stamp/swap.log"
+& ssh.exe @SshOpt -p $Port "root@$Ip" "cd $Remote/_new-$Stamp && nohup bash swap.sh > swap.log 2>&1 < /dev/null &"
+if ($LASTEXITCODE -ne 0) { throw '入れ替え処理を開始できませんでした。送信済みファイルは残っています' }
+$finished = $false
+for ($i = 0; $i -lt 135; $i++) {
+  Start-Sleep -Seconds 2
+  $logText = (& ssh.exe @SshOpt -p $Port "root@$Ip" "cat $Log 2>/dev/null || true") -join "`n"
+  if ($logText -match '__SWAP_OK__') { $finished = $true; break }
+  if ($logText -match '__ROLLBACK_OK__') { throw "新しいコードで起動しなかったため、元のコードへ戻して再起動しました。`n$logText" }
+  if ($logText -match '__ROLLBACK_FAILED__') { throw "新旧どちらのコードでもヘルスチェックに失敗しました。至急 VPS を確認してください。`n$logText" }
+}
+if (-not $finished) { throw "VPS 側の処理完了を確認できませんでした。処理は nohup で継続します。ログ: $Log" }
 
 Say '3/3 外から確認します'
 $health = Invoke-RestMethod -Uri 'https://133-18-141-81.sslip.io/health' -TimeoutSec 20

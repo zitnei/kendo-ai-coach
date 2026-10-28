@@ -135,6 +135,7 @@ export default function LabelStrikes() {
       if (k === ' ') p.toggle();
       else if (k === '1') positions ? choosePerson('p1') : mark('L');
       else if (k === '2') positions ? choosePerson('p2') : mark('R');
+      else if (k === '0' && sel) setDetail('attacker', 'unsure');
       else if (k === '3') markSeme('p1');
       else if (k === '4') markSeme('p2');
       else if (k === '[') p.rate(.25);
@@ -153,7 +154,7 @@ export default function LabelStrikes() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [src, mark, markSeme, undo, removeNear, positions, choosePerson]);
+  }, [src, mark, markSeme, undo, removeNear, positions, choosePerson, sel]);
 
   const importFile = async (f: File | undefined) => {
     if (!f || !src) return;

@@ -8,5 +8,10 @@
     "name": "strikes_gaps",
     "label": {"kind":"strikes","manifest":{"duration":105},"reviewed":[[0,80]],"marks":[{"t":2,"side":"L"}]},
     "expected": {"complete":false,"missing":["見ていない区間 1:20〜1:45"]}
+  },
+  {
+    "name": "strikes_unsure_attacker_is_answered",
+    "label": {"kind":"strikes","manifest":{"duration":10},"reviewed":[[0,10]],"marks":[{"t":2,"attacker":"unsure"}]},
+    "expected": {"complete":true,"missing":[]}
   }
 ]

@@ -135,7 +135,7 @@ def _validate(data):
     if data["kind"] == "strikes":
         if not isinstance(data.get("marks"), list) or not isinstance(data.get("seme", []), list):
             raise HTTPException(400, "strikes の形が正しくありません")
-        allowed = {"attacker": {"p1", "p2"}, "contact": {"hit", "miss", "unsure"}, "ippon": {"yes", "no", "unsure"},
+        allowed = {"attacker": {"p1", "p2", "unsure"}, "contact": {"hit", "miss", "unsure"}, "ippon": {"yes", "no", "unsure"},
                    "timing": {"before", "same", "after", "unsure"}, "zanshin": {"yes", "no", "full", "weak", "none", "unsure"},
                    "defense": {"dodge", "block", "counter", "hit_taken", "unsure"}}
         for mark in data["marks"]:

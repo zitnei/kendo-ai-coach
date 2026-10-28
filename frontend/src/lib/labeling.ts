@@ -398,7 +398,7 @@ export type StrikeChance = 'debana' | 'itsuki' | 'uke' | 'ato' | 'sagari' | 'non
 export type StrikeZanshin = 'full' | 'weak' | 'none' | 'unsure';
 export type StrikeDetail = {
   tech?: StrikeTech; cat?: StrikeCat; chance?: StrikeChance; zanshin?: StrikeZanshin;
-  attacker?: 'p1' | 'p2'; target?: 'men' | 'kote' | 'do' | 'tsuki' | 'unsure';
+  attacker?: 'p1' | 'p2' | 'unsure'; target?: 'men' | 'kote' | 'do' | 'tsuki' | 'unsure';
   contact?: 'hit' | 'miss' | 'unsure'; ippon?: 'yes' | 'no' | 'unsure';
   timing?: 'before' | 'same' | 'after' | 'unsure'; aiuchi_group?: string;
   defense?: 'dodge' | 'block' | 'counter' | 'hit_taken' | 'unsure';
@@ -409,7 +409,7 @@ export type SemeMark = { t_start: number; t_end?: number; by: 'p1' | 'p2'; type:
 
 /** 画面に出す選択肢（アプリの試合分析の項目と同じ名前） */
 export const DETAIL_FIELDS: { key: DetailField; title: string; options: [string, string][] }[] = [
-  { key: 'attacker', title: '人物', options: [['p1', '①'], ['p2', '②']] },
+  { key: 'attacker', title: '人物', options: [['p1', '①'], ['p2', '②'], ['unsure', '分からない']] },
   { key: 'tech', title: '技', options: [['men', '面'], ['kote', '小手'], ['do', '胴'], ['tsuki', '突き'], ['kotemen', '小手面'], ['unsure', '分からない']] },
   { key: 'cat', title: '分類', options: [['shikake', '仕掛け技（自分から）'], ['oji', '応じ技（相手に応じて）'], ['hiki', '引き技（鍔迫り合いから）'], ['unsure', '分からない']] },
   { key: 'chance', title: '好機', options: [['debana', '出頭'], ['itsuki', '居付いたところ'], ['uke', '受けたところ'], ['ato', '打った後'], ['sagari', '下がったところ'], ['none', 'どれでもない'], ['unsure', '分からない']] },
@@ -483,7 +483,7 @@ export function parseStrikeLabels(text: string, fallbackName = ''): StrikeLabels
     kind: 'strikes',
     video_name: d.video_name || stem(d.video || '') || '',
     pose_fps: Number(d.pose_fps) || POSE_FPS,
-    marks: d.marks.map((m) => ({ t: Number(m.t), frame: Number(m.frame) || 0, side: markSide(m), ...pickDetail(m), ...(m.attacker === 'p1' || m.attacker === 'p2' ? { attacker: m.attacker } : {}), ...(typeof m.aiuchi_group === 'string' ? { aiuchi_group: m.aiuchi_group } : {}) })),
+    marks: d.marks.map((m) => ({ t: Number(m.t), frame: Number(m.frame) || 0, side: markSide(m), ...pickDetail(m), ...(['p1', 'p2', 'unsure'].includes(m.attacker) ? { attacker: m.attacker } : {}), ...(typeof m.aiuchi_group === 'string' ? { aiuchi_group: m.aiuchi_group } : {}) })),
     seme: Array.isArray(d.seme) ? d.seme : [],
     reviewed: mergeSpans(d.reviewed || []),
     labeler: d.labeler || fallbackName || '名前なし',
@@ -646,7 +646,7 @@ export function checkComplete(label: PositionLabels | StrikeLabels | any): Compl
       }
       if (duration - cursor > REVIEW_GAP) missing.push(`見ていない区間 ${formatTime(cursor)}〜${formatTime(duration)}`);
     } else if (!spans.length) missing.push('見た区間が未入力');
-    const noAttacker = (label.marks || []).filter((m: any) => !m.attacker && !(m.side === 'L' || m.side === 'R')).length;
+    const noAttacker = (label.marks || []).filter((m: any) => !['p1', 'p2', 'unsure'].includes(m.attacker) && !(m.side === 'L' || m.side === 'R')).length;
     if (noAttacker) missing.push(`打った選手が未選択 ${noAttacker}件`);
     if (label.partial) missing.push('途中データの印が付いています');
   }

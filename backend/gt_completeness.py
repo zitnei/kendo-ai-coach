@@ -45,7 +45,7 @@ def check_complete(label):
             if duration - cursor > .5: missing.append(f"見ていない区間 {_time(cursor)}〜{_time(duration)}")
         elif not spans:
             missing.append("見た区間が未入力")
-        count = sum(not m.get("attacker") and m.get("side") not in ("L", "R") for m in label.get("marks", []))
+        count = sum(m.get("attacker") not in ("p1", "p2", "unsure") and m.get("side") not in ("L", "R") for m in label.get("marks", []))
         if count: missing.append(f"打った選手が未選択 {count}件")
         if label.get("partial"): missing.append("途中データの印が付いています")
     return {"complete": not missing, "missing": missing}
