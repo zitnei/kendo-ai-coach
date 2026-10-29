@@ -2,7 +2,7 @@
 // 社内スタッフがブラウザだけで印付けとチェックを行う。
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Swords, ScanEye, ClipboardCheck, ShieldCheck, Youtube, GraduationCap, Wrench, MapPin, BookOpen } from 'lucide-react';
+import { Swords, ScanEye, ClipboardCheck, ShieldCheck, Youtube, GraduationCap, Wrench, MapPin, BookOpen, Columns2 } from 'lucide-react';
 import CompletenessChecklist from '@/components/labeling/CompletenessChecklist';
 import { checkComplete } from '@/lib/labeling';
 
@@ -75,6 +75,10 @@ export default function Label() {
           <Card to="/label/check" icon={ClipboardCheck} title="③ チェック（正解データを作る）">
             同じ動画に2人以上が付けた印を突き合わせ、食い違った所だけを見て決めます。
           </Card>
+          <Link to="/label/merge" className="block rounded-xl border-2 border-[#e8553d] bg-[#e8553d]/10 p-4 transition-colors hover:bg-[#e8553d]/20">
+            <div className="flex items-center gap-2 text-base font-bold text-[#c2410c]"><Columns2 className="h-5 w-5" />④ 合体して2画面で比べる<span className="rounded-full bg-[#e8553d] px-2 py-0.5 text-xs text-white">NEW</span></div>
+            <div className="mt-1 text-sm text-muted-foreground">選手の位置・打突・骨格の判定・直した骨格を全部まとめて骨格を作り直し、<b>前の骨格分析</b>と<b>正解データで作った骨格分析</b>を左右に並べて、線がちゃんと選手に乗っているかを確かめます。</div>
+          </Link>
         </section>
 
         <section className="border rounded-xl p-4 space-y-2 text-sm">

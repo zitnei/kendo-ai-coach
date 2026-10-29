@@ -204,7 +204,7 @@ export default function GroundTruthCheck() {
   </div>;
 }
 
-function Strip({ label, ticks, duration, now, onJump }: { label: string; ticks: { t: number; color: string; title: string }[]; duration: number; now: number; onJump: (t: number) => void }) {
+export function Strip({ label, ticks, duration, now, onJump }: { label: string; ticks: { t: number; color: string; title: string }[]; duration: number; now: number; onJump: (t: number) => void }) {
   return <div className="flex items-center gap-2">
     <span className="w-8 shrink-0 text-right font-semibold">{label}</span>
     <div className="relative h-5 flex-1 cursor-pointer rounded bg-stone-100" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onJump(((e.clientX - r.left) / r.width) * duration); }}>

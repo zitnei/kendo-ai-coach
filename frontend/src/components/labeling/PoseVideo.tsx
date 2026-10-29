@@ -247,7 +247,7 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
 
 export default PoseVideo;
 
-function boxesAt(label: PositionLabels | null | undefined, t: number): {p1?:PositionBox;p2?:PositionBox}|null {
+export function boxesAt(label: PositionLabels | null | undefined, t: number): {p1?:PositionBox;p2?:PositionBox}|null {
   if(!label)return null; const rows=Object.entries(label.items).map(([k,v])=>({t:Number(k),v})).sort((a,b)=>a.t-b.t);
   const before=[...rows].reverse().find(x=>x.t<=t), after=rows.find(x=>x.t>=t); if(!before||!after||after.t-before.t>3)return null;
   const ratio=after.t===before.t?0:(t-before.t)/(after.t-before.t), out:{p1?:PositionBox;p2?:PositionBox}={};

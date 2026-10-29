@@ -38,6 +38,7 @@ const LabelCheck = lazy(() => import('@/pages/LabelCheck'));
 const LabelYoutube = lazy(() => import('@/pages/LabelYoutube'));
 const LabelTeacher = lazy(() => import('@/pages/LabelTeacher'));
 const LabelFix = lazy(() => import('@/pages/LabelFix'));
+const LabelMerge = lazy(() => import('@/pages/LabelMerge'));
 const LabelPositions = lazy(() => import('@/pages/LabelPositions'));
 const LabelGuide = lazy(() => import('@/pages/LabelGuide'));
 const LabelTutorial = lazy(() => import('@/pages/LabelTutorial'));
@@ -134,6 +135,7 @@ const AuthenticatedApp = () => {
           <Route path="/label/youtube" element={<LabelYoutube />} />
           <Route path="/label/teacher" element={<LabelTeacher />} />
           <Route path="/label/fix" element={<LabelFix />} />
+          <Route path="/label/merge" element={<LabelMerge />} />
           <Route path="/label/positions" element={<LabelPositions />} />
           <Route path="/label/guide" element={<LabelGuide />} />
           <Route path="/label/tutorial" element={<LabelTutorial />} />

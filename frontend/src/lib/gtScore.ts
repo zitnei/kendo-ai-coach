@@ -6,13 +6,13 @@ export type PlayerTrackingScore = {
   by_status: Record<string, { total: number; correct: number; wrong_person: number; missing: number }>;
 };
 export type TrackingScore = { p1: PlayerTrackingScore; p2: PlayerTrackingScore };
-const hip = (p?: Pose | null): [number, number] | null => {
+export const hip = (p?: Pose | null): [number, number] | null => {
   const a = p?.left_hip, b = p?.right_hip;
   if (a && b) return [(a.x + b.x) / 2, (a.y + b.y) / 2];
   return a ? [a.x, a.y] : b ? [b.x, b.y] : null;
 };
 const blank = (): PlayerTrackingScore => ({ denominator: 0, correct: 0, wrong_person: 0, missing: 0, swaps: 0, by_status: {} });
-const inside = (p: [number, number], b: { x: number; y: number; w: number; h: number }) => {
+export const inside = (p: [number, number], b: { x: number; y: number; w: number; h: number }) => {
   const pad = b.h * .15;
   return p[0] >= b.x - pad && p[0] <= b.x + b.w + pad && p[1] >= b.y - pad && p[1] <= b.y + b.h + pad;
 };
