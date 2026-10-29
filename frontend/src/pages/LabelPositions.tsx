@@ -34,6 +34,7 @@ export default function LabelPositions() {
   const [showSkeleton, setShowSkeleton] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [displayTime, setDisplayTime] = useState(0);
+  const [videoDur, setVideoDur] = useState(0);
   const [quickMode, setQuickMode] = useState(false);
   const [autoAdvance, setAutoAdvance] = useState(true);
   const displayTimeRef = useRef(0);
@@ -90,8 +91,16 @@ export default function LabelPositions() {
   const togglePlayback = useCallback(() => {
     const v = video.current; if (!v) return;
     if (v.paused) { void v.play(); setPlaying(true); }
-    else returnToFrame();
-  }, [returnToFrame]);
+    else { v.pause(); setPlaying(false); displayTimeRef.current = v.currentTime; setDisplayTime(v.currentTime); }
+  }, []);
+  // 再生の場所をマウスで選ぶ（再生中なら、そこから続けて再生）
+  const seekTo = useCallback((t: number) => {
+    const v = video.current; if (!v) return;
+    v.currentTime = Math.max(0, Math.min(v.duration || Infinity, t));
+    displayTimeRef.current = v.currentTime; setDisplayTime(v.currentTime);
+    if (v.paused) draw();
+  }, [draw]);
+  const awayFromFrame = Math.abs(displayTime - current) > 0.05;
   const setRate = useCallback((rate: number) => { if (video.current) video.current.playbackRate = rate; }, []);
   const stepFrame = useCallback((direction: -1 | 1) => {
     const v = video.current; if (!v || !v.paused) return;
@@ -216,8 +225,10 @@ export default function LabelPositions() {
   const compactButton = 'min-h-9 h-9 px-2 text-xs';
   return <Shell><div className="space-y-4"><div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start"><main className="space-y-2 min-w-0">
     <div className="flex justify-between text-sm"><b>{videoFile?.name}</b><span>{index + 1}/{times.length}（表示 {displayTime.toFixed(2)}秒／場面 {current.toFixed(2)}秒）・完了 {done}</span></div>
-    <video ref={video} src={url} className="hidden" onSeeked={() => { displayTimeRef.current = video.current?.currentTime || 0; setDisplayTime(displayTimeRef.current); draw(); }} onEnded={returnToFrame} />
-    <canvas ref={canvas} className={`w-full aspect-video max-h-[calc(100vh-12rem)] bg-black rounded-md touch-none ${playing ? 'cursor-default' : 'cursor-crosshair'}`} onPointerDown={(e) => { if (!playing) pointer(e); }} onPointerUp={(e) => { if (!playing) pointer(e, true); }} aria-label="選手を囲む画面" />
+    <video ref={video} src={url} className="hidden" onSeeked={() => { displayTimeRef.current = video.current?.currentTime || 0; setDisplayTime(displayTimeRef.current); draw(); }} onEnded={() => setPlaying(false)} onLoadedMetadata={(e) => setVideoDur(e.currentTarget.duration)} onDurationChange={(e) => setVideoDur(e.currentTarget.duration)} />
+    <canvas ref={canvas} className={`w-full aspect-video max-h-[calc(100vh-12rem)] bg-black rounded-md touch-none ${playing ? 'cursor-default' : 'cursor-crosshair'}`} onPointerDown={(e) => { if (playing) return; if (awayFromFrame) { returnToFrame(); return; } pointer(e); }} onPointerUp={(e) => { if (!playing && !awayFromFrame) pointer(e, true); }} aria-label="選手を囲む画面" />
+    <SeekBar duration={videoDur || video.current?.duration || 0} now={displayTime} scenes={times} current={current} onSeek={seekTo} />
+    {awayFromFrame && !playing && <p className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">いまは場面（{current.toFixed(2)}秒）から離れた所を表示しています。四角を付けるときは「場面に戻る」を押すか、画面を1回押してください。</p>}
     <div className="flex flex-wrap gap-1.5"><Button className={compactButton} onClick={togglePlayback}>space {playing ? '停止' : '再生'}</Button><Button className={compactButton} variant="outline" onClick={returnToFrame}>場面に戻る</Button><Button className={compactButton} variant="outline" onClick={()=>setRate(.25)}>[ 0.25倍</Button><Button className={compactButton} variant="outline" onClick={()=>setRate(.5)}>] 0.5倍</Button><Button className={compactButton} variant="outline" onClick={()=>setRate(1)}>\ 1倍</Button><Button className={compactButton} variant="outline" disabled={playing} onClick={()=>stepFrame(-1)}>, 戻る</Button><Button className={compactButton} variant="outline" disabled={playing} onClick={()=>stepFrame(1)}>. 進む</Button></div>
     {message && <p className="text-sm text-amber-700">{message}</p>}
   </main><aside className="border rounded-lg p-3 space-y-3 text-sm lg:sticky lg:top-3">
@@ -234,4 +245,22 @@ export default function LabelPositions() {
     <LabelSubmitAction data={data} />
     <Button variant="outline" className="w-full" onClick={() => saveExport(exportName(data.video_name, '位置', data.labeler), data, data.video_name)}><Download className="w-4 h-4 mr-1" />書き出す</Button>
   </div></div></div></Shell>;
+}
+
+/** 押した所・ドラッグした所から再生する帯。縦の線は、四角を付ける場面（太い線がいまの場面） */
+function SeekBar({ duration, now, scenes, current, onSeek }: { duration: number; now: number; scenes: number[]; current: number; onSeek: (t: number) => void }) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = React.useState(false);
+  if (!duration || !Number.isFinite(duration)) return null;
+  const at = (clientX: number) => { const r = ref.current!.getBoundingClientRect(); return Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * duration; };
+  const pct = (t: number) => `${Math.min(100, (t / duration) * 100)}%`;
+  return <div ref={ref} role="slider" aria-label="再生の場所" aria-valuemin={0} aria-valuemax={duration} aria-valuenow={now}
+    className="relative h-6 cursor-pointer select-none rounded bg-stone-200"
+    onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDrag(true); onSeek(at(e.clientX)); }}
+    onPointerMove={(e) => { if (drag) onSeek(at(e.clientX)); }}
+    onPointerUp={() => setDrag(false)}>
+    <div className="absolute inset-y-0 left-0 rounded-l bg-stone-400/60" style={{ width: pct(now) }} />
+    {scenes.map((t) => <span key={t} className={`absolute top-0 h-full -translate-x-1/2 ${Math.abs(t - current) < 1e-6 ? 'w-[3px] bg-[#e8553d]' : 'w-px bg-stone-500/50'}`} style={{ left: pct(t) }} />)}
+    <span className="absolute -top-1 h-8 w-1 -translate-x-1/2 rounded bg-stone-900" style={{ left: pct(now) }} />
+  </div>;
 }
