@@ -23,23 +23,66 @@ const CLS_COLOR = { correct: '#16a34a', wrong_person: '#dc2626', missing: '#a8a2
 const WHO = { p1: '①', p2: '②' } as const;
 const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
+type Role = 'video' | 'skel' | 'fixed' | 'positions' | 'strikes' | 'tracking';
+type Picked = { file: File; data?: any };
+const ROLES: { key: Role; label: string; note: string; required?: boolean }[] = [
+  { key: 'video', label: '動画', note: '試合の動画', required: true },
+  { key: 'skel', label: '前の骨格', note: 'アプリが出した骨格', required: true },
+  { key: 'positions', label: '① 選手の位置', note: '①②の四角', required: true },
+  { key: 'strikes', label: '② 打突', note: '打突の印を両方の画面に出す' },
+  { key: 'tracking', label: '補助: 骨格の判定', note: '「入れ替わっている」の所を直す' },
+  { key: 'fixed', label: '骨格を直したファイル', note: 'あれば、これも使って作り直す' },
+];
+
+/** ファイルの中身を見て、どの役のファイルかを決める（名前が同じでも分かる） */
+async function classify(file: File): Promise<{ role: Role | null; data?: any; why?: string }> {
+  if (file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm)$/i.test(file.name)) return { role: 'video' };
+  let text = '';
+  try { text = await file.text(); } catch { return { role: null, why: '読み込めませんでした' }; }
+  let d: any;
+  try { d = JSON.parse(text); } catch { return { role: null, why: 'JSON ではありません' }; }
+  if (d?.kind === 'positions') return { role: 'positions', data: parsePositionLabels(text) };
+  if (d?.kind === 'strikes') return { role: 'strikes', data: parseStrikeLabels(text) };
+  if (d?.kind === 'tracking') return { role: 'tracking', data: parseTrackLabels(text) };
+  if (d?.kind === 'candidates') return { role: null, why: '「骨格を直す」用の候補ファイルなので使いません' };
+  if (Array.isArray(d?.frames)) {
+    const fixed = /human_fixed|ground_truth_merged/.test(String(d.player_choice || '')) || !!d.fixed_at;
+    return { role: fixed ? 'fixed' : 'skel', data: parseSkeleton(text) };
+  }
+  return { role: null, why: '何のファイルか分かりませんでした' };
+}
+
 export default function LabelMerge() {
   const [src, setSrc] = useState<Src | null>(null);
-  const [files, setFiles] = useState<{ video?: File; skel?: File; positions?: File; strikes?: File; tracking?: File; fixed?: File }>({});
+  const [picked, setPicked] = useState<Partial<Record<Role, Picked>>>({});
+  const [notes, setNotes] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [drag, setDrag] = useState(false);
   const [error, setError] = useState('');
 
-  const start = async () => {
+  const add = async (list: File[]) => {
+    setBusy(true); setError('');
+    const next = { ...picked }, log: string[] = [];
+    for (const f of list) {
+      try {
+        const r = await classify(f);
+        if (!r.role) { log.push(`${f.name}: ${r.why}`); continue; }
+        const label = ROLES.find((x) => x.key === r.role)!.label;
+        if (next[r.role]) log.push(`「${label}」が2つありました（${next[r.role]!.file.name} と ${f.name}）。あとの ${f.name} を使います`);
+        next[r.role] = { file: f, data: r.data };
+      } catch (e: any) { log.push(`${f.name}: ${String(e?.message || e)}`); }
+    }
+    setPicked(next); setNotes(log); setBusy(false);
+  };
+
+  const start = () => {
     setError('');
     try {
-      const { video, skel, positions, strikes, tracking, fixed } = files;
-      if (!video || !skel || !positions) throw new Error('「動画」「前の骨格」「選手の位置」の3つは必ず選んでください。');
-      const before = parseSkeleton(await skel.text());
-      const pos = parsePositionLabels(await positions.text());
-      const fixedSkel = fixed ? parseSkeleton(await fixed.text()) : null;
-      const track: TrackLabels | null = tracking ? parseTrackLabels(await tracking.text()) : null;
-      const str = strikes ? parseStrikeLabels(await strikes.text()) : null;
-      for (const [label, name] of [['前の骨格', before.video_name], ['直した骨格', fixedSkel?.video_name], ['選手の位置', pos.video_name], ['打突', str?.video_name]] as const) {
-        if (name && stem(name) !== stem(video.name)) throw new Error(`${label}は「${name}」のものですが、動画は「${video.name}」です。同じ動画のものを選んでください。`);
+      const video = picked.video?.file, before: Skeleton | undefined = picked.skel?.data, pos: PositionLabels | undefined = picked.positions?.data;
+      if (!video || !before || !pos) throw new Error('「動画」「前の骨格」「選手の位置」の3つは必ず入れてください。');
+      const fixedSkel: Skeleton | null = picked.fixed?.data ?? null, track: TrackLabels | null = picked.tracking?.data ?? null, str: StrikeLabels | null = picked.strikes?.data ?? null;
+      for (const [label, name] of [['前の骨格', before.video_name], ['直した骨格', fixedSkel?.video_name], ['選手の位置', pos.video_name], ['打突', str?.video_name], ['骨格の判定', track?.video_name]] as const) {
+        if (name && stem(name) !== stem(video.name)) throw new Error(`${label}は「${name}」のものですが、動画は「${video.name}」です。同じ動画のものを入れてください。`);
       }
       const { skel: after, report } = mergeSkeleton(before, pos, track, fixedSkel);
       setSrc({ videoName: video.name, videoUrl: URL.createObjectURL(video), before, after, report, positions: pos, strikes: str });
@@ -47,25 +90,31 @@ export default function LabelMerge() {
   };
 
   if (src) return <Compare src={src} onBack={() => { URL.revokeObjectURL(src.videoUrl); setSrc(null); }} />;
-  const pick = (key: keyof typeof files, label: string, note: string, required = false) => (
-    <label className="block rounded-lg border p-3 text-sm">
-      <span className="font-semibold">{label}</span>{required ? <span className="ml-1 text-red-700">必須</span> : <span className="ml-1 text-muted-foreground">あれば</span>}
-      <span className="block text-xs text-muted-foreground">{note}</span>
-      <input className="mt-2 block w-full text-sm" type="file" accept={key === 'video' ? 'video/*' : '.json'} onChange={(e) => setFiles({ ...files, [key]: e.target.files?.[0] })} />
-    </label>
-  );
+  const ready = !!(picked.video && picked.skel && picked.positions);
   return <Shell>
     <div className="max-w-2xl space-y-4">
       <h1 className="text-2xl font-bold">④ 合体して2画面で比べる</h1>
-      <p className="text-sm text-muted-foreground">選手の位置・打突・骨格の判定・直した骨格を全部まとめて「正解データで作った骨格」を作ります。左に前の骨格、右に作り直した骨格を並べて同じ時刻で再生するので、線がちゃんと選手に乗っているかを見比べられます。ファイルはこのPCの中で開くだけで、どこにも送りません。</p>
-      {pick('video', '動画', '試合の動画（.mp4）', true)}
-      {pick('skel', '前の骨格', 'アプリが出した骨格（動画と同じ名前の .json）', true)}
-      {pick('positions', '① 選手の位置', '「選手の位置」で書き出したファイル', true)}
-      {pick('strikes', '② 打突', '「打突の印付け」で書き出したファイル。打突の印を両方の画面に出します')}
-      {pick('tracking', '補助: 骨格の判定', '「入れ替わっている」と答えた所を、位置の四角が無い時間でも直します')}
-      {pick('fixed', '骨格を直したファイル', '「骨格を直す」で書き出した骨格。あれば、これを元に作り直します')}
+      <p className="text-sm text-muted-foreground">選手の位置・打突・骨格の判定・直した骨格を全部まとめて「正解データで作った骨格」を作り、左に前の骨格、右に作り直した骨格を並べて同じ時刻で再生します。ファイルはこのPCの中で開くだけで、どこにも送りません。</p>
+      <label className={`block cursor-pointer rounded-xl border-2 border-dashed p-6 text-center transition-colors ${drag ? 'border-[#e8553d] bg-[#e8553d]/10' : 'border-stone-300 hover:bg-muted/50'}`}
+        onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+        onDrop={(e) => { e.preventDefault(); setDrag(false); void add([...e.dataTransfer.files]); }}>
+        <span className="block text-base font-bold">動画とファイルを全部まとめて選ぶ</span>
+        <span className="mt-1 block text-sm text-muted-foreground">ここに全部ドラッグしても大丈夫です。名前が同じでも、中身を見てどれが何かを自動で分けます。</span>
+        <input className="sr-only" type="file" multiple accept="video/*,.json" onChange={(e) => { const l = [...(e.target.files || [])]; e.target.value = ''; void add(l); }} />
+      </label>
+      {busy && <p className="text-sm">ファイルを調べています…</p>}
+      <ul className="divide-y rounded-lg border text-sm">
+        {ROLES.map((r) => { const it = picked[r.key]; return <li key={r.key} className="flex items-center gap-3 px-3 py-2">
+          <span className={`w-5 shrink-0 text-center font-bold ${it ? 'text-emerald-700' : r.required ? 'text-red-700' : 'text-stone-400'}`}>{it ? '✓' : r.required ? '！' : '－'}</span>
+          <span className="w-36 shrink-0 font-semibold">{r.label}{r.required && <span className="ml-1 text-xs text-red-700">必須</span>}</span>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">{it ? it.file.name : r.note}</span>
+          {it && <button className="shrink-0 text-xs underline" onClick={() => { const n = { ...picked }; delete n[r.key]; setPicked(n); }}>外す</button>}
+        </li>; })}
+      </ul>
+      {!picked.skel && picked.fixed && <p className="rounded border-l-4 border-red-600 bg-red-50 px-3 py-2 text-sm text-red-800">「前の骨格」（アプリが出したままの骨格）がありません。入れた骨格は「骨格を直す」で直したものでした。直す前のアプリの骨格（Google Drive などにある「動画名.json」）も入れてください。</p>}
+      {notes.length > 0 && <ul className="space-y-1 text-xs text-amber-800">{notes.map((n, i) => <li key={i}>・{n}</li>)}</ul>}
       {error && <p className="text-sm text-red-700">{error}</p>}
-      <Button className="w-full bg-[#e8553d] font-bold text-white hover:bg-[#d4472f]" onClick={() => void start()}>合体して2画面で見る</Button>
+      <Button className="w-full bg-[#e8553d] font-bold text-white hover:bg-[#d4472f]" disabled={!ready || busy} onClick={start}>合体して2画面で見る</Button>
     </div>
   </Shell>;
 }
