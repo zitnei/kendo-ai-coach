@@ -7,7 +7,6 @@ import { Download, Pause, Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Shell } from '@/pages/LabelStrikes';
 import { Strip } from '@/pages/GroundTruthCheck';
-import { boxesAt } from '@/components/labeling/PoseVideo';
 import {
   drawPose, parsePositionLabels, parseSkeleton, parseStrikeLabels, parseTrackLabels, poseIndex, saveExport, stem, POSE_COLORS,
   type PositionLabels, type Skeleton, type StrikeLabels, type TrackLabels,
@@ -204,7 +203,7 @@ function Compare({ src, onBack }: { src: Src; onBack: () => void }) {
 
       <div className="grid gap-4 lg:grid-cols-2">
         {panel('前の骨格分析', 'アプリが出したままの骨格', left, leftCanvas, scenesBefore, false, '#78716c')}
-        {panel('正解データで作った骨格分析', `正解の四角に入る線を、${src.report.base === 'fixed' ? '直した骨格・アプリの骨格' : 'アプリの骨格'}から選び直したもの（合う線が無い ${src.report.offBox}か所）`, right, rightCanvas, scenesAfter, true, '#e8553d')}
+        {panel('正解データで作った骨格分析', `正解の四角に入る線を、${src.report.base === 'fixed' ? '直した骨格・アプリの骨格' : 'アプリの骨格'}から選び直したもの（人が四角を付けたコマ ${src.report.anchored}・その間を動きでたどったコマ ${Math.round(src.report.followed / 2)}）`, right, rightCanvas, scenesAfter, true, '#e8553d')}
       </div>
 
       <div className="sticky bottom-0 z-10 space-y-2 rounded-lg border bg-background/95 p-3 backdrop-blur">
@@ -235,7 +234,8 @@ function draw(c: HTMLCanvasElement | null, t: number, skel: Skeleton, positions:
   if (!ctx) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  const boxes = boxesAt(positions, t);
+  // 正解の四角は、人が付けたコマの前後0.4秒だけ出す（間をまっすぐ動かすと、速い動きで選手から外れるため）
+  const boxes = boxesNear(positions, t);
   (['p1', 'p2'] as const).forEach((who, i) => {
     const b = boxes?.[who]; if (!b) return;
     ctx.strokeStyle = i ? '#2563eb' : '#166534'; ctx.lineWidth = 3; ctx.setLineDash([8, 5]);
@@ -258,4 +258,12 @@ function draw(c: HTMLCanvasElement | null, t: number, skel: Skeleton, positions:
   });
   const hit = marks.find((m) => Math.abs(m.t - t) < 0.35);
   if (hit) { ctx.font = 'bold 18px sans-serif'; ctx.lineWidth = 4; ctx.strokeStyle = '#000'; const s = `打突: ${hit.side === 'L' ? '左' : '右'}の選手`; ctx.strokeText(s, 10, 26); ctx.fillStyle = '#facc15'; ctx.fillText(s, 10, 26); }
+}
+
+function boxesNear(positions: PositionLabels, t: number) {
+  let best: string | null = null, bd = 0.4;
+  for (const k of Object.keys(positions.items)) { const d = Math.abs(Number(k) - t); if (d <= bd) { bd = d; best = k; } }
+  if (best == null) return null;
+  const it = positions.items[best];
+  return { p1: it.p1?.status === 'visible' ? it.p1.box : undefined, p2: it.p2?.status === 'visible' ? it.p2.box : undefined };
 }
