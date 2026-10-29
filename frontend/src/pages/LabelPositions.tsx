@@ -6,7 +6,7 @@ import CompletenessChecklist from '@/components/labeling/CompletenessChecklist';
 import { useAuth } from '@/lib/AuthContext';
 import { useSearchParams } from 'react-router-dom';
 import { loadAssignedVideo } from '@/lib/assigned';
-import FolderPicker, { bundleFromFiles, type PickedBundle } from '@/components/labeling/FolderPicker';
+import FolderPicker, { bundleFromFiles, pickFilesNearRoot, type PickedBundle } from '@/components/labeling/FolderPicker';
 import { MaybeAssigned } from '@/components/labeling/AssignedPicker';
 import { Shell } from '@/pages/LabelStrikes';
 import {
@@ -259,8 +259,8 @@ export default function LabelPositions() {
     <label className="block text-sm font-semibold">名前<input className="mt-1 w-full border rounded-md px-3 py-2" value={labeler} onChange={(e) => setLabeler(e.target.value)} /></label>
     <MaybeAssigned kind={sha ? null : 'positions'}>
     {!sha && <FolderPicker onPick={applyBundle} />}
-    <label className="block border rounded-lg p-4 text-sm">動画<input className="block mt-2" type="file" accept="video/*,.json" multiple onChange={async (e) => { const b = await bundleFromFiles([...(e.target.files || [])]); if (b) applyBundle(b); }} />{videoFile && <span className="mt-1 block text-xs text-muted-foreground">{videoFile.name}</span>}<span className="mt-1 block text-xs text-muted-foreground">Ctrl を押しながら動画と骨格JSONを両方選ぶと、骨格も自動で入ります。</span></label>
-    <label className="block border rounded-lg p-4 text-sm">骨格JSON（任意）{skelName && <span className="ml-2 text-xs text-muted-foreground">{skelName}</span>}<input className="block mt-2" type="file" accept=".json" onChange={async (e) => { const f = e.target.files?.[0]; if (f) try { setSkel(parseSkeleton(await f.text())); setSkelName(f.name); } catch (x) { setMessage(String(x)); } }} /></label>
+    <label className="block border rounded-lg p-4 text-sm">動画<input className="block mt-2" type="file" accept="video/*,.json" multiple onClick={async (e) => { if (!('showOpenFilePicker' in window)) return; e.preventDefault(); const l = await pickFilesNearRoot(); if (l?.length) { const b = await bundleFromFiles(l); if (b) applyBundle(b); } }} onChange={async (e) => { const b = await bundleFromFiles([...(e.target.files || [])]); if (b) applyBundle(b); }} />{videoFile && <span className="mt-1 block text-xs text-muted-foreground">{videoFile.name}</span>}<span className="mt-1 block text-xs text-muted-foreground">Ctrl を押しながら動画と骨格JSONを両方選ぶと、骨格も自動で入ります。</span></label>
+    <label className="block border rounded-lg p-4 text-sm">骨格JSON（任意）{skelName && <span className="ml-2 text-xs text-muted-foreground">{skelName}</span>}<input className="block mt-2" type="file" accept=".json" onClick={async (e) => { if (!('showOpenFilePicker' in window)) return; e.preventDefault(); const l = await pickFilesNearRoot(); if (l?.length) { const f = l.find((x) => /\.json$/i.test(x.name)); if (f) try { setSkel(parseSkeleton(await f.text())); setSkelName(f.name); } catch (x) { setMessage(String(x)); } } }} onChange={async (e) => { const f = e.target.files?.[0]; if (f) try { setSkel(parseSkeleton(await f.text())); setSkelName(f.name); } catch (x) { setMessage(String(x)); } }} /></label>
     {url && <video ref={video} src={url} className="hidden" preload="metadata" />}
     <Button className="w-full" disabled={!videoFile || !labeler.trim()} onClick={start}>はじめる</Button>
     </MaybeAssigned>
