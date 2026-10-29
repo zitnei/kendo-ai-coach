@@ -235,7 +235,7 @@ export default function LabelStrikes() {
   if (!src || !data) {
     return (
       <Shell wide>
-        <LabelSetup title="打突の印付け" onReady={start} />
+        <LabelSetup title="打突の印付け" assignedKind="strikes" onReady={start} />
       </Shell>
     );
   }

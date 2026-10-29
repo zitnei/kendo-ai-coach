@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { loadAssignedVideo } from '@/lib/assigned';
 import FolderPicker, { bundleFromFiles } from '@/components/labeling/FolderPicker';
+import { MaybeAssigned } from '@/components/labeling/AssignedPicker';
 import { AlertTriangle, FileVideo, FileJson } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,8 +23,8 @@ export type LabelSource = {
 };
 
 export default function LabelSetup({
-  onReady, needName = true, title,
-}: { onReady: (s: LabelSource) => void; needName?: boolean; title: string }) {
+  onReady, needName = true, title, assignedKind,
+}: { onReady: (s: LabelSource) => void; needName?: boolean; title: string; assignedKind?: 'positions' | 'strikes' }) {
   const [labeler, setLabeler] = useState(loadLabelerName());
   const [video, setVideo] = useState<File | null>(null);
   const [skelFile, setSkelFile] = useState<File | null>(null);
@@ -101,6 +102,7 @@ export default function LabelSetup({
           />
         </label>
       )}
+      <MaybeAssigned kind={sha ? null : assignedKind}>
       {!sha && <FolderPicker onPick={(b) => { setVideo(b.video); if (b.skelFile) setSkelFile(b.skelFile); }} />}
       <label className="block border rounded-lg p-4 cursor-pointer hover:bg-muted/50">
         <div className="flex items-center gap-2 font-semibold"><FileVideo className="w-5 h-5" />1. 試合の動画（mp4 など）</div>
@@ -135,6 +137,7 @@ export default function LabelSetup({
       <p className="text-xs text-muted-foreground">
         動画と骨格は、このPCの中で開くだけです。インターネットには送りません。
       </p>
+      </MaybeAssigned>
     </div>
   );
 }
