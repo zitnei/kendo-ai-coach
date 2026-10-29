@@ -175,6 +175,18 @@ export default function LabelPositions() {
     const box = { x: Math.max(0, Math.min(a.x, x)), y: Math.max(0, Math.min(a.y, y)), w: Math.abs(x - a.x), h: Math.abs(y - a.y) };
     if (box.w > .01 && box.h > .01) setPerson('visible', box);
   };
+  /** スペースで止めた所を、新しい場面として足す（もう足してあれば、その場面にする） */
+  const addSceneHere = () => {
+    if (!data) return;
+    const t = Number((video.current?.currentTime ?? displayTimeRef.current).toFixed(3));
+    const have = times.findIndex((x) => Math.abs(x - t) < 0.0005);
+    if (have >= 0) { setIndex(have); return; }
+    const next = [...times, t].sort((a, b) => a - b);
+    setTimes(next); setIndex(next.indexOf(t));
+    setData({ ...data, worklist: next });
+    setWho('p1');
+    setMessage(`${t.toFixed(2)}秒を新しい場面として足しました。①②を付けてください`);
+  };
   const anchor = () => {
     const item = data?.items[keyOf(current)]; if (!data || !item?.p1.box || !item.p2.box) { setMessage('①と②の枠を先に付けてください'); return; }
     setData({ ...data, anchors: [...data.anchors.filter((a) => Math.abs(a.t - current) > .01), { t: current, p1: item.p1.box, p2: item.p2.box }] });
@@ -226,9 +238,9 @@ export default function LabelPositions() {
   return <Shell><div className="space-y-4"><div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start"><main className="space-y-2 min-w-0">
     <div className="flex justify-between text-sm"><b>{videoFile?.name}</b><span>{index + 1}/{times.length}（表示 {displayTime.toFixed(2)}秒／場面 {current.toFixed(2)}秒）・完了 {done}</span></div>
     <video ref={video} src={url} className="hidden" onSeeked={() => { displayTimeRef.current = video.current?.currentTime || 0; setDisplayTime(displayTimeRef.current); draw(); }} onEnded={() => setPlaying(false)} onLoadedMetadata={(e) => setVideoDur(e.currentTarget.duration)} onDurationChange={(e) => setVideoDur(e.currentTarget.duration)} />
-    <canvas ref={canvas} className={`w-full aspect-video max-h-[calc(100vh-12rem)] bg-black rounded-md touch-none ${playing ? 'cursor-default' : 'cursor-crosshair'}`} onPointerDown={(e) => { if (playing) return; if (awayFromFrame) { returnToFrame(); return; } pointer(e); }} onPointerUp={(e) => { if (!playing && !awayFromFrame) pointer(e, true); }} aria-label="選手を囲む画面" />
+    <canvas ref={canvas} className={`w-full aspect-video max-h-[calc(100vh-12rem)] bg-black rounded-md touch-none ${playing ? 'cursor-default' : 'cursor-crosshair'}`} onPointerDown={(e) => { if (playing) return; if (awayFromFrame) addSceneHere(); pointer(e); }} onPointerUp={(e) => { if (!playing) pointer(e, true); }} aria-label="選手を囲む画面" />
     <SeekBar duration={videoDur || video.current?.duration || 0} now={displayTime} scenes={times} current={current} onSeek={seekTo} />
-    {awayFromFrame && !playing && <p className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">いまは場面（{current.toFixed(2)}秒）から離れた所を表示しています。四角を付けるときは「場面に戻る」を押すか、画面を1回押してください。</p>}
+    {awayFromFrame && !playing && <div className="flex flex-wrap items-center gap-2 rounded bg-amber-50 px-2 py-1 text-xs text-amber-900"><span>止めた所（{displayTime.toFixed(2)}秒）に、そのまま四角を付けられます。付けると新しい場面として足します。</span><Button className={compactButton} variant="outline" onClick={addSceneHere}>ここを場面にする</Button><Button className={compactButton} variant="outline" onClick={returnToFrame}>元の場面（{current.toFixed(2)}秒）に戻る</Button></div>}
     <div className="flex flex-wrap gap-1.5"><Button className={compactButton} onClick={togglePlayback}>space {playing ? '停止' : '再生'}</Button><Button className={compactButton} variant="outline" onClick={returnToFrame}>場面に戻る</Button><Button className={compactButton} variant="outline" onClick={()=>setRate(.25)}>[ 0.25倍</Button><Button className={compactButton} variant="outline" onClick={()=>setRate(.5)}>] 0.5倍</Button><Button className={compactButton} variant="outline" onClick={()=>setRate(1)}>\ 1倍</Button><Button className={compactButton} variant="outline" disabled={playing} onClick={()=>stepFrame(-1)}>, 戻る</Button><Button className={compactButton} variant="outline" disabled={playing} onClick={()=>stepFrame(1)}>. 進む</Button></div>
     {message && <p className="text-sm text-amber-700">{message}</p>}
   </main><aside className="border rounded-lg p-3 space-y-3 text-sm lg:sticky lg:top-3">
