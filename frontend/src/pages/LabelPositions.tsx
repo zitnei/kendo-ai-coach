@@ -6,6 +6,7 @@ import CompletenessChecklist from '@/components/labeling/CompletenessChecklist';
 import { useAuth } from '@/lib/AuthContext';
 import { useSearchParams } from 'react-router-dom';
 import { loadAssignedVideo } from '@/lib/assigned';
+import FolderPicker, { bundleFromFiles, type PickedBundle } from '@/components/labeling/FolderPicker';
 import { Shell } from '@/pages/LabelStrikes';
 import {
   buildWorklist, drawPose, exportName, loadDraft, loadLabelerName, parseSkeleton, poseIndex, saveDraft,
@@ -37,6 +38,7 @@ export default function LabelPositions() {
   const [playing, setPlaying] = useState(false);
   const [displayTime, setDisplayTime] = useState(0);
   const [videoDur, setVideoDur] = useState(0);
+  const [skelName, setSkelName] = useState('');
   const [quickMode, setQuickMode] = useState(false);
   const [autoAdvance, setAutoAdvance] = useState(true);
   const displayTimeRef = useRef(0);
@@ -250,11 +252,13 @@ export default function LabelPositions() {
   }, [data, times.length, who, current, index, quickMode, togglePlayback, setRate, stepFrame, copyPreviousPeople, goToNext, goToPrevious]);
 
   const done = useMemo(() => data ? Object.keys(data.items).length : 0, [data]);
+  const applyBundle = (b: PickedBundle) => { setVideoFile(b.video); setUrl(URL.createObjectURL(b.video)); if (b.skel) { setSkel(b.skel); setSkelName(b.skelFile?.name || ''); } };
   if (!data) return <Shell><div className="max-w-2xl mx-auto space-y-5"><h1 className="text-xl font-bold">選手の位置を付ける</h1>{serverLoad && !serverLoad.done && <p className="rounded-lg border bg-muted/40 p-3 text-sm">やる動画を読み込んでいます… {Math.round(serverLoad.progress * 100)}%</p>}
     <p className="text-sm text-muted-foreground">①②は途中で左右が入れ替わっても同じ人物です。両者が最初にはっきり見えるコマで、左にいる人を①にします。</p>
     <label className="block text-sm font-semibold">名前<input className="mt-1 w-full border rounded-md px-3 py-2" value={labeler} onChange={(e) => setLabeler(e.target.value)} /></label>
-    <label className="block border rounded-lg p-4 text-sm">動画<input className="block mt-2" type="file" accept="video/*" onChange={(e) => { const f = e.target.files?.[0] || null; setVideoFile(f); if (f) setUrl(URL.createObjectURL(f)); }} /></label>
-    <label className="block border rounded-lg p-4 text-sm">骨格JSON（任意）<input className="block mt-2" type="file" accept=".json" onChange={async (e) => { const f = e.target.files?.[0]; if (f) try { setSkel(parseSkeleton(await f.text())); } catch (x) { setMessage(String(x)); } }} /></label>
+    {!sha && <FolderPicker onPick={applyBundle} />}
+    <label className="block border rounded-lg p-4 text-sm">動画<input className="block mt-2" type="file" accept="video/*,.json" multiple onChange={async (e) => { const b = await bundleFromFiles([...(e.target.files || [])]); if (b) applyBundle(b); }} />{videoFile && <span className="mt-1 block text-xs text-muted-foreground">{videoFile.name}</span>}<span className="mt-1 block text-xs text-muted-foreground">Ctrl を押しながら動画と骨格JSONを両方選ぶと、骨格も自動で入ります。</span></label>
+    <label className="block border rounded-lg p-4 text-sm">骨格JSON（任意）{skelName && <span className="ml-2 text-xs text-muted-foreground">{skelName}</span>}<input className="block mt-2" type="file" accept=".json" onChange={async (e) => { const f = e.target.files?.[0]; if (f) try { setSkel(parseSkeleton(await f.text())); setSkelName(f.name); } catch (x) { setMessage(String(x)); } }} /></label>
     {url && <video ref={video} src={url} className="hidden" preload="metadata" />}
     <Button className="w-full" disabled={!videoFile || !labeler.trim()} onClick={start}>はじめる</Button>
     {hashProgress > 0 && hashProgress < 1 && <p className="text-sm">動画を確認中 {Math.round(hashProgress * 100)}%</p>}{message && <p className="text-sm text-red-600">{message}</p>}</div></Shell>;

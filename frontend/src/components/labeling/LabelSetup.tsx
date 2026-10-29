@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { loadAssignedVideo } from '@/lib/assigned';
+import FolderPicker, { bundleFromFiles } from '@/components/labeling/FolderPicker';
 import { AlertTriangle, FileVideo, FileJson } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -100,9 +101,11 @@ export default function LabelSetup({
           />
         </label>
       )}
+      {!sha && <FolderPicker onPick={(b) => { setVideo(b.video); if (b.skelFile) setSkelFile(b.skelFile); }} />}
       <label className="block border rounded-lg p-4 cursor-pointer hover:bg-muted/50">
         <div className="flex items-center gap-2 font-semibold"><FileVideo className="w-5 h-5" />1. 試合の動画（mp4 など）</div>
-        <input type="file" accept="video/*" className="mt-2 text-sm" onChange={(e) => setVideo(e.target.files?.[0] ?? null)} />
+        <input type="file" accept="video/*,.json" multiple className="mt-2 text-sm" onChange={async (e) => { const l = [...(e.target.files || [])]; const b = await bundleFromFiles(l); if (b) { setVideo(b.video); if (b.skelFile) setSkelFile(b.skelFile); } }} />
+        <div className="text-xs text-muted-foreground mt-1">Ctrl を押しながら動画と骨格JSONを両方選ぶと、骨格も自動で入ります。</div>
         {video && <div className="text-xs text-muted-foreground mt-1">{video.name}</div>}
       </label>
       <label className="block border rounded-lg p-4 cursor-pointer hover:bg-muted/50">
