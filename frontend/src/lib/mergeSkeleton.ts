@@ -48,15 +48,26 @@ function anchorsOf(positions: PositionLabels, fps: number, frames: number, pool:
   for (const [ts, item] of Object.entries(positions.items)) {
     const i = Math.round(Number(ts) * fps);
     if (i < 0 || i >= frames) continue;
-    const cands = pool(i), pick: (Mark | null)[] = [null, null], used = new Set<number>();
-    (['p1', 'p2'] as const).forEach((who, k) => {
-      const box = item[who]?.status === 'visible' ? item[who].box : undefined;
+    const cands = pool(i), pick: (Mark | null)[] = [null, null];
+    const boxes = (['p1', 'p2'] as const).map((who) => (item[who]?.status === 'visible' ? item[who].box : undefined));
+    // 2人の組み合わせをまとめて決める。四角が重なる（つばぜり合い）ときも、2本とも自分の四角に入る組を選ぶ
+    let best: [number, number] = [-1, -1], bs = -Infinity;
+    for (let a = -1; a < cands.length; a++) for (let b = -1; b < cands.length; b++) {
+      if (a >= 0 && a === b) continue;
+      let sc = 0;
+      for (const [k, j] of [[0, a], [1, b]] as const) {
+        const box = boxes[k];
+        if (j < 0 || !box) continue;
+        if (!inside(cands[j].at, box)) { sc = -Infinity; break; }
+        // 1本しか無く両方の四角に入るときは、これまでどおり①を先にする
+        sc += 10 - dist(cands[j].at, [box.x + box.w / 2, box.y + box.h / 2]) + (k === 0 ? 0.5 : 0);
+      }
+      if (sc > bs) { bs = sc; best = [a, b]; }
+    }
+    boxes.forEach((box, k) => {
       if (!box) return;
-      const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
-      let best = -1, bd = Infinity;
-      cands.forEach((c, j) => { if (!used.has(j) && inside(c.at, box)) { const d = dist(c.at, [cx, cy]); if (d < bd) { bd = d; best = j; } } });
-      if (best >= 0) { used.add(best); pick[k] = cands[best]; }
-      else pick[k] = { at: [cx, box.y + box.h * 0.55], size: box.h * 0.85, id: '' };
+      const j = best[k];
+      pick[k] = j >= 0 ? cands[j] : { at: [box.x + box.w / 2, box.y + box.h * 0.55], size: box.h * 0.85, id: '' };
     });
     if (pick[0] || pick[1]) out.set(i, pick);
   }
