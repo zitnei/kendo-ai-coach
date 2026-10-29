@@ -343,9 +343,30 @@ def _video_folder(sha):
     return EVAL_DIR / sha, row
 
 
+@router.get("/assignments")
+def assignments(user: dict = Depends(accounts.require_admin_or_staff)):
+    """スタッフの「やる動画」。預けた評価動画の一覧と、その人の進み具合（位置・打突）を返す。"""
+    with accounts.db() as c:
+        videos = [dict(r) for r in c.execute("SELECT sha256,original_name,duration,created FROM gt_videos ORDER BY created")]
+        mine = c.execute("SELECT sha256,kind,attempt,complete FROM gt_labels WHERE created_by=? ORDER BY created_date", (user["id"],)).fetchall()
+        done = c.execute("SELECT sha256,kind,COUNT(DISTINCT created_by) n FROM gt_labels WHERE complete=1 GROUP BY sha256,kind").fetchall()
+    my, everyone = {}, {}
+    for row in mine:
+        my.setdefault(row["sha256"], {})[row["kind"]] = {"attempt": row["attempt"], "complete": bool(row["complete"])}
+    for row in done:
+        everyone.setdefault(row["sha256"], {})[row["kind"]] = row["n"]
+    out = []
+    for v in videos:
+        folder = EVAL_DIR / v["sha256"]
+        out.append({"sha256": v["sha256"], "name": v["original_name"], "duration": v["duration"],
+                    "has_skeleton": (folder / "skeleton_auto.json.gz").is_file(),
+                    "mine": my.get(v["sha256"], {}), "people_done": everyone.get(v["sha256"], {})})
+    return out
+
+
 @router.get("/videos/{sha}/file")
-def video_file(sha: str, user: dict = Depends(accounts.require_admin)):
-    """答え合わせ画面用。評価用に預かった動画をそのまま返す（管理者だけ）。"""
+def video_file(sha: str, user: dict = Depends(accounts.require_admin_or_staff)):
+    """答え合わせ・印付け用。評価用に預かった動画をそのまま返す（管理者とスタッフだけ）。"""
     folder, row = _video_folder(sha)
     path = folder / row["stored_name"]
     if not path.is_file():
@@ -364,8 +385,8 @@ def reevaluate(sha: str, user: dict = Depends(accounts.require_admin)):
 
 
 @router.get("/videos/{sha}/skeleton")
-def video_skeleton(sha: str, mode: str = "auto", user: dict = Depends(accounts.require_admin)):
-    """答え合わせ画面用。いちばん新しい評価で、アプリが出した骨格（①②）を返す（管理者だけ）。"""
+def video_skeleton(sha: str, mode: str = "auto", user: dict = Depends(accounts.require_admin_or_staff)):
+    """答え合わせ・印付け用。いちばん新しい評価で、アプリが出した骨格（①②）を返す（管理者とスタッフだけ）。"""
     if mode not in ("auto", "tap"):
         raise HTTPException(400, "mode は auto か tap です")
     folder, _ = _video_folder(sha)

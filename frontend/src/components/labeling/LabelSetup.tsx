@@ -1,6 +1,8 @@
 // 印付けの最初の画面: 名前・動画・骨格を選んでもらう。
 // ファイルはこのPCの中で開くだけで、どこにも送らない。
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { loadAssignedVideo } from '@/lib/assigned';
 import { AlertTriangle, FileVideo, FileJson } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -28,6 +30,25 @@ export default function LabelSetup({
   const [error, setError] = useState('');
   const [mismatchOk, setMismatchOk] = useState(false);
   const { user } = useAuth();
+  // 「やる動画」から開いたとき（?sha=…）は、動画と骨格をサーバーから読み込んで、そのまま始める
+  const [params] = useSearchParams();
+  const sha = params.get('sha');
+  const [serverLoad, setServerLoad] = useState<{ progress: number; done: boolean; noSkel: boolean } | null>(null);
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!sha) return;
+    let alive = true;
+    setServerLoad({ progress: 0, done: false, noSkel: false });
+    loadAssignedVideo(sha, (x) => alive && setServerLoad((v) => (v ? { ...v, progress: x } : v)))
+      .then(({ file, skel, skelName }) => {
+        if (!alive) return;
+        setVideo(file);
+        if (skel) setSkelFile(new File([JSON.stringify(skel)], skelName, { type: 'application/json' }));
+        setServerLoad({ progress: 1, done: true, noSkel: !skel });
+      })
+      .catch((e) => { if (alive) { setServerLoad(null); setError(String(e?.message || e)); } });
+    return () => { alive = false; };
+  }, [sha]);
 
   useEffect(() => {
     if (!labeler.trim() && user && (user.role === 'admin' || user.role === 'staff')) setLabeler(user.name || user.full_name || '');
@@ -44,6 +65,10 @@ export default function LabelSetup({
 
   const mismatch = !!(video && skel && skelFile && !skeletonMatches(skel, video.name, skelFile.name));
   const ready = !!(video && skel && skelFile && (!needName || labeler.trim()) && (!mismatch || mismatchOk));
+
+  useEffect(() => {
+    if (sha && serverLoad?.done && ready && !autoStarted.current) { autoStarted.current = true; void start(); }
+  });
 
   const start = async () => {
     if (!ready || !video || !skel || !skelFile) return;
@@ -64,6 +89,8 @@ export default function LabelSetup({
   return (
     <div className="max-w-2xl mx-auto space-y-5">
       <h2 className="text-lg font-bold">{title}</h2>
+      {serverLoad && !serverLoad.done && <p className="rounded-lg border bg-muted/40 p-3 text-sm">やる動画を読み込んでいます… {Math.round(serverLoad.progress * 100)}%</p>}
+      {serverLoad?.noSkel && <p className="rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">この動画の骨格は、まだサーバーで作っていません。管理者に「いまのアプリで分析し直す」を押してもらうか、骨格のファイルを下で選んでください。</p>}
       {needName && (
         <label className="block">
           <span className="text-sm font-semibold">あなたの名前（チェックのときに、誰の印か分かるようにするため）</span>

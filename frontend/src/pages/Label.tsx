@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Swords, ScanEye, ClipboardCheck, ShieldCheck, Youtube, GraduationCap, Wrench, MapPin, BookOpen, Columns2 } from 'lucide-react';
 import CompletenessChecklist from '@/components/labeling/CompletenessChecklist';
+import AssignedVideos from '@/components/labeling/AssignedVideos';
 import { checkComplete } from '@/lib/labeling';
 
 const Card = ({ to, icon: Icon, title, children }: {
@@ -29,6 +30,8 @@ export default function Label() {
             インストールは要りません。PCのブラウザ（Chrome / Edge）で開いてください。
           </p>
         </header>
+
+        <AssignedVideos />
 
         <section className="border-y border-stone-200 py-5 space-y-3">
           <h2 className="text-lg font-bold">正解ファイルを読み込んで確かめる</h2>

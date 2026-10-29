@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/button';
 import LabelSubmitAction from '@/components/labeling/LabelSubmitAction';
 import CompletenessChecklist from '@/components/labeling/CompletenessChecklist';
 import { useAuth } from '@/lib/AuthContext';
+import { useSearchParams } from 'react-router-dom';
+import { loadAssignedVideo } from '@/lib/assigned';
 import { Shell } from '@/pages/LabelStrikes';
 import {
   buildWorklist, drawPose, exportName, loadDraft, loadLabelerName, parseSkeleton, poseIndex, saveDraft,
@@ -43,6 +45,23 @@ export default function LabelPositions() {
   const drag = useRef<{ x: number; y: number } | null>(null);
   const current = times[index] ?? 0;
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [params] = useSearchParams();
+  const sha = params.get('sha');
+  const [serverLoad, setServerLoad] = useState<{ progress: number; done: boolean } | null>(null);
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!sha) return;
+    let alive = true;
+    setServerLoad({ progress: 0, done: false });
+    loadAssignedVideo(sha, (x) => alive && setServerLoad({ progress: x, done: false }))
+      .then(({ file, skel: s }) => {
+        if (!alive) return;
+        setVideoFile(file); setUrl(URL.createObjectURL(file)); if (s) setSkel(s);
+        setServerLoad({ progress: 1, done: true });
+      })
+      .catch((e) => { if (alive) { setServerLoad(null); setMessage(String(e?.message || e)); } });
+    return () => { alive = false; };
+  }, [sha]);
 
   useEffect(() => {
     if (!labeler.trim() && user && (user.role === 'admin' || user.role === 'staff')) setLabeler(user.name || user.full_name || '');
@@ -134,6 +153,13 @@ export default function LabelPositions() {
     const firstMissing = restoredTimes.findIndex((t) => { const row = restored.items[keyOf(t)]; return !row?.maai || !row?.center; });
     setData(restored); setTimes(restoredTimes); setIndex(boxesComplete && fieldsMissing ? Math.max(0, firstMissing) : 0); setQuickMode(boxesComplete && fieldsMissing); setHashProgress(1); setMessage('');
   };
+  // やる動画から開いたときは、動画が読めたらそのまま始める
+  useEffect(() => {
+    if (!sha || !serverLoad?.done || data || autoStarted.current || !labeler.trim()) return;
+    const v = video.current; if (!v) return;
+    const go = () => { if (!autoStarted.current) { autoStarted.current = true; void start(); } };
+    if (v.readyState >= 1) go(); else { v.addEventListener('loadedmetadata', go, { once: true }); return () => v.removeEventListener('loadedmetadata', go); }
+  });
   const frameComplete = (row: PositionLabels['items'][string] | undefined) => Boolean(row?.p1 && row?.p2 && row.maai && row.center);
   const missingFieldIndices = useMemo(() => data ? times.reduce<number[]>((all, t, i) => {
     const row = data.items[keyOf(t)]; if (!row?.maai || !row?.center) all.push(i); return all;
@@ -224,7 +250,7 @@ export default function LabelPositions() {
   }, [data, times.length, who, current, index, quickMode, togglePlayback, setRate, stepFrame, copyPreviousPeople, goToNext, goToPrevious]);
 
   const done = useMemo(() => data ? Object.keys(data.items).length : 0, [data]);
-  if (!data) return <Shell><div className="max-w-2xl mx-auto space-y-5"><h1 className="text-xl font-bold">選手の位置を付ける</h1>
+  if (!data) return <Shell><div className="max-w-2xl mx-auto space-y-5"><h1 className="text-xl font-bold">選手の位置を付ける</h1>{serverLoad && !serverLoad.done && <p className="rounded-lg border bg-muted/40 p-3 text-sm">やる動画を読み込んでいます… {Math.round(serverLoad.progress * 100)}%</p>}
     <p className="text-sm text-muted-foreground">①②は途中で左右が入れ替わっても同じ人物です。両者が最初にはっきり見えるコマで、左にいる人を①にします。</p>
     <label className="block text-sm font-semibold">名前<input className="mt-1 w-full border rounded-md px-3 py-2" value={labeler} onChange={(e) => setLabeler(e.target.value)} /></label>
     <label className="block border rounded-lg p-4 text-sm">動画<input className="block mt-2" type="file" accept="video/*" onChange={(e) => { const f = e.target.files?.[0] || null; setVideoFile(f); if (f) setUrl(URL.createObjectURL(f)); }} /></label>
