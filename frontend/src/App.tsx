@@ -44,6 +44,7 @@ const LabelGuide = lazy(() => import('@/pages/LabelGuide'));
 const LabelTutorial = lazy(() => import('@/pages/LabelTutorial'));
 const GroundTruth = lazy(() => import('@/pages/GroundTruth'));
 const GroundTruthCheck = lazy(() => import('@/pages/GroundTruthCheck'));
+const GroundTruthAll = lazy(() => import('@/pages/GroundTruthAll'));
 const Proposals = lazy(() => import('@/pages/Proposals'));
 
 // 最初はログイン画面。ログインしていればホームへ（チュートリアルはサイドの「チュートリアル」から）。
@@ -118,6 +119,7 @@ const AuthenticatedApp = () => {
           <Route path="/admin" element={<Admin />} />
           <Route path="/ground-truth" element={<GroundTruth />} />
           <Route path="/ground-truth/check" element={<GroundTruthCheck />} />
+          <Route path="/ground-truth/all" element={<GroundTruthAll />} />
           <Route path="/family" element={<Family />} />
         </Route>
         {/* 選手1人の心技体の結果。アプリのメニューを出さない別の画面（印刷・共有用） */}

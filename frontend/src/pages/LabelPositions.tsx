@@ -8,6 +8,8 @@ import { useSearchParams } from 'react-router-dom';
 import { loadAssignedVideo } from '@/lib/assigned';
 import FolderPicker, { bundleFromFiles, pickFilesNearRoot, type PickedBundle } from '@/components/labeling/FolderPicker';
 import { MaybeAssigned } from '@/components/labeling/AssignedPicker';
+import FixBanner from '@/components/labeling/FixBanner';
+import { fixFor, pendingFix, saveFixResult, type FixRequest } from '@/lib/gtDataset';
 import { Shell } from '@/pages/LabelStrikes';
 import {
   buildWorklist, drawPose, exportName, loadDraft, loadLabelerName, parseSkeleton, poseIndex, saveDraft,
@@ -72,6 +74,10 @@ export default function LabelPositions() {
 
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
   useEffect(() => { if (data && videoFile) saveDraft(`positions:${videoFile.name}:${labeler}`, data); }, [data, videoFile, labeler]);
+  // 「正解データまとめ」から直しに来たとき
+  const [fix, setFix] = useState<FixRequest | null>(null);
+  const [wantFix] = useState(() => (params.get('fix') ? pendingFix('positions') : null));
+  useEffect(() => { if (fix && data) saveFixResult('positions', data); }, [fix, data]);
   const returnToFrame = useCallback(() => {
     const v = video.current;
     if (!v) return;
@@ -144,6 +150,17 @@ export default function LabelPositions() {
     const fresh: PositionLabels = { version: 1, kind: 'positions', schema_version: 1, video_name: videoFile.name,
       manifest: { sha256, bytes: videoFile.size, duration: v.duration, width: v.videoWidth, height: v.videoHeight,
         avg_fps: avgFps, fps_source: avgFps == null ? 'unknown' : 'measured', time_base: 'browser_currentTime_sec' }, anchors: [], items: {}, worklist: work, labeler: labeler.trim(), tool: 'web' };
+    const fx = params.get('fix') ? fixFor('positions', sha256) : null;
+    if (params.get('fix') && !fx) setMessage('！ まとめで選んだ動画と違う動画です。直しではなく、ふつうの印付けとして始めます。');
+    if (fx) {
+      const base: PositionLabels = fx.data ? { ...fx.data } : fresh;
+      const list: number[] = base.worklist?.length ? base.worklist : Object.keys(base.items).map(Number).sort((a, b) => a - b);
+      const ok = (t: number) => { const row = base.items[keyOf(t)]; const v = (x: any) => !!x?.status && (x.status !== 'visible' || !!x.box); return v(row?.p1) && v(row?.p2); };
+      let first = list.findIndex((t) => !ok(t));
+      if (first < 0 && fx.focus != null) first = list.findIndex((t) => t >= fx.focus! - 0.01);
+      setFix(fx); setData(base); setTimes(list); setIndex(Math.max(0, first)); setQuickMode(false); setHashProgress(1);
+      return;
+    }
     const prev = loadDraft<PositionLabels>(`positions:${videoFile.name}:${labeler.trim()}`);
     const restored = prev?.manifest?.sha256 === sha256 ? prev : fresh;
     const restoredTimes = restored.worklist?.length ? restored.worklist : work;
@@ -254,7 +271,7 @@ export default function LabelPositions() {
 
   const done = useMemo(() => data ? Object.keys(data.items).length : 0, [data]);
   const applyBundle = (b: PickedBundle) => { setVideoFile(b.video); setUrl(URL.createObjectURL(b.video)); if (b.skel) { setSkel(b.skel); setSkelName(b.skelFile?.name || ''); } };
-  if (!data) return <Shell><div className="max-w-2xl mx-auto space-y-5"><h1 className="text-xl font-bold">選手の位置を付ける</h1>{serverLoad && !serverLoad.done && <p className="rounded-lg border bg-muted/40 p-3 text-sm">やる動画を読み込んでいます… {Math.round(serverLoad.progress * 100)}%</p>}
+  if (!data) return <Shell><div className="max-w-2xl mx-auto space-y-5"><h1 className="text-xl font-bold">選手の位置を付ける</h1><FixBanner fix={wantFix} setup />{serverLoad && !serverLoad.done && <p className="rounded-lg border bg-muted/40 p-3 text-sm">やる動画を読み込んでいます… {Math.round(serverLoad.progress * 100)}%</p>}
     <p className="text-sm text-muted-foreground">①②は途中で左右が入れ替わっても同じ人物です。両者が最初にはっきり見えるコマで、左にいる人を①にします。</p>
     <label className="block text-sm font-semibold">名前<input className="mt-1 w-full border rounded-md px-3 py-2" value={labeler} onChange={(e) => setLabeler(e.target.value)} /></label>
     <MaybeAssigned kind={sha ? null : 'positions'}>
@@ -268,7 +285,7 @@ export default function LabelPositions() {
 
   const item = data.items[keyOf(current)];
   const compactButton = 'min-h-9 h-9 px-2 text-xs';
-  return <Shell><div className="space-y-4"><div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start"><main className="space-y-2 min-w-0">
+  return <Shell><div className="space-y-4"><FixBanner fix={fix} /><div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start"><main className="space-y-2 min-w-0">
     <div className="flex justify-between text-sm"><b>{videoFile?.name}</b><span>{index + 1}/{times.length}（表示 {displayTime.toFixed(2)}秒／場面 {current.toFixed(2)}秒）・完了 {done}</span></div>
     <video ref={video} src={url} className="hidden" onSeeked={() => { displayTimeRef.current = video.current?.currentTime || 0; setDisplayTime(displayTimeRef.current); draw(); }} onEnded={() => setPlaying(false)} onLoadedMetadata={(e) => setVideoDur(e.currentTarget.duration)} onDurationChange={(e) => setVideoDur(e.currentTarget.duration)} />
     <canvas ref={canvas} className={`w-full aspect-video max-h-[calc(100vh-12rem)] bg-black rounded-md touch-none ${playing ? 'cursor-default' : 'cursor-crosshair'}`} onPointerDown={(e) => { if (playing) return; if (awayFromFrame) addSceneHere(); pointer(e); }} onPointerUp={(e) => { if (!playing) pointer(e, true); }} aria-label="選手を囲む画面" />

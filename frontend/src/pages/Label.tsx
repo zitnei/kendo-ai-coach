@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Swords, ScanEye, ClipboardCheck, ShieldCheck, Youtube, GraduationCap, Wrench, MapPin, BookOpen, Columns2 } from 'lucide-react';
+import { useAuth } from '@/lib/AuthContext';
 import CompletenessChecklist from '@/components/labeling/CompletenessChecklist';
 import AssignedVideos from '@/components/labeling/AssignedVideos';
 import { checkComplete } from '@/lib/labeling';
@@ -17,6 +18,7 @@ const Card = ({ to, icon: Icon, title, children }: {
 );
 
 export default function Label() {
+  const { isAdmin } = useAuth();
   const [checked, setChecked] = useState<any>(null);
   const [checkError, setCheckError] = useState('');
   return (
@@ -82,6 +84,10 @@ export default function Label() {
             <div className="flex items-center gap-2 text-base font-bold text-[#c2410c]"><Columns2 className="h-5 w-5" />④ 合体して2画面で比べる<span className="rounded-full bg-[#e8553d] px-2 py-0.5 text-xs text-white">NEW</span></div>
             <div className="mt-1 text-sm text-muted-foreground">選手の位置・打突・骨格の判定・直した骨格を全部まとめて骨格を作り直し、<b>前の骨格分析</b>と<b>正解データで作った骨格分析</b>を左右に並べて、線がちゃんと選手に乗っているかを確かめます。</div>
           </Link>
+          {isAdmin && <Link to="/ground-truth/all" className="block rounded-xl border-2 border-[#e8553d] bg-[#e8553d]/10 p-4 transition-colors hover:bg-[#e8553d]/20">
+            <div className="flex items-center gap-2 text-base font-bold text-[#c2410c]"><ClipboardCheck className="h-5 w-5" />⑤ 正解データまとめ（管理者）<span className="rounded-full bg-[#e8553d] px-2 py-0.5 text-xs text-white">NEW</span></div>
+            <div className="mt-1 text-sm text-muted-foreground">正解ファイルを全部入れて動画ごとに1つにまとめ、<b>まだできていない所</b>を出します。そこだけ直して、できたら<b>アプリ（VPS）に送ります</b>。</div>
+          </Link>}
         </section>
 
         <section className="border rounded-xl p-4 space-y-2 text-sm">

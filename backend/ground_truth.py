@@ -457,4 +457,84 @@ def list_proposals(user: dict = Depends(accounts.require_admin)):
              "result": json.loads(r["result_json"]), "created": r["created"], "job_id": r["job_id"]} for r in rows]
 
 
+# ---- 正解データまとめ（画面の「正解データまとめ」から1つにまとめて送られる） ----
+MAX_DATASET_BYTES = 50 * 1024 * 1024
+
+
+def _dataset_dir():
+    return EVAL_DIR / "datasets"
+
+
+@router.post("/dataset")
+async def save_dataset(request: Request, user: dict = Depends(accounts.require_admin)):
+    """動画ごとにまとめた正解を受け取り、送られた動画・種類の正解をこの内容に入れ替える。
+    前の内容と送られたまとめは datasets/ に控えとして残す（知らない選手・会場で確かめる元データ）。"""
+    raw = await request.body()
+    if len(raw) > MAX_DATASET_BYTES:
+        raise HTTPException(413, "まとめは50MBまでです")
+    try:
+        data = json.loads(raw)
+    except Exception:
+        raise HTTPException(400, "JSONを読めません")
+    if not isinstance(data, dict) or data.get("kind") != "gt_dataset" or not isinstance(data.get("videos"), list):
+        raise HTTPException(400, "正解データまとめの形が正しくありません")
+    prepared = []
+    for video in data["videos"]:
+        sha = str((video or {}).get("sha256", "")).lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", sha):
+            raise HTTPException(400, "動画の sha256 が正しくありません")
+        for label in video.get("labels") or []:
+            body = (label or {}).get("data")
+            manifest = _validate(body)
+            if manifest["sha256"].lower() != sha:
+                raise HTTPException(400, "別の動画の正解が混ざっています")
+            prepared.append((sha, body))
+    if not prepared:
+        raise HTTPException(400, "正解が1つも入っていません")
+
+    sid = f"{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
+    folder = _dataset_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    targets = {(sha, body["kind"]) for sha, body in prepared}
+    now = accounts.now_iso()
+    with accounts.db() as c:
+        old = [dict(r) for r in c.execute("SELECT * FROM gt_labels").fetchall() if (r["sha256"], r["kind"]) in targets]
+        # 入れ替える前の内容を控えに残す（消す前に書く）
+        (folder / f"{sid}-before.json").write_text(json.dumps(old, ensure_ascii=False), encoding="utf-8")
+        owner = {(r["sha256"], r["kind"], r["labeler"]): r["created_by"] for r in old}
+        for sha, kind in targets:
+            c.execute("DELETE FROM gt_labels WHERE sha256=? AND kind=?", (sha, kind))
+        for sha, body in prepared:
+            labeler = str(body.get("labeler") or "名前なし")[:100]
+            body["labeler"] = labeler
+            created_by = owner.get((sha, body["kind"], labeler), user["id"])
+            result = check_complete(body)
+            c.execute("""INSERT INTO gt_labels(id,sha256,video_name,kind,labeler,data,created_by,created_date,attempt,complete,missing)
+                         VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (uuid.uuid4().hex, sha, str(body.get("video_name") or ""), body["kind"],
+                      labeler, json.dumps(body, ensure_ascii=False), created_by, now,
+                      _next_attempt(c, sha, body["kind"], created_by), int(result["complete"]),
+                      json.dumps(result["missing"], ensure_ascii=False)))
+        with_video = {r["sha256"] for r in c.execute("SELECT sha256 FROM gt_videos").fetchall()}
+    snapshot = {**data, "id": sid, "saved_at": now, "saved_by": user.get("name") or user["id"]}
+    text = json.dumps(snapshot, ensure_ascii=False)
+    (folder / f"{sid}.json").write_text(text, encoding="utf-8")
+    (folder / "latest.json").write_text(text, encoding="utf-8")
+    _audit(user, "dataset.save", None, {"id": sid, "videos": len(data["videos"]), "labels": len(prepared), "replaced": len(old)})
+    import gt_worker
+    for sha in {sha for sha, _ in prepared} & with_video:
+        gt_worker.enqueue(sha)
+    return {"ok": True, "id": sid, "videos": len(data["videos"]), "labels": len(prepared), "replaced": len(old)}
+
+
+@router.get("/dataset/latest")
+def latest_dataset(user: dict = Depends(accounts.require_admin)):
+    path = _dataset_dir() / "latest.json"
+    if not path.exists():
+        return {"id": None}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {"id": data.get("id"), "saved_at": data.get("saved_at"), "saved_by": data.get("saved_by"),
+            "videos": [{"sha256": v.get("sha256"), "title": v.get("title"), "labels": len(v.get("labels") or []),
+                        "todos": v.get("todos") or []} for v in data.get("videos", [])]}
+
+
 _init()

@@ -3,7 +3,9 @@
 // 印は「画面の左の選手／右の選手」で付けていただく。追跡の番号（P1/P2）は
 // 12〜25%のコマで別人に飛ぶため、番号で付けると正解データ自体が壊れる。
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import FixBanner from '@/components/labeling/FixBanner';
+import { fixFor, pendingFix, saveFixResult, type FixRequest } from '@/lib/gtDataset';
 import { ArrowLeft, Download, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import LabelSetup, { type LabelSource } from '@/components/labeling/LabelSetup';
@@ -65,6 +67,14 @@ export default function LabelStrikes() {
   }, [quickFields.length]);
 
   const start = (s: LabelSource) => {
+    const fx = fixParams.get('fix') ? fixFor('strikes', s.manifest?.sha256) : null;
+    if (fixParams.get('fix') && !fx) setMsg('！ まとめで選んだ動画と違う動画です。直しではなく、ふつうの印付けとして始めます。');
+    if (fx) {
+      setFix(fx);
+      setData(fx.data ? { ...fx.data, manifest: fx.data.manifest || s.manifest, reviewed: fx.data.reviewed || [], marks: fx.data.marks || [] } : { ...newStrikeLabels(s.videoName, s.skelName, s.skel, s.labeler, 30), manifest: s.manifest });
+      setSrc(s);
+      return;
+    }
     const prev = loadDraft<StrikeLabels>(draftKey(s));
     setData(prev && prev.video_name === s.videoName ? { ...prev, manifest: prev.manifest || s.manifest } : { ...newStrikeLabels(s.videoName, s.skelName, s.skel, s.labeler, 30), manifest: s.manifest });
     if (prev) setMsg(`前回の続きです（印 ${prev.marks.length} 件）`);
@@ -75,6 +85,24 @@ export default function LabelStrikes() {
       if(row)setPositions(row.data);
     }).catch(()=>{});
   };
+
+  // 「正解データまとめ」から直しに来たとき: 直す所へ飛び、直した分をまとめへ戻す
+  const [fixParams] = useSearchParams();
+  const [fix, setFix] = useState<FixRequest | null>(null);
+  const [wantFix] = useState(() => (fixParams.get('fix') ? pendingFix('strikes') : null));
+  useEffect(() => { if (fix && data) saveFixResult('strikes', { ...data, reviewed: mergeSpans(data.reviewed) }); }, [fix, data]);
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (!fix || !data || jumped.current || fix.focus == null) return;
+    const id = setInterval(() => {
+      const p = player.current; if (!p) return;
+      jumped.current = true; clearInterval(id);
+      p.jump(Math.max(0, fix.focus! - (fix.times?.length ? 0 : 1)));
+      const m = fix.times?.length ? data.marks.find((x) => Math.abs(x.t - fix.times![0]) < 0.01) : null;
+      if (m) setSel(m);
+    }, 300);
+    return () => clearInterval(id);
+  }, [fix, data]);
 
   // 変わるたびにこのブラウザへ保存する。途中で閉じても手作業は消えない
   useEffect(() => {
@@ -235,6 +263,7 @@ export default function LabelStrikes() {
   if (!src || !data) {
     return (
       <Shell wide>
+        <FixBanner fix={wantFix} setup />
         <LabelSetup title="打突の印付け" assignedKind="strikes" onReady={start} />
       </Shell>
     );
@@ -280,6 +309,7 @@ export default function LabelStrikes() {
 
   return (
     <Shell wide>
+      <FixBanner fix={fix} />
       <div className="grid lg:grid-cols-[minmax(0,1fr)_410px] gap-4 items-start">
         <main className="min-w-0 space-y-2">
           <div className="flex flex-wrap gap-x-4 text-sm">
