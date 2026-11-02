@@ -12,7 +12,7 @@ import FixBanner from '@/components/labeling/FixBanner';
 import { fixFor, pendingFix, saveFixResult, type FixRequest } from '@/lib/gtDataset';
 import { Shell } from '@/pages/LabelStrikes';
 import {
-  buildWorklist, parsePositionLabels, drawPose, exportName, loadDraft, loadLabelerName, parseSkeleton, poseIndex, saveDraft,
+  buildWorklist, POSE_COLORS, parsePositionLabels, drawPose, exportName, loadDraft, loadLabelerName, parseSkeleton, poseIndex, saveDraft,
   saveExport, saveLabelerName, sha256File, measureVideoFps, type PositionBox, type PositionLabels, type PositionStatus,
   type Skeleton,
 } from '@/lib/labeling';
@@ -37,7 +37,9 @@ export default function LabelPositions() {
   const [who, setWho] = useState<'p1' | 'p2'>('p1');
   const [hashProgress, setHashProgress] = useState(0);
   const [message, setMessage] = useState('');
-  const [showSkeleton, setShowSkeleton] = useState(false);
+  // 骨格の線は、ふだんは出す（消した人はこの端末で覚えておく）
+  const [showSkeleton, setShowSkeleton] = useState(() => { try { return localStorage.getItem('label-positions:skeleton') !== 'off'; } catch { return true; } });
+  useEffect(() => { try { localStorage.setItem('label-positions:skeleton', showSkeleton ? 'on' : 'off'); } catch { /* 覚えられなくても動く */ } }, [showSkeleton]);
   const [playing, setPlaying] = useState(false);
   const [displayTime, setDisplayTime] = useState(0);
   const [videoDur, setVideoDur] = useState(0);
@@ -114,7 +116,7 @@ export default function LabelPositions() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.drawImage(v, 0, 0, w, h);
     if (skel && showSkeleton) {
       const f = skel.frames[poseIndex(skel, displayTimeRef.current)];
-      (f?.poses || []).forEach((p, i) => drawPose(ctx, p, i ? '#2563eb' : '#166534', (x, y) => [x * w, y * h], `骨格P${i + 1}`));
+      (f?.poses || []).forEach((p, i) => drawPose(ctx, p, POSE_COLORS[i] || '#ffffff', (x, y) => [x * w, y * h], `骨格P${i + 1}`));
     }
     // いま画面に出ている時刻の場面の枠を出す（場面から離れた所では出さない。そこに描くと新しい場面になる）
     const now = displayTimeRef.current;
@@ -336,7 +338,7 @@ export default function LabelPositions() {
     <section className="border-y py-2 space-y-2"><div><p className="mb-1 text-xs font-semibold">間合</p><div className="grid grid-cols-3 gap-1">{MAAI.map(([v,label],i)=><Button className={compactButton} key={v} variant={item?.maai===v?'default':'outline'} onClick={()=>setFrameField('maai',v)}><kbd>{'qwert'[i]}</kbd> {label}</Button>)}</div></div><div><p className="mb-1 text-xs font-semibold">中心</p><div className="grid grid-cols-4 gap-1">{CENTER.map(([v,label],i)=><Button className={compactButton} key={v} variant={item?.center===v?'default':'outline'} onClick={()=>setFrameField('center',v)}><kbd>{'asdf'[i]}</kbd> {label}</Button>)}</div></div></section>
     <div className="grid grid-cols-2 gap-1.5"><Button className={compactButton} variant="outline" onClick={() => goToPrevious(index)}>← 前</Button><Button className={compactButton} variant="outline" onClick={() => goToNext(index)}>次 →</Button></div>
     {!quickMode && <><Button className={`w-full ${compactButton}`} variant="outline" onClick={anchor}>本人確認の基準にする</Button><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={autoAdvance} onChange={e=>setAutoAdvance(e.target.checked)}/>入力完了で自動的に次へ</label></>}
-    <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={showSkeleton} onChange={e=>setShowSkeleton(e.target.checked)}/>骨格の線を表示</label><p className="text-xs text-muted-foreground">現在: ① {item?.p1.status || '未入力'} / ② {item?.p2.status || '未入力'}</p>
+    <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={showSkeleton} onChange={e=>setShowSkeleton(e.target.checked)}/>骨格の線を表示</label>{!skel && <label className="block rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">骨格が入っていないので線を出せません。骨格のJSONを選んでください<input className="mt-1 block w-full" type="file" accept=".json" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { setSkel(parseSkeleton(await f.text())); setSkelName(f.name); setShowSkeleton(true); setMessage('骨格を読み込みました'); } catch (x: any) { setMessage(`骨格を読めませんでした: ${x?.message || x}`); } }} /></label>}<p className="text-xs text-muted-foreground">現在: ① {item?.p1.status || '未入力'} / ② {item?.p2.status || '未入力'}</p>
   </aside></div><div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start"><details className="border rounded-lg p-3 text-sm"><summary className="cursor-pointer font-semibold">付け方とキー操作</summary><div className="mt-2 space-y-1 text-muted-foreground"><p>人物を選び、頭から足までドラッグして囲みます。胴を必ず含めてください。</p><p>間合: q 遠間 / w 一足一刀 / e 近間 / r 鍔迫り合い / t 分からない。中心: a ① / s ② / d 互角 / f 分からない。</p><p>space 再生・停止 / 1・2 人物 / v・h・c・u・n・o 状態 / b 前コマの①② / ←→ 作業場面</p></div></details><div className="space-y-3 text-sm">
     <CompletenessChecklist data={data} onJump={(text)=>{const m=text.match(/(\d+)コマ/);if(m)setIndex(Math.max(0, times.length-Number(m[1])));}} />
     <label className="block rounded-lg border p-2 text-xs">作った正解データを読み込んで直す
