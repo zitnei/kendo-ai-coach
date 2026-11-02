@@ -12,7 +12,7 @@ import FixBanner from '@/components/labeling/FixBanner';
 import { fixFor, pendingFix, saveFixResult, type FixRequest } from '@/lib/gtDataset';
 import { Shell } from '@/pages/LabelStrikes';
 import {
-  buildWorklist, drawPose, exportName, loadDraft, loadLabelerName, parseSkeleton, poseIndex, saveDraft,
+  buildWorklist, parsePositionLabels, drawPose, exportName, loadDraft, loadLabelerName, parseSkeleton, poseIndex, saveDraft,
   saveExport, saveLabelerName, sha256File, measureVideoFps, type PositionBox, type PositionLabels, type PositionStatus,
   type Skeleton,
 } from '@/lib/labeling';
@@ -42,6 +42,26 @@ export default function LabelPositions() {
   const [displayTime, setDisplayTime] = useState(0);
   const [videoDur, setVideoDur] = useState(0);
   const [skelName, setSkelName] = useState('');
+  // 作った正解データ（選手の位置のJSON）を読み込んで直す
+  const [editFile, setEditFile] = useState<PositionLabels | null>(null);
+  const [editName, setEditName] = useState('');
+  const readEdit = async (f: File): Promise<PositionLabels | null> => {
+    try { const d = parsePositionLabels(await f.text()); setEditFile(d); setEditName(f.name); return d; }
+    catch (x: any) { setMessage(`正解データを読めませんでした: ${x?.message || x}`); return null; }
+  };
+  const findEdit = async (files: File[]) => {
+    for (const f of files.filter((x) => /\.json$/i.test(x.name))) {
+      try { const raw = JSON.parse(await f.text()); if (raw?.kind === 'positions') { await readEdit(f); return; } } catch { /* 骨格など */ }
+    }
+  };
+  /** 読み込んだ正解データで画面を始める（場面は、そのデータの場面） */
+  const openEdit = (d: PositionLabels) => {
+    const list = d.worklist?.length ? d.worklist : Object.keys(d.items).map(Number).sort((a, b) => a - b);
+    const ok = (t: number) => { const row = d.items[keyOf(t)]; const v = (x: any) => !!x?.status && (x.status !== 'visible' || !!x.box); return v(row?.p1) && v(row?.p2); };
+    const first = list.findIndex((t) => !ok(t));
+    setData({ ...d }); setTimes(list); setIndex(Math.max(0, first)); setQuickMode(false); setHashProgress(1);
+    setMessage(`正解データ（${d.labeler}・${list.length}場面）を読み込みました。下の帯で場面を選び、直したい枠を描き直してください。止めた所に描くと場面が増えます`);
+  };
   const [quickMode, setQuickMode] = useState(false);
   const [autoAdvance, setAutoAdvance] = useState(true);
   const displayTimeRef = useRef(0);
@@ -96,7 +116,10 @@ export default function LabelPositions() {
       const f = skel.frames[poseIndex(skel, displayTimeRef.current)];
       (f?.poses || []).forEach((p, i) => drawPose(ctx, p, i ? '#2563eb' : '#166534', (x, y) => [x * w, y * h], `骨格P${i + 1}`));
     }
-    const item = data?.items[keyOf(current)];
+    // いま画面に出ている時刻の場面の枠を出す（場面から離れた所では出さない。そこに描くと新しい場面になる）
+    const now = displayTimeRef.current;
+    const shown = Math.abs(now - current) <= 0.05 ? current : times.find((x) => Math.abs(x - now) <= (playing ? 0.3 : 0.05));
+    const item = shown != null ? data?.items[keyOf(shown)] : undefined;
     (['p1', 'p2'] as const).forEach((p, i) => {
       const b = item?.[p].box; if (!b) return;
       ctx.strokeStyle = i ? '#2563eb' : '#166534'; ctx.lineWidth = who === p ? 4 : 2;
@@ -105,7 +128,7 @@ export default function LabelPositions() {
       ctx.fillStyle = ctx.strokeStyle; ctx.font = 'bold 16px sans-serif'; ctx.fillText(i ? '②' : '①', b.x * w + 4, b.y * h + 18);
       ctx.globalAlpha = 1;
     });
-  }, [current, data, skel, who, showSkeleton, playing]);
+  }, [current, data, skel, who, showSkeleton, playing, times]);
   useEffect(() => { draw(); }, [draw]);
   useEffect(() => {
     if (!playing) return;
@@ -124,10 +147,15 @@ export default function LabelPositions() {
   // 再生の場所をマウスで選ぶ（再生中なら、そこから続けて再生）
   const seekTo = useCallback((t: number) => {
     const v = video.current; if (!v) return;
+    // 止めているときに、付けた場面の近く（0.3秒以内）を選んだら、その場面に合わせる（保存した枠が出て、そのまま直せる）
+    if (v.paused) {
+      const near = times.reduce((best, x, i) => (Math.abs(x - t) <= 0.3 && (best < 0 || Math.abs(x - t) < Math.abs(times[best] - t)) ? i : best), -1);
+      if (near >= 0) { if (near !== index) setIndex(near); else returnToFrame(); return; }
+    }
     v.currentTime = Math.max(0, Math.min(v.duration || Infinity, t));
     displayTimeRef.current = v.currentTime; setDisplayTime(v.currentTime);
     if (v.paused) draw();
-  }, [draw]);
+  }, [draw, times, index, returnToFrame]);
   const awayFromFrame = Math.abs(displayTime - current) > 0.05;
   const setRate = useCallback((rate: number) => { if (video.current) video.current.playbackRate = rate; }, []);
   const stepFrame = useCallback((direction: -1 | 1) => {
@@ -160,6 +188,10 @@ export default function LabelPositions() {
       if (first < 0 && fx.focus != null) first = list.findIndex((t) => t >= fx.focus! - 0.01);
       setFix(fx); setData(base); setTimes(list); setIndex(Math.max(0, first)); setQuickMode(false); setHashProgress(1);
       return;
+    }
+    if (editFile) {
+      if (editFile.manifest?.sha256 === sha256) { openEdit(editFile); return; }
+      setMessage('！ 読み込んだ正解データは別の動画のものです。読み込まずに始めます');
     }
     const prev = loadDraft<PositionLabels>(`positions:${videoFile.name}:${labeler.trim()}`);
     const restored = prev?.manifest?.sha256 === sha256 ? prev : fresh;
@@ -276,8 +308,11 @@ export default function LabelPositions() {
     <label className="block text-sm font-semibold">名前<input className="mt-1 w-full border rounded-md px-3 py-2" value={labeler} onChange={(e) => setLabeler(e.target.value)} /></label>
     <MaybeAssigned kind={sha ? null : 'positions'}>
     {!sha && <FolderPicker onPick={applyBundle} />}
-    <label className="block border rounded-lg p-4 text-sm">動画<input className="block mt-2" type="file" accept="video/*,.json" multiple onClick={async (e) => { if (!('showOpenFilePicker' in window)) return; e.preventDefault(); const l = await pickFilesNearRoot(); if (l?.length) { const b = await bundleFromFiles(l); if (b) applyBundle(b); } }} onChange={async (e) => { const b = await bundleFromFiles([...(e.target.files || [])]); if (b) applyBundle(b); }} />{videoFile && <span className="mt-1 block text-xs text-muted-foreground">{videoFile.name}</span>}<span className="mt-1 block text-xs text-muted-foreground">Ctrl を押しながら動画と骨格JSONを両方選ぶと、骨格も自動で入ります。</span></label>
+    <label className="block border rounded-lg p-4 text-sm">動画<input className="block mt-2" type="file" accept="video/*,.json" multiple onClick={async (e) => { if (!('showOpenFilePicker' in window)) return; e.preventDefault(); const l = await pickFilesNearRoot(); if (l?.length) { const b = await bundleFromFiles(l); if (b) applyBundle(b); await findEdit(l); } }} onChange={async (e) => { const l = [...(e.target.files || [])]; const b = await bundleFromFiles(l); if (b) applyBundle(b); await findEdit(l); }} />{videoFile && <span className="mt-1 block text-xs text-muted-foreground">{videoFile.name}</span>}<span className="mt-1 block text-xs text-muted-foreground">Ctrl を押しながら動画と骨格JSONを両方選ぶと、骨格も自動で入ります。</span></label>
     <label className="block border rounded-lg p-4 text-sm">骨格JSON（任意）{skelName && <span className="ml-2 text-xs text-muted-foreground">{skelName}</span>}<input className="block mt-2" type="file" accept=".json" onClick={async (e) => { if (!('showOpenFilePicker' in window)) return; e.preventDefault(); const l = await pickFilesNearRoot(); if (l?.length) { const f = l.find((x) => /\.json$/i.test(x.name)); if (f) try { setSkel(parseSkeleton(await f.text())); setSkelName(f.name); } catch (x) { setMessage(String(x)); } } }} onChange={async (e) => { const f = e.target.files?.[0]; if (f) try { setSkel(parseSkeleton(await f.text())); setSkelName(f.name); } catch (x) { setMessage(String(x)); } }} /></label>
+    <label className="block border rounded-lg p-4 text-sm">作った正解データを直す（任意・選手の位置のJSON）{editName && <span className="ml-2 text-xs text-muted-foreground">{editName}（{editFile?.labeler}・{Object.keys(editFile?.items || {}).length}場面）</span>}
+      <input className="block mt-2" type="file" accept=".json" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) await readEdit(f); }} />
+      <span className="mt-1 block text-xs text-muted-foreground">選ぶと、その正解データの枠が入った状態で始まり、直せます。</span></label>
     {url && <video ref={video} src={url} className="hidden" preload="metadata" />}
     <Button className="w-full" disabled={!videoFile || !labeler.trim()} onClick={start}>はじめる</Button>
     </MaybeAssigned>
@@ -304,6 +339,14 @@ export default function LabelPositions() {
     <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={showSkeleton} onChange={e=>setShowSkeleton(e.target.checked)}/>骨格の線を表示</label><p className="text-xs text-muted-foreground">現在: ① {item?.p1.status || '未入力'} / ② {item?.p2.status || '未入力'}</p>
   </aside></div><div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start"><details className="border rounded-lg p-3 text-sm"><summary className="cursor-pointer font-semibold">付け方とキー操作</summary><div className="mt-2 space-y-1 text-muted-foreground"><p>人物を選び、頭から足までドラッグして囲みます。胴を必ず含めてください。</p><p>間合: q 遠間 / w 一足一刀 / e 近間 / r 鍔迫り合い / t 分からない。中心: a ① / s ② / d 互角 / f 分からない。</p><p>space 再生・停止 / 1・2 人物 / v・h・c・u・n・o 状態 / b 前コマの①② / ←→ 作業場面</p></div></details><div className="space-y-3 text-sm">
     <CompletenessChecklist data={data} onJump={(text)=>{const m=text.match(/(\d+)コマ/);if(m)setIndex(Math.max(0, times.length-Number(m[1])));}} />
+    <label className="block rounded-lg border p-2 text-xs">作った正解データを読み込んで直す
+      <input className="mt-1 block w-full" type="file" accept=".json" onChange={async (e) => {
+        const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
+        const d = await readEdit(f); if (!d) return;
+        if (d.manifest?.sha256 !== data.manifest.sha256) { setMessage('！ この正解データは別の動画のものです。読み込みませんでした'); return; }
+        if (Object.keys(data.items).length && !window.confirm('いま付けている枠を、読み込んだ正解データで置き換えます。よろしいですか？')) return;
+        openEdit(d);
+      }} /></label>
     <LabelSubmitAction data={data} />
     <Button variant="outline" className="w-full" onClick={() => saveExport(exportName(data.video_name, '位置', data.labeler), data, data.video_name)}><Download className="w-4 h-4 mr-1" />書き出す</Button>
   </div></div></div></Shell>;
