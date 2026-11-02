@@ -67,7 +67,15 @@ function anchorsOf(positions: PositionLabels, fps: number, frames: number, pool:
     boxes.forEach((box, k) => {
       if (!box) return;
       const j = best[k];
-      pick[k] = j >= 0 ? cands[j] : { at: [box.x + box.w / 2, box.y + box.h * 0.55], size: box.h * 0.85, id: '' };
+      if (j >= 0) { pick[k] = cands[j]; return; }
+      // このコマだけ線が取れていない（しゃがんでいる・前の人に隠れた）ときは、前後0.2秒の四角の中の線を目印にする
+      const other = j < 0 && best[1 - k] >= 0 ? cands[best[1 - k]] : null;
+      for (const d of [1, -1, 2, -2]) {
+        if (i + d < 0 || i + d >= frames) continue;
+        const near = pool(i + d).find((c) => inside(c.at, box) && (!other || dist(c.at, other.at) > 0.03));
+        if (near) { pick[k] = { at: near.at, size: near.size, id: '' }; return; }
+      }
+      pick[k] = { at: [box.x + box.w / 2, box.y + box.h * 0.55], size: box.h * 0.85, id: '' };
     });
     if (pick[0] || pick[1]) out.set(i, pick);
   }
