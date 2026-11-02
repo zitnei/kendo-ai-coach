@@ -10,6 +10,8 @@ import FolderPicker, { bundleFromFiles, pickFilesNearRoot, type PickedBundle } f
 import { MaybeAssigned } from '@/components/labeling/AssignedPicker';
 import FixBanner from '@/components/labeling/FixBanner';
 import { mergeSkeleton } from '@/lib/mergeSkeleton';
+import { applyFills, fillTargets, runFill, type Fills } from '@/lib/boxPose';
+import { trackingScenes } from '@/lib/gtScore';
 import { fixFor, pendingFix, saveFixResult, type FixRequest } from '@/lib/gtDataset';
 import { Shell } from '@/pages/LabelStrikes';
 import {
@@ -45,6 +47,11 @@ export default function LabelPositions() {
   const [skelMode, setSkelMode] = useState<'raw' | 'fixed'>(() => { try { return localStorage.getItem('label-positions:skel-mode') === 'raw' ? 'raw' : 'fixed'; } catch { return 'fixed'; } });
   useEffect(() => { try { localStorage.setItem('label-positions:skel-mode', skelMode); } catch { /* なし */ } }, [skelMode]);
   const [merged, setMerged] = useState<{ skel: Skeleton; report: any } | null>(null);
+  // 枠の中で探してうめた骨格（この端末に覚えておく）
+  const [fills, setFills] = useState<Fills>({});
+  const [fillRun, setFillRun] = useState<{ done: number; total: number; found: number } | null>(null);
+  const stopFill = useRef(false);
+  const finalSkel = useMemo(() => (merged ? applyFills(merged.skel, fills) : null), [merged, fills]);
   const [playing, setPlaying] = useState(false);
   const [displayTime, setDisplayTime] = useState(0);
   const [videoDur, setVideoDur] = useState(0);
@@ -121,7 +128,7 @@ export default function LabelPositions() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.drawImage(v, 0, 0, w, h);
     if (skel && showSkeleton) {
       const useFixed = skelMode === 'fixed' && merged;
-      const sk = useFixed ? merged.skel : skel;
+      const sk = useFixed ? (finalSkel || merged.skel) : skel;
       const f = sk.frames[poseIndex(sk, displayTimeRef.current)];
       (f?.poses || []).forEach((p, i) => drawPose(ctx, p, POSE_COLORS[i] || '#ffffff', (x, y) => [x * w, y * h], useFixed ? `${i ? '②' : '①'}の骨格` : `骨格P${i + 1}`));
     }
@@ -137,7 +144,7 @@ export default function LabelPositions() {
       ctx.fillStyle = ctx.strokeStyle; ctx.font = 'bold 16px sans-serif'; ctx.fillText(i ? '②' : '①', b.x * w + 4, b.y * h + 18);
       ctx.globalAlpha = 1;
     });
-  }, [current, data, skel, who, showSkeleton, playing, times, skelMode, merged]);
+  }, [current, data, skel, who, showSkeleton, playing, times, skelMode, merged, finalSkel]);
   useEffect(() => { draw(); }, [draw]);
   useEffect(() => {
     if (!playing) return;
@@ -185,10 +192,34 @@ export default function LabelPositions() {
     } catch { /* なし */ }
   }, [data, times, lastKey, index]);
   useEffect(() => { if (lastKey && resumed.current) { try { localStorage.setItem(lastKey, String(current)); } catch { /* なし */ } } }, [lastKey, current]);
+  const fillsKey = data ? `label-positions:fills:${data.manifest.sha256}` : '';
+  useEffect(() => { if (!fillsKey) return; try { setFills(JSON.parse(localStorage.getItem(fillsKey) || '{}')); } catch { setFills({}); } }, [fillsKey]);
+  useEffect(() => { if (!fillsKey) return; try { localStorage.setItem(fillsKey, JSON.stringify(fills)); } catch { /* 多すぎて覚えられないときは、保存したJSONに残る */ } }, [fillsKey, fills]);
+  // 付けた枠（見えている人）のうち、その人の骨格が枠に乗っている数。画面外・まだ登場していない人は数えない
+  const coverage = useMemo(() => {
+    if (!data || !finalSkel) return null;
+    const sc = trackingScenes(data, finalSkel).filter((x) => data.items[x.t.toFixed(3)]?.[x.who]?.status === 'visible');
+    return { ok: sc.filter((x) => x.cls === 'correct').length, all: sc.length, bad: sc.filter((x) => x.cls !== 'correct') };
+  }, [data, finalSkel]);
+  const fillGaps = async (betweenToo: boolean) => {
+    if (!data || !merged || !url) return;
+    const targets = fillTargets(data, merged.skel, betweenToo, fills);
+    if (!targets.length) { setMessage('うめる所はありません（枠の中にもう骨格があります）'); return; }
+    stopFill.current = false;
+    setFillRun({ done: 0, total: targets.length, found: 0 });
+    setMessage('枠の中で骨格を探しています（最初はモデルの読み込みに少しかかります）…');
+    try {
+      const got = await runFill(url, merged.skel, targets, (done, found) => setFillRun({ done, total: targets.length, found }), () => stopFill.current);
+      setFills((old) => ({ ...old, ...got }));
+      const n = Object.keys(got).length;
+      setMessage(`${targets.length}か所を探して、${n}か所で骨格を見つけました${n < targets.length ? '（見つからない所は、選手がほとんど隠れているか、枠が選手からずれています）' : ''}`);
+    } catch (x: any) { setMessage(`骨格を探せませんでした: ${x?.message || x}`); }
+    setFillRun(null);
+  };
   const saveMerged = () => {
     if (!merged || !data) return;
     saveExport(`${stem(data.video_name)}__位置で直した骨格.json`, {
-      ...merged.skel, video: data.video_name, video_name: data.video_name, player_choice: 'ground_truth_merged',
+      ...(finalSkel || merged.skel), filled_by_box: Object.keys(fills).length, video: data.video_name, video_name: data.video_name, player_choice: 'ground_truth_merged',
       merged_at: new Date().toISOString(), merge_report: merged.report,
     }, data.video_name);
   };
@@ -374,6 +405,16 @@ export default function LabelPositions() {
     <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={showSkeleton} onChange={e=>setShowSkeleton(e.target.checked)}/>骨格の線を表示</label>{skel && showSkeleton && <div className="space-y-1 rounded border p-2 text-xs">
       <div className="flex flex-wrap gap-3"><label className="flex items-center gap-1"><input type="radio" checked={skelMode === 'raw'} onChange={() => setSkelMode('raw')} />元の骨格</label><label className="flex items-center gap-1"><input type="radio" checked={skelMode === 'fixed'} onChange={() => setSkelMode('fixed')} />付けた位置で直した骨格</label></div>
       {skelMode === 'fixed' && (merged ? <p className="text-muted-foreground">付けた①②の枠に合う線を選び直して、①（緑）②（水色）の骨格にしています。枠を付けるほど正しくなります。</p> : <p className="text-amber-700">①②の枠を付けると、ここに直した骨格が出ます。</p>)}
+      {skelMode === 'fixed' && merged && <div className="space-y-1 rounded bg-muted/40 p-1.5">
+        {coverage && <p className={coverage.ok === coverage.all ? 'font-bold text-emerald-700' : 'font-bold text-amber-700'}>付けた枠に骨格が乗っている: {coverage.ok}/{coverage.all}（{coverage.all ? Math.round(coverage.ok / coverage.all * 100) : 0}%）</p>}
+        {coverage && coverage.bad.length > 0 && <p className="flex flex-wrap gap-1">まだの枠（押すとその場面へ）: {coverage.bad.slice(0, 12).map((x) => <button key={x.t + x.who} className="underline" onClick={() => { const i = times.findIndex((t) => Math.abs(t - x.t) < 0.0005); if (i >= 0) setIndex(i); }}>{x.t.toFixed(2)}秒{x.who === 'p1' ? '①' : '②'}</button>)}{coverage.bad.length > 12 && '…'}</p>}
+        {coverage && coverage.bad.length > 0 && <p className="text-muted-foreground">体がほとんど隠れている人は「h 隠れている」にしてください（数に入りません）。枠がずれていたら描き直して、もう一度うめてください。</p>}
+        {fillRun
+          ? <><p>枠の中で骨格を探しています… {fillRun.done}/{fillRun.total}（見つけた {fillRun.found}）</p><div className="h-1.5 rounded bg-muted"><div className="h-1.5 rounded bg-violet-600" style={{ width: `${Math.round(fillRun.done / Math.max(1, fillRun.total) * 100)}%` }} /></div><Button className={`w-full ${compactButton}`} variant="outline" onClick={() => { stopFill.current = true; }}>やめる（見つけた分は残す）</Button></>
+          : <><Button className={`w-full ${compactButton} bg-violet-600 hover:bg-violet-700`} onClick={() => void fillGaps(false)}>骨格が無い枠をうめる（付けた場面だけ・速い）</Button>
+            <Button className={`w-full ${compactButton}`} variant="outline" onClick={() => void fillGaps(true)}>間のコマもうめる（数分かかります）</Button></>}
+        {Object.keys(fills).length > 0 && <p className="text-muted-foreground">枠の中で見つけた骨格: {Object.keys(fills).length}コマ分 <button className="underline" onClick={() => { if (window.confirm('うめた骨格を消して、元に戻しますか？')) setFills({}); }}>消す</button></p>}
+      </div>}
       <Button className={`w-full ${compactButton}`} variant="outline" disabled={!merged || skelMode !== 'fixed'} onClick={saveMerged}><Download className="w-4 h-4 mr-1" />直した骨格を保存（JSON）</Button>
     </div>}{!skel && <label className="block rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">骨格が入っていないので線を出せません。骨格のJSONを選んでください<input className="mt-1 block w-full" type="file" accept=".json" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { setSkel(parseSkeleton(await f.text())); setSkelName(f.name); setShowSkeleton(true); setMessage('骨格を読み込みました'); } catch (x: any) { setMessage(`骨格を読めませんでした: ${x?.message || x}`); } }} /></label>}<p className="text-xs text-muted-foreground">現在: ① {item?.p1.status || '未入力'} / ② {item?.p2.status || '未入力'}</p>
   </aside></div><div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start"><details className="border rounded-lg p-3 text-sm"><summary className="cursor-pointer font-semibold">付け方とキー操作</summary><div className="mt-2 space-y-1 text-muted-foreground"><p>人物を選び、頭から足までドラッグして囲みます。胴を必ず含めてください。</p><p>間合: q 遠間 / w 一足一刀 / e 近間 / r 鍔迫り合い / t 分からない。中心: a ① / s ② / d 互角 / f 分からない。</p><p>space 再生・停止 / 1・2 人物 / v・h・c・u・n・o 状態 / b 前コマの①② / ←→ 作業場面</p></div></details><div className="space-y-3 text-sm">
