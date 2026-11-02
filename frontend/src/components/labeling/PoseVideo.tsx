@@ -2,6 +2,7 @@
 //
 // 「見た範囲」は再生・コマ送りで通った所だけを記録し、飛ばした所は入れない
 // （label_strikes.py と同じ）。これが無いと「印が無い＝打突が無い」と言えない。
+import { Minus, Plus, ScanSearch, Maximize } from 'lucide-react';
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
   drawPose, poseIndex, POSE_COLORS, SIDE_COLORS, STATUS_TEXT, REVIEW_GAP,
@@ -55,6 +56,38 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
   const [dur, setDur] = useState(0);
   const [aspect, setAspect] = useState(16 / 9);
   const [playing, setPlaying] = useState(false);
+  // 拡大: s=倍率、cx/cy=画面の真ん中に来る場所（0〜1）
+  const [zoom, setZoom] = useState({ s: 1, cx: 0.5, cy: 0.5 });
+  const frameRef = useRef<HTMLDivElement>(null);
+  const strikerRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
+  const dragRef = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
+  const clampZoom = (z: { s: number; cx: number; cy: number }) => {
+    const s = Math.max(1, Math.min(6, z.s)), half = 0.5 / s;
+    return { s, cx: Math.max(half, Math.min(1 - half, z.cx)), cy: Math.max(half, Math.min(1 - half, z.cy)) };
+  };
+  const zoomBy = (k: number, at?: { x: number; y: number }) => setZoom((z) => {
+    const s = Math.max(1, Math.min(6, z.s * k));
+    if (!at) return clampZoom({ ...z, s });
+    // マウスの下の場所が動かないように
+    const px = z.cx + (at.x - 0.5) / z.s, py = z.cy + (at.y - 0.5) / z.s;
+    return clampZoom({ s, cx: px - (at.x - 0.5) / s, cy: py - (at.y - 0.5) / s });
+  });
+  const zoomToStriker = () => {
+    const b = strikerRef.current;
+    if (!b) { setZoom((z) => clampZoom({ ...z, s: Math.max(z.s, 2) })); return; }
+    const s = Math.max(2, Math.min(4, 0.8 / Math.max(b.h, b.w * aspect / 1.78)));
+    setZoom(clampZoom({ s, cx: b.x + b.w / 2, cy: b.y + b.h / 2 }));
+  };
+  useEffect(() => {
+    const el = frameRef.current; if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      zoomBy(e.deltaY < 0 ? 1.25 : 0.8, { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
   const onSeenRef = useRef(onSeen);
   onSeenRef.current = onSeen;
 
@@ -107,6 +140,7 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
       const left = best.p1.x + best.p1.w / 2 <= best.p2.x + best.p2.w / 2 ? 'p1' : 'p2';
       return side === 'L' ? left : left === 'p1' ? 'p2' : 'p1';
     };
+    strikerRef.current = null;
     near.forEach((m) => {
       const a = (m as any).attacker as string | undefined;
       const person = (a === 'p1' || a === 'p2') ? a : personOfSide(m.t, m.side);
@@ -119,6 +153,7 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
         }
       }
       if (!box) return;
+      strikerRef.current = box;
       const color = SIDE_COLORS[m.side];
       ctx.lineWidth = 6; ctx.strokeStyle = color;
       ctx.strokeRect(box.x * w, box.y * h, box.w * w, box.h * h);
@@ -253,7 +288,19 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
 
   return (
     <div className={`space-y-1 ${fitViewport ? 'w-full lg:max-w-[calc(177.78vh-32rem)]' : ''}`}>
-      <div className="relative w-full bg-black rounded-md overflow-hidden" style={{ aspectRatio: String(aspect) }}>
+      <div ref={frameRef} className={`relative w-full bg-black rounded-md overflow-hidden ${zoom.s > 1 ? 'cursor-grab' : ''}`} style={{ aspectRatio: String(aspect), touchAction: zoom.s > 1 ? 'none' : undefined }}
+        onPointerDown={(e) => { if (zoom.s > 1) dragRef.current = { x: e.clientX, y: e.clientY, cx: zoom.cx, cy: zoom.cy, moved: false }; }}
+        onPointerMove={(e) => {
+          const d = dragRef.current; if (!d || !frameRef.current) return;
+          const r = frameRef.current.getBoundingClientRect();
+          const dx = (e.clientX - d.x) / r.width, dy = (e.clientY - d.y) / r.height;
+          if (Math.abs(dx) + Math.abs(dy) > 0.01) d.moved = true;
+          if (d.moved) setZoom((z) => clampZoom({ ...z, cx: d.cx - dx / z.s, cy: d.cy - dy / z.s }));
+        }}
+        onPointerUp={() => { setTimeout(() => { dragRef.current = null; }, 0); }}
+        onPointerLeave={() => { dragRef.current = null; }}
+        onDoubleClick={() => setZoom({ s: 1, cx: 0.5, cy: 0.5 })}>
+        <div className="absolute inset-0 origin-top-left" style={{ transform: zoom.s > 1 ? `translate(${(0.5 - zoom.cx * zoom.s) * 100}%, ${(0.5 - zoom.cy * zoom.s) * 100}%) scale(${zoom.s})` : undefined }}>
         <video
           ref={videoRef} src={src} playsInline muted preload="auto"
           className="absolute inset-0 w-full h-full"
@@ -267,12 +314,20 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
         />
-        <canvas ref={canvasRef} className={`absolute inset-0 w-full h-full ${onPersonClick?'cursor-pointer':'pointer-events-none'}`} onClick={e=>{if(!onPersonClick||!positions)return;const r=e.currentTarget.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,b=boxesAt(positions,videoRef.current?.currentTime||0);for(const person of ['p1','p2'] as const){const q=b?.[person];if(q&&x>=q.x&&x<=q.x+q.w&&y>=q.y&&y<=q.y+q.h){onPersonClick(person);break;}}}} />
+        <canvas ref={canvasRef} className={`absolute inset-0 w-full h-full ${onPersonClick?'cursor-pointer':'pointer-events-none'}`} onClick={e=>{if(dragRef.current?.moved||!onPersonClick||!positions)return;const r=e.currentTarget.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,b=boxesAt(positions,videoRef.current?.currentTime||0);for(const person of ['p1','p2'] as const){const q=b?.[person];if(q&&x>=q.x&&x<=q.x+q.w&&y>=q.y&&y<=q.y+q.h){onPersonClick(person);break;}}}} />
+        </div>
         {overlay}
+        <div className="absolute right-2 top-2 flex items-center gap-1 rounded-lg bg-black/60 p-1 text-white" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+          <button type="button" title="小さく" className="rounded p-1 hover:bg-white/20 disabled:opacity-40" disabled={zoom.s <= 1} onClick={() => zoomBy(0.8)}><Minus className="h-4 w-4" /></button>
+          <span className="w-10 text-center text-xs tabular-nums">{zoom.s.toFixed(1)}倍</span>
+          <button type="button" title="大きく（マウスのホイールでも）" className="rounded p-1 hover:bg-white/20" onClick={() => zoomBy(1.25)}><Plus className="h-4 w-4" /></button>
+          <button type="button" title="打った人を大きく" className="flex items-center gap-1 rounded px-1.5 py-1 text-xs hover:bg-white/20" onClick={zoomToStriker}><ScanSearch className="h-4 w-4" />打った人を拡大</button>
+          {zoom.s > 1 && <button type="button" title="元の大きさ（ダブルクリックでも）" className="rounded p-1 hover:bg-white/20" onClick={() => setZoom({ s: 1, cx: 0.5, cy: 0.5 })}><Maximize className="h-4 w-4" /></button>}
+        </div>
       </div>
       <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
         <span>{fmt(t)} / {fmt(dur)}　{playing ? '再生中' : '停止中'}</span>
-        <span>帯をクリックするとその場面へ飛びます（飛ばした所は「見た範囲」に入りません）</span>
+        <span>{zoom.s > 1 ? '拡大中: ドラッグで動かす・ダブルクリックで元に戻す' : '帯をクリックするとその場面へ飛びます（飛ばした所は「見た範囲」に入りません）'}</span>
       </div>
       <div className="relative h-9 bg-neutral-800 rounded cursor-pointer select-none" onClick={onBarClick}>
         {reviewed.map(([a, b], i) => (
