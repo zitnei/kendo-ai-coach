@@ -71,6 +71,7 @@ export default function LabelStrikes() {
     if (fixParams.get('fix') && !fx) setMsg('！ まとめで選んだ動画と違う動画です。直しではなく、ふつうの印付けとして始めます。');
     if (fx) {
       setFix(fx);
+      if (fx.positions) setPositions(fx.positions);
       setData(fx.data ? { ...fx.data, manifest: fx.data.manifest || s.manifest, reviewed: fx.data.reviewed || [], marks: fx.data.marks || [] } : { ...newStrikeLabels(s.videoName, s.skelName, s.skel, s.labeler, 30), manifest: s.manifest });
       setSrc(s);
       return;

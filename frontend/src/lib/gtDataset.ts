@@ -100,7 +100,7 @@ export function todosOf(v: DsVideo): Todo[] {
     const blank = (st.data.marks || []).filter((mk: any) => DETAIL_KEYS.some(([k]) => mk[k] == null || mk[k] === ''));
     if (blank.length) {
       const what = DETAIL_KEYS.map(([k, t]) => [t, blank.filter((mk: any) => mk[k] == null || mk[k] === '').length] as const).filter(([, n]) => n).map(([t, n]) => `${t}${n}件`).join('・');
-      out.push({ kind: 'strikes', text: `中身が空の印 ${blank.length}件（${what}。${blank.map((mk: any) => fmt(mk.t)).join('、')}）`, action: { type: 'strikes-details', times: blank.map((mk: any) => mk.t) } });
+      out.push({ kind: 'strikes', text: `中身が空の印 ${blank.length}件（${what}。${blank.map((mk: any) => `${fmt(mk.t)}（${mk.side === 'L' ? '左' : mk.side === 'R' ? '右' : '?'}の選手）`).join('、')}）`, action: { type: 'strikes-details', times: blank.map((mk: any) => mk.t) } });
     }
   }
   return out;
@@ -119,7 +119,7 @@ export function notesOf(v: DsVideo): string[] {
 }
 
 // ---- 直す: まとめ → 印付けの道具 → まとめ（このブラウザの中で受け渡す） ----
-export type FixRequest = { kind: 'positions' | 'strikes'; sha256: string; title: string; text: string; data: any | null; focus?: number; times?: number[] };
+export type FixRequest = { kind: 'positions' | 'strikes'; sha256: string; title: string; text: string; data: any | null; focus?: number; times?: number[]; positions?: any };
 const FIX_KEY = 'gt-fix-request';
 const RESULT_KEY = (kind: string, sha: string) => `gt-fix-result:${kind}:${sha.toLowerCase()}`;
 

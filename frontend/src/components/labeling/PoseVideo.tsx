@@ -84,8 +84,53 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
     // いま付いている印を大きく出す
     const near = marks.filter((m) => Math.abs(m.t - v.currentTime) < 0.35);
     ctx.font = 'bold 18px sans-serif';
+    // 打った人を太い枠で囲む（選手位置の枠があればそれ、なければ骨格から。左右はそのときの画面の位置）
+    const poseBox = (p: any) => {
+      const js = Object.values(p || {}).filter((q: any) => q && Number.isFinite(q.x) && Number.isFinite(q.y) && (q.visibility == null || q.visibility > 0.3)) as { x: number; y: number }[];
+      if (js.length < 4) return null;
+      const xs = js.map((q) => q.x), ys = js.map((q) => q.y);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      const pad = (y1 - y0) * 0.12;
+      return { x: x0 - pad, y: y0 - pad, w: x1 - x0 + pad * 2, h: y1 - y0 + pad * 2 };
+    };
+    // 左右は「2人のうち左にいる人／右にいる人」。片方しか映っていないコマでは、近いコマで2人の並びを調べて①②に直す
+    const personOfSide = (t: number, side: 'L' | 'R'): 'p1' | 'p2' | null => {
+      if (!positions) return null;
+      // 人が2人とも枠を付けたコマのうち、いちばん近いもの（5秒以内）
+      let best: { d: number; p1: { x: number; w: number }; p2: { x: number; w: number } } | null = null;
+      for (const [k, it] of Object.entries(positions.items || {})) {
+        const d = Math.abs(Number(k) - t);
+        if (d > 5 || !it?.p1?.box || !it?.p2?.box) continue;
+        if (!best || d < best.d) best = { d, p1: it.p1.box, p2: it.p2.box };
+      }
+      if (!best) return null;
+      const left = best.p1.x + best.p1.w / 2 <= best.p2.x + best.p2.w / 2 ? 'p1' : 'p2';
+      return side === 'L' ? left : left === 'p1' ? 'p2' : 'p1';
+    };
+    near.forEach((m) => {
+      const a = (m as any).attacker as string | undefined;
+      const person = (a === 'p1' || a === 'p2') ? a : personOfSide(m.t, m.side);
+      let box = person ? boxes?.[person] : undefined;
+      if (!box && !person) {
+        const cands = (boxes?.p1 && boxes?.p2 ? [boxes.p1, boxes.p2] : [poseBox(poses[0]), poseBox(poses[1])]).filter(Boolean) as { x: number; y: number; w: number; h: number }[];
+        if (cands.length === 2) {
+          cands.sort((p, q) => (p.x + p.w / 2) - (q.x + q.w / 2));
+          box = m.side === 'L' ? cands[0] : cands[1];
+        }
+      }
+      if (!box) return;
+      const color = SIDE_COLORS[m.side];
+      ctx.lineWidth = 6; ctx.strokeStyle = color;
+      ctx.strokeRect(box.x * w, box.y * h, box.w * w, box.h * h);
+      const tag = `打った人（${m.side === 'L' ? '左' : '右'}${person ? `・${person === 'p1' ? '①' : '②'}` : ''}）`;
+      ctx.font = 'bold 20px sans-serif';
+      const tx = Math.max(4, Math.min(w - ctx.measureText(tag).width - 4, box.x * w)), ty = Math.min(h - 8, (box.y + box.h) * h + 24);
+      ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.strokeText(tag, tx, ty);
+      ctx.fillStyle = color; ctx.fillText(tag, tx, ty);
+    });
+    ctx.font = 'bold 18px sans-serif';
     near.forEach((m, j) => {
-      const text = `印: ${m.side === 'L' ? '左の選手' : '右の選手'}`;
+      const text = `印: ${m.side === 'L' ? '左の選手（橙の枠）' : '右の選手（青の枠）'}`;
       ctx.lineWidth = 4;
       ctx.strokeStyle = '#000';
       ctx.strokeText(text, 12, 28 + j * 26);

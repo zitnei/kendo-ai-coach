@@ -96,7 +96,7 @@ export default function GroundTruthAll() {
     if (a.type === 'positions-gap' && data) { data = withGapScenes(data, a.from, a.to); focus = a.from; }
     if (a.type === 'strikes-review') focus = a.from;
     if (a.type === 'strikes-details' && a.times.length) { times = a.times; focus = a.times[0]; }
-    requestFix({ kind, sha256: v.sha256, title: v.title, text: t.text, data, focus, times });
+    requestFix({ kind, sha256: v.sha256, title: v.title, text: t.text, data, focus, times, positions: kind === 'strikes' ? mainLabel(v, 'positions')?.data : undefined });
     nav(`/label/${kind}?${assigned.has(v.sha256) ? `sha=${v.sha256}&` : ''}fix=1`);
   };
 
