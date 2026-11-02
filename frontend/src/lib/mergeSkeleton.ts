@@ -139,6 +139,12 @@ export function mergeSkeleton(app: Skeleton, positions: PositionLabels, tracking
       const a = (useFwd ? fwd : bwd).get(i), b = (useFwd ? bwd : fwd).get(i);
       if (a || b) {
         const out = [0, 1].map((k) => a?.[k] ?? b?.[k] ?? null);
+        // 前と後ろを混ぜたせいで①②が同じ線になったら、遠い方からもらった線を捨てる（1本を2人に使わない）
+        const h0 = hip(out[0]), h1 = hip(out[1]);
+        if (out[0] && out[1] && (out[0] === out[1] || (h0 && h1 && dist(h0, h1) < 0.015))) {
+          const fromFar = [0, 1].map((k) => !a?.[k] && !!b?.[k]);
+          out[fromFar[0] && !fromFar[1] ? 0 : 1] = null;
+        }
         // どちらからもたどれなかったコマは線を出さない（近くの別の人の線を出すより、空ける方が正しい）
         out.forEach((p) => { if (p) report.followed++; else report.lost++; });
         return { ...frame, poses: out, status: out.map((p) => (p ? 'tracked' : 'undetected')) };
