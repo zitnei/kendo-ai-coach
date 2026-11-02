@@ -1,0 +1,64 @@
+// AIの打突の候補: 動画の「音」（竹刀の当たる音・発声の立ち上がり）で打った瞬間を探し、
+// 骨格の打突の見つけ方で、左右の見当を付ける。
+// 試した結果（動画1・3・4）: 音だけで正解の打突の約75%を拾える。骨格だけでは約40%で、余分がとても多い。
+// 候補は人が「左／右／打突ではない」と答えて初めて正解になる（AIの案のままでは正解に入れない）。
+import type { Skeleton } from '@/lib/labeling';
+import { poseIndex } from '@/lib/labeling';
+import { analyzeMatchBoth } from '@/lib/matchAnalysis';
+import { hip } from '@/lib/gtScore';
+
+export type StrikeCandidate = { t: number; side?: 'L' | 'R'; why: '音＋骨格' | '音' | '骨格'; answer?: 'L' | 'R' | 'no' | 'unsure' };
+
+const ENV_RATE = 100;  // 10ミリ秒ごと
+
+/** 動画の音を 10ミリ秒ごとの大きさ（dB）にする。音が無い・読めないときは null */
+export async function audioLevels(src: string): Promise<Float32Array | null> {
+  try {
+    const buf = await (await fetch(src)).arrayBuffer();
+    const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
+    const ctx = new AC();
+    const audio: AudioBuffer = await ctx.decodeAudioData(buf);
+    void ctx.close?.();
+    const ch = audio.getChannelData(0), step = Math.max(1, Math.round(audio.sampleRate / ENV_RATE));
+    const out = new Float32Array(Math.floor(ch.length / step));
+    for (let i = 0; i < out.length; i++) {
+      let s = 0; for (let j = i * step; j < (i + 1) * step; j++) s += ch[j] * ch[j];
+      out[i] = 20 * Math.log10(Math.sqrt(s / step) * 32768 + 1);
+    }
+    return out;
+  } catch { return null; }
+}
+
+/** 音の立ち上がり（直前0.3秒の平均より riseDb 以上大きくなった山）。動画1・3・4 で 9dB がちょうどよかった */
+export function audioOnsets(db: Float32Array, riseDb = 9, minGap = 0.5): number[] {
+  const out: number[] = [];
+  let last = -1e9;
+  for (let i = 30; i < db.length - 1; i++) {
+    let base = 0; for (let j = i - 30; j < i - 2; j++) base += db[j]; base /= 28;
+    if (db[i] - base > riseDb && db[i] >= db[i - 1] && db[i] >= db[i + 1] && i - last > minGap * ENV_RATE) { out.push(i / ENV_RATE); last = i; }
+  }
+  return out;
+}
+
+const hipX = (pose: any): number | null => hip(pose)?.[0] ?? null;
+
+/** 骨格の打突の見つけ方で出した打突（左右つき） */
+function skeletonStrikes(skel: Skeleton): { t: number; side?: 'L' | 'R' }[] {
+  const found = analyzeMatchBoth(skel.frames as any, skel.pose_fps || 10);
+  const all = found.left.strikes.map((x: any) => ({ ...x, player: 0 })).concat((found.right?.strikes || []).map((x: any) => ({ ...x, player: 1 })));
+  return all.map((d: any) => {
+    const f = skel.frames[d.frame ?? poseIndex(skel, d.t)];
+    const a = hipX(f?.poses?.[d.player]), b = hipX(f?.poses?.[1 - d.player]);
+    return { t: d.t, side: (a != null && b != null ? (a < b ? 'L' : 'R') : undefined) as 'L' | 'R' | undefined };
+  });
+}
+
+/** 候補を作る。すでに印がある所（0.4秒以内）は出さない */
+export function buildCandidates(skel: Skeleton, onsets: number[] | null, existing: { t: number }[], until = Infinity): StrikeCandidate[] {
+  const sk = skeletonStrikes(skel);
+  const near = (t: number) => sk.filter((d) => Math.abs(d.t - t) <= 0.7).sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
+  const base: StrikeCandidate[] = onsets
+    ? onsets.map((t) => { const d = near(t); return { t: Number(t.toFixed(2)), side: d?.side, why: d ? '音＋骨格' : '音' } as StrikeCandidate; })
+    : sk.map((d) => ({ t: Number(d.t.toFixed(2)), side: d.side, why: '骨格' } as StrikeCandidate));
+  return base.filter((c) => c.t < until && !existing.some((m) => Math.abs(m.t - c.t) <= 0.4));
+}

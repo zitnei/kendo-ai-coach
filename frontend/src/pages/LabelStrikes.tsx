@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import FixBanner from '@/components/labeling/FixBanner';
+import { audioLevels, audioOnsets, buildCandidates, type StrikeCandidate } from '@/lib/strikeCandidates';
 import { fixFor, pendingFix, saveFixResult, type FixRequest } from '@/lib/gtDataset';
 import { ArrowLeft, Download, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -87,6 +88,54 @@ export default function LabelStrikes() {
     }).catch(()=>{});
   };
 
+  // ---- AIの打突の候補（音＋骨格）。人が答えた分だけ印になる ----
+  const cands: StrikeCandidate[] = (data as any)?.ai_candidates || [];
+  const candIdx = cands.findIndex((c) => !c.answer);
+  const [candBusy, setCandBusy] = useState(false);
+  const setCands = (next: StrikeCandidate[]) => setData((d) => (d ? ({ ...d, ai_candidates: next } as any) : d));
+  const findCandidates = async () => {
+    if (!src || !data) return;
+    setCandBusy(true); setMsg('AIが打突の候補を探しています（音を読んでいます）…');
+    const db = await audioLevels(src.videoUrl);
+    const onsets = db ? audioOnsets(db) : null;
+    const list = buildCandidates(src.skel, onsets, data.marks, player.current?.duration() || Infinity);
+    setCands(list); setCandBusy(false);
+    setMsg(`AIの候補が ${list.length} か所あります（${onsets ? '音＋骨格' : '音が読めないので骨格だけ'}）。順に「左／右／打突ではない」を答えてください`);
+    if (list.length) player.current?.loopAround(list[0].t);
+  };
+  const answerCand = (answer: 'L' | 'R' | 'no' | 'unsure') => {
+    if (candIdx < 0) return;
+    const c = cands[candIdx];
+    const next = cands.map((x, i) => (i === candIdx ? { ...x, answer } : x));
+    if (answer === 'L' || answer === 'R') mark(answer, c.t);
+    setData((d) => (d ? ({ ...d, ai_candidates: next } as any) : d));
+    const n = next.findIndex((x) => !x.answer);
+    // 中身の質問が出るときは、答え終わるまで同じ打突をくり返し、そのあと次の候補へ
+    if ((answer === 'L' || answer === 'R') && quickEnabled) { pendingCand.current = true; player.current?.loopAround(c.t); }
+    else if (n >= 0) player.current?.loopAround(next[n].t);
+    else { player.current?.stopLoop(); setMsg('AIの候補は全部見ました。最後に動画を通して見て（速くしてOK）、AIが拾えなかった打突だけ足してください'); }
+  };
+  const pendingCand = useRef(false);
+  useEffect(() => {
+    if (quickOpen || !pendingCand.current) return;
+    pendingCand.current = false;
+    if (candIdx >= 0) player.current?.loopAround(cands[candIdx].t);
+    else player.current?.stopLoop();
+  }, [quickOpen, candIdx]);
+  // 候補を答えている間は 1=左 2=右 0=打突ではない 9=分からない Backspace=ひとつ戻る
+  const candKeyRef = useRef<(k: string) => boolean>(() => false);
+  candKeyRef.current = (k: string) => {
+    if (candIdx < 0) return false;
+    if (k === '1') answerCand('L'); else if (k === '2') answerCand('R'); else if (k === '0') answerCand('no'); else if (k === '9') answerCand('unsure'); else if (k === 'Backspace') backCand(); else return false;
+    return true;
+  };
+  const backCand = () => {
+    const last = cands.map((c, i) => (c.answer ? i : -1)).filter((i) => i >= 0).pop();
+    if (last == null) return;
+    setCands(cands.map((x, i) => (i === last ? { ...x, answer: undefined } : x)));
+    player.current?.loopAround(cands[last].t);
+  };
+
   // 「正解データまとめ」から直しに来たとき: 直す所へ飛び、直した分をまとめへ戻す
   const [fixParams] = useSearchParams();
   const [fix, setFix] = useState<FixRequest | null>(null);
@@ -121,11 +170,11 @@ export default function LabelStrikes() {
     return () => clearInterval(id);
   }, []);
 
-  const mark = useCallback((side: Side) => {
+  const mark = useCallback((side: Side, at?: number) => {
     const p = player.current;
     if (!p || !data) return;
     p.pause();
-    const t = Math.round(p.time() * 1000) / 1000;
+    const t = Math.round((at ?? p.time()) * 1000) / 1000;
     const m: StrikeMark = { t, frame: Math.round(t * p.fps()), side };
     added.current.push(m);
     setSel(m);
@@ -206,6 +255,7 @@ export default function LabelStrikes() {
       const p = player.current;
       if (!p) return;
       const k = e.key;
+      if (!quickOpen && candKeyRef.current(k)) { e.preventDefault(); return; }
       if (quickOpen) {
         const field = quickFields[quickIndex];
         const question = DETAIL_FIELDS.find((item) => item.key === field);
@@ -382,6 +432,28 @@ export default function LabelStrikes() {
             </Button>
           </div>
           <div className="border rounded-lg p-2 space-y-1.5"><div className="grid grid-cols-2 gap-1.5"><Button className={compactButton} variant="outline" onClick={()=>markSeme('p1')}><kbd>3</kbd>　①が攻めた</Button><Button className={compactButton} variant="outline" onClick={()=>markSeme('p2')}><kbd>4</kbd>　②が攻めた</Button></div>{semeSel&&<><div className="flex flex-wrap gap-1">{([['kensaki','剣先'],['ashi','足で詰める'],['feint','打つと見せる'],['kiai','声'],['other','その他']] as const).map(([v,l])=><Button className={compactButton} key={v} variant={semeSel.type===v?'default':'outline'} onClick={()=>setSeme({type:v})}>{l}</Button>)}</div><div className="flex flex-wrap gap-1">{([['opp_retreat','相手が下がった'],['opp_attack','相手が打った'],['no_reaction','反応なし'],['self_strike','自分が打った'],['unsure','分からない']] as const).map(([v,l])=><Button className={compactButton} key={v} variant={semeSel.result===v?'default':'outline'} onClick={()=>setSeme({result:v})}>{l}</Button>)}</div></>}</div>
+          <div className="rounded-lg border-2 border-violet-400 bg-violet-50 p-2 text-sm space-y-1.5">
+            {!cands.length && <>
+              <Button className="w-full bg-violet-600 hover:bg-violet-700" disabled={candBusy} onClick={() => void findCandidates()}>{candBusy ? 'AIが探しています…' : 'AIで打突の候補を出す（音＋骨格）'}</Button>
+              <p className="text-xs text-muted-foreground">AIが「打ったらしい瞬間」を出します。あなたは1つずつ「左／右／打突ではない」を答えるだけ。最後に通して見て、AIが拾えなかった打突だけ足します。</p>
+            </>}
+            {cands.length > 0 && candIdx >= 0 && (() => {
+              const c = cands[candIdx];
+              const done = cands.filter((x) => x.answer).length;
+              return <>
+                <div className="flex items-baseline justify-between"><b>AIの候補 {done + 1} / {cands.length}</b><span className="text-xs tabular-nums">{c.t.toFixed(2)}秒・{c.why}で見つけた</span></div>
+                <p className="text-xs">くり返し再生しています。打ったのはどちら？</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Button className={compactButton} style={{ background: '#9a6700' }} onClick={() => answerCand('L')}><kbd>1</kbd>　左が打った</Button>
+                  <Button className={compactButton} style={{ background: '#315f9f' }} onClick={() => answerCand('R')}><kbd>2</kbd>　右が打った</Button>
+                  <Button className={compactButton} variant="outline" onClick={() => answerCand('no')}><kbd>0</kbd>　打突ではない</Button>
+                  <Button className={compactButton} variant="outline" onClick={() => answerCand('unsure')}><kbd>9</kbd>　分からない（とばす）</Button>
+                </div>
+                <div className="flex justify-between text-xs"><button className="underline disabled:opacity-40" disabled={!done} onClick={backCand}>← ひとつ戻る（Backspace）</button><button className="underline" onClick={() => { player.current?.stopLoop(); setCands(cands.map((x) => x.answer ? x : { ...x, answer: 'unsure' })); }}>候補をやめる</button></div>
+              </>;
+            })()}
+            {cands.length > 0 && candIdx < 0 && <p className="text-xs"><b>AIの候補は全部見ました</b>（打突 {cands.filter((x) => x.answer === 'L' || x.answer === 'R').length}・ちがう {cands.filter((x) => x.answer === 'no').length}・分からない {cands.filter((x) => x.answer === 'unsure').length}）。最後に動画を通して見て、AIが拾えなかった打突だけ足してください。</p>}
+          </div>
           <StrikeDetailPanel compact sel={sel} timeText={(t) => `${t.toFixed(2)}秒`} onSet={setDetail} />
           <div className="border rounded-lg p-2">
             <div className="font-bold mb-1">付けた印（{data.marks.length}）</div>

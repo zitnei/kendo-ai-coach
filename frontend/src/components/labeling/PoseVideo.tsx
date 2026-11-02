@@ -10,6 +10,9 @@ import {
 } from '@/lib/labeling';
 
 export type PoseVideoHandle = {
+  /** この時刻の前1秒〜後0.6秒を、2人を大きくして0.25倍でくり返す */
+  loopAround: (t: number) => void;
+  stopLoop: () => void;
   time: () => number;
   fps: () => number;
   duration: () => number;
@@ -114,9 +117,9 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
     const m = marks.reduce<{ t: number } | null>((best, x) => (Math.abs(x.t - now) <= 1.5 && (!best || Math.abs(x.t - now) < Math.abs(best.t - now)) ? x : best), null);
     return m ? m.t : now;
   };
-  const startLoop = () => {
+  const startLoop = () => loopAt(nearMarkTime());
+  const loopAt = (c: number) => {
     const v = videoRef.current; if (!v) return;
-    const c = nearMarkTime();
     const a = Math.max(0, c - 1), b = Math.min(c + 0.6, v.duration || c + 0.6);
     loopRef.current = { a, b }; setLooping(true);
     zoomToPair(c);
@@ -337,6 +340,8 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
   const duration = () => Math.min(videoRef.current?.duration || 0, skelDur);
 
   useImperativeHandle(ref, () => ({
+    loopAround: (c: number) => loopAt(c),
+    stopLoop: () => stopLoop(),
     time: () => videoRef.current?.currentTime ?? 0,
     fps: () => fpsRef.current,
     duration,
