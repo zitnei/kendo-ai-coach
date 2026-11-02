@@ -2,7 +2,7 @@
 //
 // 「見た範囲」は再生・コマ送りで通った所だけを記録し、飛ばした所は入れない
 // （label_strikes.py と同じ）。これが無いと「印が無い＝打突が無い」と言えない。
-import { Minus, Plus, ScanSearch, Maximize } from 'lucide-react';
+import { Minus, Plus, ScanSearch, Maximize, Repeat, Pause, Volume2, VolumeX, Crosshair } from 'lucide-react';
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
   drawPose, poseIndex, POSE_COLORS, SIDE_COLORS, STATUS_TEXT, REVIEW_GAP,
@@ -61,6 +61,13 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
   const frameRef = useRef<HTMLDivElement>(null);
   const strikerRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
   const dragRef = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
+  // くり返し再生（打った瞬間の前後をゆっくり）
+  const loopRef = useRef<{ a: number; b: number } | null>(null);
+  const [looping, setLooping] = useState(false);
+  // 音: 波形（5ミリ秒ごとの大きさ）
+  const [sound, setSound] = useState<'off' | 'loading' | 'on' | 'none'>('off');
+  const envRef = useRef<{ rate: number; v: Float32Array } | null>(null);
+  const waveRef = useRef<HTMLCanvasElement>(null);
   const clampZoom = (z: { s: number; cx: number; cy: number }) => {
     const s = Math.max(1, Math.min(6, z.s)), half = 0.5 / s;
     return { s, cx: Math.max(half, Math.min(1 - half, z.cx)), cy: Math.max(half, Math.min(1 - half, z.cy)) };
@@ -72,6 +79,100 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
     const px = z.cx + (at.x - 0.5) / z.s, py = z.cy + (at.y - 0.5) / z.s;
     return clampZoom({ s, cx: px - (at.x - 0.5) / s, cy: py - (at.y - 0.5) / s });
   });
+  /** その時刻の2人の枠（選手の位置 → 骨格の順で探す） */
+  const pairBox = (t: number) => {
+    const boxes: { x: number; y: number; w: number; h: number }[] = [];
+    if (positions) {
+      let best: { d: number; it: any } | null = null;
+      for (const [k, it] of Object.entries(positions.items || {})) {
+        const d = Math.abs(Number(k) - t);
+        if (d <= 2 && (it as any)?.p1?.box && (it as any)?.p2?.box && (!best || d < best.d)) best = { d, it };
+      }
+      if (best) boxes.push(best.it.p1.box, best.it.p2.box);
+    }
+    if (!boxes.length) {
+      const fr = skel.frames[poseIndex(skel, t)];
+      for (const pose of (fr?.poses || []).slice(0, 2)) {
+        const js = Object.values(pose || {}).filter((q: any) => q && Number.isFinite(q.x) && (q.visibility == null || q.visibility > 0.3)) as { x: number; y: number }[];
+        if (js.length >= 4) { const xs = js.map((q) => q.x), ys = js.map((q) => q.y); boxes.push({ x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }); }
+      }
+    }
+    if (!boxes.length) return null;
+    const x0 = Math.min(...boxes.map((b) => b.x)), y0 = Math.min(...boxes.map((b) => b.y));
+    const x1 = Math.max(...boxes.map((b) => b.x + b.w)), y1 = Math.max(...boxes.map((b) => b.y + b.h));
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  };
+  const zoomToPair = (t: number) => {
+    const b = pairBox(t);
+    if (!b) return;
+    const s = Math.max(1, Math.min(4, 0.8 / Math.max(b.h, b.w, 0.05)));
+    setZoom(clampZoom({ s, cx: b.x + b.w / 2, cy: b.y + b.h / 2 }));
+  };
+  /** いまの時刻にいちばん近い印（1.5秒以内）。無ければいまの時刻 */
+  const nearMarkTime = () => {
+    const now = videoRef.current?.currentTime ?? 0;
+    const m = marks.reduce<{ t: number } | null>((best, x) => (Math.abs(x.t - now) <= 1.5 && (!best || Math.abs(x.t - now) < Math.abs(best.t - now)) ? x : best), null);
+    return m ? m.t : now;
+  };
+  const startLoop = () => {
+    const v = videoRef.current; if (!v) return;
+    const c = nearMarkTime();
+    const a = Math.max(0, c - 1), b = Math.min(c + 0.6, v.duration || c + 0.6);
+    loopRef.current = { a, b }; setLooping(true);
+    zoomToPair(c);
+    v.currentTime = a; lastTRef.current = null; v.playbackRate = 0.25; void v.play();
+  };
+  const stopLoop = () => {
+    const v = videoRef.current;
+    loopRef.current = null; setLooping(false);
+    if (v) { v.pause(); v.playbackRate = 1; }
+  };
+  const showBefore = () => {
+    const v = videoRef.current; if (!v) return;
+    const c = nearMarkTime();
+    loopRef.current = null; setLooping(false);
+    v.pause(); v.currentTime = Math.max(0, c - 0.5); lastTRef.current = null;
+    zoomToPair(c);
+  };
+  const toggleSound = async () => {
+    const v = videoRef.current; if (!v) return;
+    if (sound === 'on' || sound === 'none') { v.muted = true; setSound('off'); return; }
+    v.muted = false; setSound('loading');
+    try {
+      if (!envRef.current) {
+        const buf = await (await fetch(src)).arrayBuffer();
+        const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
+        const ctx = new AC();
+        const audio: AudioBuffer = await ctx.decodeAudioData(buf);
+        void ctx.close?.();
+        const ch = audio.getChannelData(0), step = Math.max(1, Math.round(audio.sampleRate * 0.005));
+        const env = new Float32Array(Math.ceil(ch.length / step));
+        for (let i = 0; i < env.length; i++) { let m = 0; const end = Math.min(ch.length, (i + 1) * step); for (let j = i * step; j < end; j++) { const a = Math.abs(ch[j]); if (a > m) m = a; } env[i] = m; }
+        let peak = 0; for (const x of env) if (x > peak) peak = x;
+        if (peak > 0) for (let i = 0; i < env.length; i++) env[i] /= peak;
+        envRef.current = { rate: audio.sampleRate / step, v: env };
+      }
+      setSound('on');
+    } catch { setSound('none'); }
+  };
+  const drawWave = () => {
+    const c = waveRef.current, v = videoRef.current, e = envRef.current;
+    if (!c || !v || !e) return;
+    const w = c.clientWidth, h = c.clientHeight, dpr = window.devicePixelRatio || 1;
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    const ctx = c.getContext('2d'); if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+    const span = 1.5, now = v.currentTime, x = (t: number) => ((t - now + span) / (span * 2)) * w;
+    ctx.fillStyle = '#9ca3af';
+    for (let px = 0; px < w; px++) {
+      const t0 = now - span + (px / w) * span * 2, t1 = t0 + (span * 2) / w;
+      let m = 0; for (let i = Math.max(0, Math.floor(t0 * e.rate)); i < Math.min(e.v.length, Math.ceil(t1 * e.rate)); i++) if (e.v[i] > m) m = e.v[i];
+      const bh = Math.max(1, m * (h - 4));
+      ctx.fillRect(px, (h - bh) / 2, 1, bh);
+    }
+    for (const m of marks) if (Math.abs(m.t - now) <= span) { ctx.fillStyle = SIDE_COLORS[m.side]; ctx.fillRect(x(m.t) - 1, 0, 2, h); }
+    ctx.fillStyle = '#f97316'; ctx.fillRect(w / 2 - 1, 0, 2, h);
+  };
   const zoomToStriker = () => {
     const b = strikerRef.current;
     if (!b) { setZoom((z) => clampZoom({ ...z, s: Math.max(z.s, 2) })); return; }
@@ -183,6 +284,8 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
         const now = v.currentTime;
         const limit = Math.min(v.duration || Infinity, skelDur);
         if (!v.paused && now >= limit) v.pause();
+        const lp = loopRef.current;
+        if (lp && !v.paused && (now >= lp.b || now < lp.a - 0.05)) { v.currentTime = lp.a; lastTRef.current = null; }
         if (!v.paused && stopAtRef.current != null && now >= stopAtRef.current) {
           v.pause();
           stopAtRef.current = null;
@@ -192,6 +295,7 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
         lastTRef.current = now;
         setT((old) => (Math.abs(old - now) > 0.01 ? now : old));
         draw();
+        drawWave();
       }
       raf = requestAnimationFrame(tick);
     };
@@ -317,14 +421,25 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
         <canvas ref={canvasRef} className={`absolute inset-0 w-full h-full ${onPersonClick?'cursor-pointer':'pointer-events-none'}`} onClick={e=>{if(dragRef.current?.moved||!onPersonClick||!positions)return;const r=e.currentTarget.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,b=boxesAt(positions,videoRef.current?.currentTime||0);for(const person of ['p1','p2'] as const){const q=b?.[person];if(q&&x>=q.x&&x<=q.x+q.w&&y>=q.y&&y<=q.y+q.h){onPersonClick(person);break;}}}} />
         </div>
         {overlay}
-        <div className="absolute right-2 top-2 flex items-center gap-1 rounded-lg bg-black/60 p-1 text-white" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+        <div className="absolute right-2 top-2 flex max-w-[96%] flex-wrap items-center justify-end gap-1 rounded-lg bg-black/60 p-1 text-white" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
           <button type="button" title="小さく" className="rounded p-1 hover:bg-white/20 disabled:opacity-40" disabled={zoom.s <= 1} onClick={() => zoomBy(0.8)}><Minus className="h-4 w-4" /></button>
           <span className="w-10 text-center text-xs tabular-nums">{zoom.s.toFixed(1)}倍</span>
           <button type="button" title="大きく（マウスのホイールでも）" className="rounded p-1 hover:bg-white/20" onClick={() => zoomBy(1.25)}><Plus className="h-4 w-4" /></button>
           <button type="button" title="打った人を大きく" className="flex items-center gap-1 rounded px-1.5 py-1 text-xs hover:bg-white/20" onClick={zoomToStriker}><ScanSearch className="h-4 w-4" />打った人を拡大</button>
+          <span className="mx-0.5 h-5 w-px bg-white/30" />
+          {looping
+            ? <button type="button" title="くり返しを止める" className="flex items-center gap-1 rounded bg-orange-500 px-1.5 py-1 text-xs hover:bg-orange-600" onClick={stopLoop}><Pause className="h-4 w-4" />くり返し中（止める）</button>
+            : <button type="button" title="近くの印の前1秒〜後0.6秒を、2人を大きくして0.25倍でくり返す" className="flex items-center gap-1 rounded px-1.5 py-1 text-xs hover:bg-white/20" onClick={startLoop}><Repeat className="h-4 w-4" />くり返し</button>}
+          <button type="button" title="打つ0.5秒前で止めて、2人を大きく（中心・剣先を見る）" className="flex items-center gap-1 rounded px-1.5 py-1 text-xs hover:bg-white/20" onClick={showBefore}><Crosshair className="h-4 w-4" />直前で止める</button>
+          <button type="button" title="音を出して、波形を見る" className="flex items-center gap-1 rounded px-1.5 py-1 text-xs hover:bg-white/20" onClick={() => void toggleSound()}>{sound === 'on' ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}{sound === 'loading' ? '読込中' : '音'}</button>
           {zoom.s > 1 && <button type="button" title="元の大きさ（ダブルクリックでも）" className="rounded p-1 hover:bg-white/20" onClick={() => setZoom({ s: 1, cx: 0.5, cy: 0.5 })}><Maximize className="h-4 w-4" /></button>}
         </div>
       </div>
+      {sound === 'on' && <div>
+        <canvas ref={waveRef} className="block h-12 w-full rounded bg-neutral-900" />
+        <p className="text-[11px] text-muted-foreground">音（前後1.5秒・橙の線がいま）: とがった所が、竹刀の当たった音や発声です。色の線は印。</p>
+      </div>}
+      {sound === 'none' && <p className="text-xs text-amber-700">この動画の音を読めませんでした（音が入っていない動画かもしれません）。</p>}
       <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
         <span>{fmt(t)} / {fmt(dur)}　{playing ? '再生中' : '停止中'}</span>
         <span>{zoom.s > 1 ? '拡大中: ドラッグで動かす・ダブルクリックで元に戻す' : '帯をクリックするとその場面へ飛びます（飛ばした所は「見た範囲」に入りません）'}</span>

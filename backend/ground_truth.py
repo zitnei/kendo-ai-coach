@@ -146,7 +146,10 @@ def _validate(data):
             raise HTTPException(400, "strikes の形が正しくありません")
         allowed = {"attacker": {"p1", "p2", "unsure"}, "contact": {"hit", "miss", "unsure"}, "ippon": {"yes", "no", "unsure"},
                    "timing": {"before", "same", "after", "unsure"}, "zanshin": {"yes", "no", "full", "weak", "none", "unsure"},
-                   "defense": {"dodge", "block", "counter", "hit_taken", "unsure"}}
+                   "defense": {"dodge", "block", "counter", "hit_taken", "unsure"},
+                   "part_side": {"center", "right", "left", "unsure"}, "center": {"self", "opp", "even", "unsure"},
+                   "waza": {"tobikomi", "debana", "harai", "renzoku", "hiki", "katsugi", "maki", "feint", "hari", "osae", "katate",
+                            "suriage", "kaeshi", "uchiotoshi", "nuki", "unsure"}}
         for mark in data["marks"]:
             if not isinstance(mark, dict) or not isinstance(mark.get("t"), (int, float)):
                 raise HTTPException(400, "打突の時刻が正しくありません")

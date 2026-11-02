@@ -54,7 +54,7 @@ export default function LabelStrikes() {
     if (!quickEnabled) return;
     setQuickFields([
       ...(!m.attacker ? ['attacker' as const] : []),
-      'tech', 'cat', 'chance', 'contact', 'ippon', 'timing', 'defense', 'zanshin',
+      'tech', 'part_side', 'waza', 'cat', 'center', 'chance', 'contact', 'ippon', 'timing', 'defense', 'zanshin',
     ]);
     setQuickIndex(0);
     setQuickCollapsed(false);
@@ -154,6 +154,11 @@ export default function LabelStrikes() {
     if (!sel) return;
     const nm: StrikeMark = { ...sel, [field]: sel[field] === value ? undefined : value } as StrikeMark;
     if (!nm[field]) delete nm[field];
+    // 技の名前から分類が決まるときは、分類が空なら入れておく（すりあげ→応じ技、引き→引き技）
+    if (field === 'waza' && nm.waza && !nm.cat) {
+      const cat = ['suriage', 'kaeshi', 'uchiotoshi', 'nuki'].includes(nm.waza) ? 'oji' : nm.waza === 'hiki' ? 'hiki' : nm.waza === 'unsure' ? null : 'shikake';
+      if (cat) nm.cat = cat as StrikeMark['cat'];
+    }
     setData((d) => (d ? { ...d, marks: d.marks.map((x) => (x === sel ? nm : x)) } : d));
     added.current = added.current.map((x) => (x === sel ? nm : x));
     setSel(nm);

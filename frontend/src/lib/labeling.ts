@@ -393,7 +393,11 @@ export function positionsAgree(a: PositionPerson, b: PositionPerson): boolean {
 
 export type Side = 'L' | 'R';
 // 打突の中身（分かる人だけ付ける。付けていない項目は「答えていない」で、採点に使わない）
-export type StrikeTech = 'men' | 'kote' | 'do' | 'tsuki' | 'kotemen' | 'unsure';
+export type StrikeTech = 'men' | 'kote' | 'do' | 'tsuki' | 'kotemen' | 'menmen' | 'kotedo' | 'mendo' | 'unsure';
+export type StrikePartSide = 'center' | 'right' | 'left' | 'unsure';
+export type StrikeWaza = 'tobikomi' | 'debana' | 'harai' | 'renzoku' | 'hiki' | 'katsugi' | 'maki' | 'feint' | 'hari' | 'osae' | 'katate'
+  | 'suriage' | 'kaeshi' | 'uchiotoshi' | 'nuki' | 'unsure';
+export type StrikeCenter = 'self' | 'opp' | 'even' | 'unsure';
 export type StrikeCat = 'shikake' | 'oji' | 'hiki' | 'unsure';
 export type StrikeChance = 'debana' | 'itsuki' | 'uke' | 'ato' | 'sagari' | 'none' | 'unsure';
 export type StrikeZanshin = 'full' | 'weak' | 'none' | 'unsure';
@@ -403,6 +407,7 @@ export type StrikeDetail = {
   contact?: 'hit' | 'miss' | 'unsure'; ippon?: 'yes' | 'no' | 'unsure';
   timing?: 'before' | 'same' | 'after' | 'unsure'; aiuchi_group?: string;
   defense?: 'dodge' | 'block' | 'counter' | 'hit_taken' | 'unsure';
+  part_side?: StrikePartSide; waza?: StrikeWaza; center?: StrikeCenter;
 };
 export type DetailField = keyof StrikeDetail;
 export type StrikeMark = { t: number; frame: number; side: Side } & StrikeDetail;
@@ -411,8 +416,11 @@ export type SemeMark = { t_start: number; t_end?: number; by: 'p1' | 'p2'; type:
 /** 画面に出す選択肢（アプリの試合分析の項目と同じ名前） */
 export const DETAIL_FIELDS: { key: DetailField; title: string; options: [string, string][] }[] = [
   { key: 'attacker', title: '人物', options: [['p1', '①'], ['p2', '②'], ['unsure', '分からない']] },
-  { key: 'tech', title: '技', options: [['men', '面'], ['kote', '小手'], ['do', '胴'], ['tsuki', '突き'], ['kotemen', '小手面'], ['unsure', '分からない']] },
+  { key: 'tech', title: '技', options: [['men', '面'], ['kote', '小手'], ['do', '胴'], ['tsuki', '突き'], ['kotemen', '小手→面'], ['menmen', '面→面'], ['kotedo', '小手→胴'], ['mendo', '面→胴'], ['unsure', '分からない']] },
+  { key: 'part_side', title: '部位の左右', options: [['center', '正面'], ['right', '右（右面・右小手・右胴）'], ['left', '左（左面・左小手・逆胴）'], ['unsure', '分からない']] },
+  { key: 'waza', title: '技の名前', options: [['tobikomi', '飛び込み（基本）'], ['debana', '出ばな'], ['harai', '払い'], ['renzoku', '連続（二段・三段）'], ['hiki', '引き'], ['katsugi', 'かつぎ'], ['maki', 'まき'], ['feint', 'フェイント'], ['hari', '張り'], ['osae', '押さえ'], ['katate', '片手'], ['suriage', 'すりあげ（応じ）'], ['kaeshi', '返し（応じ）'], ['uchiotoshi', '打ち落とし（応じ）'], ['nuki', '抜き（応じ）'], ['unsure', '分からない']] },
   { key: 'cat', title: '分類', options: [['shikake', '仕掛け技（自分から）'], ['oji', '応じ技（相手に応じて）'], ['hiki', '引き技（鍔迫り合いから）'], ['unsure', '分からない']] },
+  { key: 'center', title: '中心（打つ直前）', options: [['self', '打った人が取っていた'], ['opp', '相手が取っていた'], ['even', '互角'], ['unsure', '分からない']] },
   { key: 'chance', title: '好機', options: [['debana', '出頭'], ['itsuki', '居付いたところ'], ['uke', '受けたところ'], ['ato', '打った後'], ['sagari', '下がったところ'], ['none', 'どれでもない'], ['unsure', '分からない']] },
   { key: 'target', title: '狙い', options: [['men', '面'], ['kote', '小手'], ['do', '胴'], ['tsuki', '突き'], ['unsure', '分からない']] },
   { key: 'contact', title: '命中', options: [['hit', '当たった'], ['miss', '外れた'], ['unsure', '分からない']] },
