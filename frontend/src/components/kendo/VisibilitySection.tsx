@@ -11,12 +11,13 @@ const REASONS: { key: string; label: string; note: string; color: string }[] = [
   { key: 'out_of_view', label: '画面の外', note: 'カメラの写る範囲から出ている', color: 'bg-stone-400' },
   { key: 'undetected', label: '検出できず', note: '映っているはずだが見つけられなかった', color: 'bg-red-400' },
   { key: 'unknown', label: '判定できず', note: '試合開始前など、比較する材料が無い', color: 'bg-stone-300' },
-  { key: 'not_filmed', label: '対象外（写っていない）', note: 'カメラを下ろした後など、選手が画角に入っていない', color: 'bg-stone-200' },
+  // 「写っていない」と「写っているのに見つけられなかった」は自動では見分けられないので、両方を含む名前にする
+  { key: 'not_filmed', label: '選手を見つけられず', note: '画面の外にいる場合と、写っているのに見つけられなかった場合の両方を含む', color: 'bg-stone-200' },
 ];
 
 export default function VisibilitySection({ visibility, playerLabel }: { visibility?: any; playerLabel?: string }) {
   if (!visibility || !visibility.total) return null;
-  const { total, trackedRate, visibleRate, counts } = visibility;
+  const { total, counts } = visibility;
   const rows = REASONS
     .map((r) => ({ ...r, n: counts?.[r.key] || 0 }))
     .filter((r) => r.n > 0);
@@ -24,8 +25,12 @@ export default function VisibilitySection({ visibility, playerLabel }: { visibil
 
   // 「見えていないので分析できない」分（＝解析の失敗ではない）
   const hidden = (counts?.clinch || 0) + (counts?.occluded || 0) + (counts?.out_of_view || 0);
-  // 見えていたフレームだけで見た精度。隠れている分を分母から外した、解析そのものの成績。
-  const mainRate = visibleRate != null ? visibleRate : trackedRate;
+  // 大きな数字は、動画全体のうち骨格を出せたコマの割合。知らない動画でも同じ計算で出す。
+  // 以前は「見つけられなかった区間」「重なった区間」を分母から外していたため、
+  // 追えなかった動画ほど 90〜100% と良く見えていた（2026-11-06 修正。保存済みの分析にも効く）。
+  const shown = (counts?.tracked || 0) + (counts?.interpolated || 0);
+  const mainRate = Math.round((shown / total) * 100);
+  const measuredRate = Math.round(((counts?.tracked || 0) / total) * 100);
 
   return (
     <section className="bg-white rounded-2xl border border-stone-100 p-4 sm:p-6 space-y-4">
@@ -40,9 +45,9 @@ export default function VisibilitySection({ visibility, playerLabel }: { visibil
           <p className="text-2xl font-bold text-brand-700 leading-none">
             {mainRate}<span className="text-xs text-stone-500 font-normal">%</span>
           </p>
-          <p className="text-[10px] text-stone-400 mt-0.5">映っていた区間のうち</p>
-          {visibleRate != null && (
-            <p className="text-[10px] text-stone-400">動画全体では {trackedRate}%</p>
+          <p className="text-[10px] text-stone-400 mt-0.5">動画全体で骨格を出せたコマ</p>
+          {measuredRate !== mainRate && (
+            <p className="text-[10px] text-stone-400">うち実測 {measuredRate}%（残りは前後から推定）</p>
           )}
         </div>
       </div>
@@ -71,8 +76,7 @@ export default function VisibilitySection({ visibility, playerLabel }: { visibil
         <p className="text-[11px] text-stone-500 bg-stone-50 rounded-lg p-3 flex items-start gap-1.5 leading-relaxed">
           <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
           動画全体の{Math.round((hidden / total) * 100)}%は、選手が相手や審判に隠れてカメラに写っていない区間です。
-          写っていないものは解析できないため、上の精度はこの分を除いた「見えていた区間」で計算しています
-          （分析結果自体も見えていた区間に基づきます）。
+          この区間は誤った骨格を見せないよう骨格を出していません（分析結果は骨格が出ている区間に基づきます）。
           1組だけを近くから撮ると、隠れる区間を大きく減らせます。
         </p>
       )}

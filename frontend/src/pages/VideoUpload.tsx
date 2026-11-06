@@ -17,6 +17,7 @@ import { attachMental, attachKokoro52 } from '@/lib/analysisMental';
 import { attachFitness } from '@/lib/analysisFitness';
 import { attachSummary } from '@/lib/analysisSummary';
 import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
+import SkeletonCoverageLine from '@/components/kendo/SkeletonCoverageLine';
 import { extractPose } from '@/lib/poseBackend';
 import { analyzeBothPlayers } from '@/lib/skeletonAnalysis';
 import { loadMental12 } from '@/lib/mental12';
@@ -300,7 +301,7 @@ export default function VideoUpload() {
         {analyzing && <div className="rounded-xl border border-[#d9c38d] bg-[#fffaf0] p-4 text-center"><Loader2 className="mx-auto h-7 w-7 animate-spin text-[#1b2d4f]" /><p className="mt-2 text-sm font-bold text-[#1b2d4f]">{analyzeStatus || '分析を準備しています…'}</p></div>}
         {playerName && <div className="rounded-lg border border-[#ded3c1] bg-white p-3 text-sm text-stone-700">選手：<b>{playerName}</b>さん <button type="button" onClick={unselectPlayer} disabled={analyzing} className="ml-2 min-h-11 text-[#76591f] underline">選択を外す</button></div>}
         <section className="space-y-4 rounded-xl border border-[#ded3c1] bg-white p-4 shadow-sm">
-          {videos.map((video) => { const picked = targets[video.id] || []; return <div key={video.id} className="space-y-3 border-b border-stone-100 pb-4 last:border-0 last:pb-0"><Input value={video.title} onChange={(e) => setVideoTitle(video.id, e.target.value)} placeholder="名前・タイトル" className="h-11 bg-white" /><SkeletonVideoPlayer videoUrl={video.url} label={video.title} skeletonData={skeletonData[video.id]} selectable markers={picked} onPick={(point) => handlePick(video.id, point)} /><p className="text-sm leading-relaxed text-stone-600">動画をタップして分析する選手を選択（最大2人）。未選択なら自動判定します。</p><div className="flex justify-end"><button type="button" onClick={() => removeVideo(video.id)} disabled={analyzing} className="flex min-h-11 items-center gap-1 text-sm text-red-600"><X className="h-4 w-4" />この動画を外す</button></div></div>; })}
+          {videos.map((video) => { const picked = targets[video.id] || []; return <div key={video.id} className="space-y-3 border-b border-stone-100 pb-4 last:border-0 last:pb-0"><Input value={video.title} onChange={(e) => setVideoTitle(video.id, e.target.value)} placeholder="名前・タイトル" className="h-11 bg-white" /><SkeletonVideoPlayer videoUrl={video.url} label={video.title} skeletonData={skeletonData[video.id]} selectable markers={picked} onPick={(point) => handlePick(video.id, point)} /><SkeletonCoverageLine frames={skeletonData[video.id]} /><p className="text-sm leading-relaxed text-stone-600">動画をタップして分析する選手を選択（最大2人）。未選択なら自動判定します。</p><div className="flex justify-end"><button type="button" onClick={() => removeVideo(video.id)} disabled={analyzing} className="flex min-h-11 items-center gap-1 text-sm text-red-600"><X className="h-4 w-4" />この動画を外す</button></div></div>; })}
         </section>
         <section className="grid grid-cols-2 gap-3 rounded-xl border border-[#ded3c1] bg-white p-4"><div><label className="mb-1 block text-sm font-semibold text-stone-700">年齢区分</label><Select value={ageCategory} onValueChange={setAgeCategory}><SelectTrigger className="h-11"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="adult">大人</SelectItem><SelectItem value="child">子供</SelectItem></SelectContent></Select></div><div><label className="mb-1 block text-sm font-semibold text-stone-700">技</label><Select value={technique} onValueChange={setTechnique}><SelectTrigger className="h-11"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">選択しない</SelectItem><SelectItem value="men">面</SelectItem><SelectItem value="kote">小手</SelectItem><SelectItem value="do">胴</SelectItem><SelectItem value="tsuki">突き</SelectItem></SelectContent></Select></div></section>
         <details className="rounded-xl border border-[#ded3c1] bg-white" open={advancedOpen} onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-sm font-bold text-[#1b2d4f] [&::-webkit-details-marker]:hidden">くわしい設定（任意）<span>⌄</span></summary><div className="space-y-3 border-t border-stone-100 p-4"><PoseModelSelector /><MentalCheckCard key={`mobile-m${cardsKey}`} onChange={handleMentalChange} onKokoro={setKokoro} /><FitnessTestCard key={`mobile-f${cardsKey}`} onChange={setFitness} /></div></details>
@@ -420,6 +421,7 @@ export default function VideoUpload() {
                     selectable
                     markers={picked}
                     onPick={(pt) => handlePick(video.id, pt)} />
+                  <SkeletonCoverageLine frames={skeletonData[video.id]} />
                   <p className="text-sm text-stone-500 px-1 leading-relaxed md:text-[11px]">
                     👆 動画をタップして分析したい選手を選択（最大2人）。
                     {picked.length === 0
