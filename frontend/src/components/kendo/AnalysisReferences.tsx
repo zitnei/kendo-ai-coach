@@ -15,7 +15,9 @@ const TECH_LABEL: Record<string, string> = { men: '面', kote: '小手', do: '�
 const is8dan = (grade?: string) => /8\s*段|八段|範士/.test(grade || '');
 
 // 分析結果の「左＝8段お手本 ／ 中＝古文書（剣豪の教え）／ 右＝自分」を並べた見比べセクション。
-export default function AnalysisReferences({ analysis, teaching, scienceRef, videoUrl, skeleton, templateComparison }: {
+export default function AnalysisReferences({ analysis, teaching, scienceRef, videoUrl, skeleton, templateComparison, childMode }: {
+  /** 小学生・中学生: 八段との一致度の数字を出さない */
+  childMode?: boolean;
   analysis: Analysis;
   teaching?: Teaching | null;
   scienceRef?: ScienceRef | null;
@@ -92,7 +94,7 @@ export default function AnalysisReferences({ analysis, teaching, scienceRef, vid
             {eightSub && eight.title && <p className="text-xs text-stone-500 leading-snug">{eight.title}</p>}
             <div className="mt-auto pt-2 flex flex-wrap items-center justify-between gap-2">
               {compared ? (
-                <span className="text-xs text-stone-600">骨格の一致度 <b className="text-base text-brand-700">{templateComparison.overall}</b><span className="text-[10px] text-stone-400">/100</span></span>
+                childMode ? <span className="text-xs text-stone-600">先生の動きをまねしてみよう</span> : <span className="text-xs text-stone-600">骨格の一致度 <b className="text-base text-brand-700">{templateComparison.overall}</b><span className="text-[10px] text-stone-400">/100</span></span>
               ) : (
                 <span className="text-[11px] text-stone-400">骨格の比較はまだありません</span>
               )}

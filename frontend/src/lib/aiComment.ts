@@ -12,6 +12,8 @@ import { ITEM_DEFS, formatRecord, type FitnessResult } from './fitnessTest';
 import { BAND_TEXT, GRADE_LABEL, compareToNational, surveyGradeForAge } from './fitnessAverage';
 import type { ShinGiTai } from './coachAssessment';
 import { kokoro52Facts, type Kokoro52Answer } from './kokoro52';
+import { ageBandOf, isChildBand, toneFor, CHILD_EIGHT_DAN_NOTE } from './ageProfile';
+import { furiganaOn } from './furigana';
 
 // AIコメントはVPS（常時起動のサーバー）が作る。APIキーはそこにだけ置く。
 const COMMENT_BACKEND: string =
@@ -134,14 +136,29 @@ function fitnessFacts(f: FitnessResult | null | undefined) {
 
 export function buildFacts(input: FactsInput) {
   const sgt = input.shinGiTai;
+  // 年代に合わせた書き方（lib/ageProfile.ts）。年がわからなければ、これまでどおり
+  const band = ageBandOf(input.age ?? input.fitness?.age);
+  const tone = toneFor(band, furiganaOn());
+  // 子どもには八段との比較の数字を渡さない（かけ離れていて、やる気を下げるため）
+  let giDetail: Record<string, any> = input.giDetail || {};
+  if (isChildBand(band) && '八段のお手本との比較' in giDetail) {
+    giDetail = { ...giDetail, 八段のお手本との比較: CHILD_EIGHT_DAN_NOTE };
+  }
+  // 打突を1本ずつ比べた結果も、子どもには近さの数字を渡さない（直す所・直し方だけ）
+  const mcKey = '八段の先生と打突を1本ずつ比べた結果';
+  if (isChildBand(band) && giDetail[mcKey] && typeof giDetail[mcKey] === 'object') {
+    const { 先生との近さ: _a, 満点: _b, 区切りごとの近さ: _c, ...rest } = giDetail[mcKey];
+    giDetail = { ...giDetail, [mcKey]: { ...rest, 子どもへの書き方: CHILD_EIGHT_DAN_NOTE } };
+  }
   return {
+    ...(tone ? { 書き方の指示: tone } : {}),
     // 選手の名前は送らない（外部のAIに個人を特定できる情報を渡さないため）
     心: input.kokoro52 ? kokoro52Facts(input.kokoro52) : mentalFacts(input),
     技: input.giScore == null ? '未入力（骨格分析の点数なし）' : {
       骨格分析の点: Math.round(input.giScore),
       満点: 100,
       気づいた点: (input.giNotes || []).slice(0, 6),
-      ...(input.giDetail || {}),
+      ...giDetail,
     },
     体: fitnessFacts(input.fitness),
     総合: sgt ? {

@@ -6,20 +6,17 @@ import { TEACHINGS } from '@/lib/kendoTeachings';
 import { findKengoByTeaching } from '@/lib/kengoData';
 import { SCIENCE_REFS } from '@/lib/kendoScience';
 import type { Frame } from '@/lib/types';
+import { useChildView, closeMark } from '@/lib/childView';
 
 // 分析結果のいちばん上: 自分の打突を、八段の先生の打突と1本ずつ比べた結果と、それに合う古文書の教え。
 // 骨格がこの端末にあれば、①②どちらを自分として比べるかをその場で変えられる。
 const PHASE_ORDER: Phase[] = ['kamae', 'furikaburi', 'datotsu', 'zanshin'];
 
-export default function MasterComparisonSection({ saved, savedSelf, skeleton }: {
-  saved: MasterComparison | null | undefined;
-  savedSelf: 0 | 1 | null | undefined;
-  skeleton: Frame[] | null;
-}) {
+/** 保存した比較を使い、自分（①②）を切り替えたら、この端末の骨格で比べ直す */
+export function useMasterComparison(saved: MasterComparison | null | undefined, savedSelf: 0 | 1 | null | undefined, skeleton: Frame[] | null) {
   const [self, setSelf] = useState<0 | 1>(savedSelf === 1 ? 1 : 0);
   const [mc, setMc] = useState<MasterComparison | null>(saved || null);
   const [busy, setBusy] = useState(false);
-
   useEffect(() => {
     // 保存した結果と同じ人なら保存したものを使う。違う人を選んだら、この端末の骨格で比べ直す
     if (saved && self === (savedSelf === 1 ? 1 : 0)) { setMc(saved); return; }
@@ -28,6 +25,17 @@ export default function MasterComparisonSection({ saved, savedSelf, skeleton }: 
     compareWithMasters(skeleton, self).then((r) => { if (!off) setMc(r); }).finally(() => { if (!off) setBusy(false); });
     return () => { off = true; };
   }, [self, saved, savedSelf, skeleton]);
+  return { self, setSelf, mc, busy };
+}
+
+export default function MasterComparisonSection({ saved, savedSelf, skeleton }: {
+  saved: MasterComparison | null | undefined;
+  savedSelf: 0 | 1 | null | undefined;
+  skeleton: Frame[] | null;
+}) {
+  const { self, setSelf, mc, busy } = useMasterComparison(saved, savedSelf, skeleton);
+  // 中学生までは、八段の先生との近さを数字で出さない（◎○△の印）
+  const { noNumbers } = useChildView();
 
   if (!mc && !skeleton) return null;
   // 古文書は必ず1つ添える（大きなずれが無いときは、稽古を積み重ねる教え）
@@ -64,14 +72,20 @@ export default function MasterComparisonSection({ saved, savedSelf, skeleton }: 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <div className="col-span-2 sm:col-span-1 rounded-xl bg-brand-50 p-3 text-center">
               <p className="text-[11px] text-stone-500">先生との近さ</p>
-              <p className="text-3xl font-bold text-brand-700">{mc.overall}<span className="text-xs text-stone-400">/100</span></p>
+              {noNumbers
+                ? <p className="text-3xl font-bold text-brand-700">{closeMark(mc.overall).mark}<span className="block text-xs font-semibold">{closeMark(mc.overall).word}</span></p>
+                : <p className="text-3xl font-bold text-brand-700">{mc.overall}<span className="text-xs text-stone-400">/100</span></p>}
               <p className="text-[10px] text-stone-400">{mc.strikes.length}本の打突で</p>
             </div>
             {PHASE_ORDER.map((p) => (
               <div key={p} className="rounded-xl border border-stone-100 p-3">
                 <p className="text-[11px] text-stone-500">{PHASE_JP[p]}</p>
-                <p className="text-xl font-bold text-stone-800">{mc.phaseScores[p] ?? '—'}</p>
-                <div className="h-1.5 rounded-full bg-stone-100 mt-1"><div className="h-1.5 rounded-full bg-brand-500" style={{ width: `${mc.phaseScores[p] ?? 0}%` }} /></div>
+                {noNumbers
+                  ? <p className="text-xl font-bold text-stone-800">{closeMark(mc.phaseScores[p]).mark} <span className="text-xs font-normal text-stone-500">{closeMark(mc.phaseScores[p]).word}</span></p>
+                  : <>
+                    <p className="text-xl font-bold text-stone-800">{mc.phaseScores[p] ?? '—'}</p>
+                    <div className="h-1.5 rounded-full bg-stone-100 mt-1"><div className="h-1.5 rounded-full bg-brand-500" style={{ width: `${mc.phaseScores[p] ?? 0}%` }} /></div>
+                  </>}
               </div>
             ))}
           </div>
@@ -120,7 +134,7 @@ export default function MasterComparisonSection({ saved, savedSelf, skeleton }: 
                 <li key={i} className="px-3 py-2 text-xs flex flex-wrap items-center gap-x-3 gap-y-0.5">
                   <span className="tabular-nums text-stone-500 w-14">{Math.floor(s.t / 60)}:{String(Math.floor(s.t % 60)).padStart(2, '0')}</span>
                   <span className="w-10 text-stone-700">{s.tech || '打突'}</span>
-                  <span className="w-14 font-semibold text-stone-800">近さ {s.score}</span>
+                  <span className="w-14 font-semibold text-stone-800">{noNumbers ? closeMark(s.score).mark : `近さ ${s.score}`}</span>
                   <span className="text-stone-600 flex-1">
                     {[
                       s.driftAt != null && s.driftPhase ? `${PHASE_JP[s.driftPhase]}（${s.driftAt > 0 ? '打って' + s.driftAt + '秒後' : s.driftAt < 0 ? '打つ' + Math.abs(s.driftAt) + '秒前' : '打つ瞬間'}）からずれ始め` : '',

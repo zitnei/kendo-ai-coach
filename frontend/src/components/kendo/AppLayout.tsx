@@ -25,6 +25,7 @@ const NAV_ITEMS = [
   { path: '/by-age', label: 'イラストでわかる年代別剣道', lines: ['イラストでわかる', '年代別剣道'], kid: 'えで わかる けんどう', icon: PersonStanding },
   { path: '/trivia', label: '豆知識', kid: 'けんどう まめちしき', icon: Lightbulb },
   { path: '/proposals', label: '提案', kid: 'アイデアを おくろう', icon: ClipboardList },
+  { path: '/my-data', label: 'データの管理・削除', kid: 'データを けす', icon: ShieldCheck },
   // 親と子どもだけ: 家族コードと家族の人
   { path: '/family', label: '家族', kid: 'わたしの かぞく', icon: House, roles: ['parent', 'child'] },
   // 管理者だけ: 利用者・家族・スタッフの担当

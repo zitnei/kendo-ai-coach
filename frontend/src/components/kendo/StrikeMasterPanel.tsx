@@ -6,6 +6,7 @@ import { TEACHINGS } from '@/lib/kendoTeachings';
 import { SCIENCE_REFS } from '@/lib/kendoScience';
 import type { Frame } from '@/lib/types';
 import type { Tech } from '@/lib/matchAnalysis';
+import { useChildView, closeMark } from '@/lib/childView';
 
 // 試合ビューアーで押した技（打突）1本を、八段の先生の打突・古文書・スライド資料に照らして見せる。
 // AIは使わない（有料のため。AIコメントは分析ごとに1回だけ、分析結果の技の欄で書く）。
@@ -13,6 +14,7 @@ export default function StrikeMasterPanel({ frames, player, frame, t, tech }: {
   frames: Frame[]; player: 0 | 1; frame: number; t: number; tech: Tech | null;
 }) {
   const [res, setRes] = useState<StrikeResult | null | 'none'>(null);
+  const { noNumbers } = useChildView();
 
   useEffect(() => {
     let off = false;
@@ -37,7 +39,7 @@ export default function StrikeMasterPanel({ frames, player, frame, t, tech }: {
 
   return (
     <div className="space-y-1.5 rounded-lg bg-brand-50/60 border border-brand-100 p-2">
-      <p className="flex items-center gap-1 font-semibold text-brand-800"><Award className="h-3.5 w-3.5" />八段の先生と比べると: 近さ {res.score}/100</p>
+      <p className="flex items-center gap-1 font-semibold text-brand-800"><Award className="h-3.5 w-3.5" />八段の先生と比べると: {noNumbers ? closeMark(res.score).word : `近さ ${res.score}/100`}</p>
       <p>{res.driftPhase ? `${PHASE_JP[res.driftPhase]}（${res.driftAt! < 0 ? `打つ${Math.abs(res.driftAt!)}秒前` : res.driftAt! > 0 ? `打って${res.driftAt}秒後` : '打つ瞬間'}）からずれ始めました。` : '先生との大きなずれはありません。'}</p>
       {top && <p><b className="text-stone-800">{ISSUE_JP[top.key].title}</b> — {ISSUE_JP[top.key].advice}</p>}
       {teaching && <p className="flex gap-1 text-[#8a6a2a]"><ScrollText className="mt-0.5 h-3 w-3 shrink-0" />「{teaching.text}」（{teaching.source}）</p>}

@@ -5,6 +5,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { Send, Sparkles, User, RotateCcw, Brain, Loader2 } from 'lucide-react';
 import { askCoach, chatRemaining } from '@/lib/chatApi';
+import { checkSafety } from '@/lib/safety';
+import { furiChildren, useFurigana } from '@/lib/furigana';
 import { loadChat, saveChat, type ChatMsg, type Persona } from '@/lib/chatHistory';
 import { useAuth } from '@/lib/AuthContext';
 import Kenta from '@/components/kendo/Kenta';
@@ -49,6 +51,13 @@ function Avatar({ persona, user }: { persona: Persona; user?: boolean }) {
 
 function Bubble({ m, persona }: { m: ChatMsg; persona: Persona }) {
   const isUser = m.role === 'user';
+  // こどもモード・ふりがなモードのときは、AIの文章にふりがなを付ける
+  const furiOn = useFurigana();
+  const md = furiOn ? {
+    ...MD,
+    p: (p: any) => <p className="my-1.5 first:mt-0 last:mb-0">{furiChildren(p.children, true)}</p>,
+    li: (p: any) => <li className="leading-relaxed">{furiChildren(p.children, true)}</li>,
+  } : MD;
   return (
     <div className={`flex gap-2.5 ${isUser ? 'flex-row-reverse' : ''}`}>
       <Avatar persona={persona} user={isUser} />
@@ -56,7 +65,7 @@ function Bubble({ m, persona }: { m: ChatMsg; persona: Persona }) {
         isUser ? 'bg-brand-600 text-white rounded-tr-sm'
           : m.error ? 'bg-red-50 text-red-700 border border-red-100 rounded-tl-sm'
           : 'bg-white text-stone-800 border border-stone-200 rounded-tl-sm'}`}>
-        {isUser ? <p className="whitespace-pre-wrap">{m.content}</p> : <ReactMarkdown components={MD}>{m.content}</ReactMarkdown>}
+        {isUser ? <p className="whitespace-pre-wrap">{m.content}</p> : <ReactMarkdown components={md}>{m.content}</ReactMarkdown>}
       </div>
     </div>
   );
@@ -101,9 +110,17 @@ export default function ChatPanel({ persona, compact = false }: { persona: Perso
     setMessages(next);
     setInput('');
     if (taRef.current) taRef.current.style.height = 'auto';
+    // けが・不適切な内容は、AIに送らず決まった案内を返す（lib/safety.ts）
+    const hit = checkSafety(content);
+    if (hit) {
+      const done: ChatMsg[] = [...next, { role: 'assistant', content: hit.reply, safety: true }];
+      setMessages(done);
+      saveChat(persona, { messages: done });
+      return;
+    }
     setLoading(true);
     try {
-      const reply = await askCoach(next.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content })), { persona, memo: memoForAI });
+      const reply = await askCoach(next.filter((m) => !m.error && !m.safety).map((m) => ({ role: m.role, content: m.content })), { persona, memo: memoForAI });
       if (reply.remaining != null) setLeft({ remaining: reply.remaining, limit: reply.limit ?? left?.limit ?? 0 });
       const done: ChatMsg[] = [...next, reply.ok
         ? { role: 'assistant', content: (reply.text || '').trim() }

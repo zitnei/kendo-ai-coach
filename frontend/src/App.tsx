@@ -49,6 +49,10 @@ const GroundTruth = lazy(() => import('@/pages/GroundTruth'));
 const GroundTruthCheck = lazy(() => import('@/pages/GroundTruthCheck'));
 const GroundTruthAll = lazy(() => import('@/pages/GroundTruthAll'));
 const Proposals = lazy(() => import('@/pages/Proposals'));
+const MyData = lazy(() => import('@/pages/MyData'));
+const Terms = lazy(() => import('@/pages/Legal').then((m) => ({ default: m.Terms })));
+const Privacy = lazy(() => import('@/pages/Legal').then((m) => ({ default: m.Privacy })));
+import ConsentGate from '@/components/ConsentGate';
 
 // 最初はログイン画面。ログインしていればホームへ（チュートリアルはサイドの「チュートリアル」から）。
 const GuideRedirect = () => {
@@ -96,8 +100,11 @@ const AuthenticatedApp = () => {
   // Render the main app（メニューのない画面のぶんの読みこみ中表示。メニューのある画面は AppLayout の中で出す）
   return (
     <Suspense fallback={<PageLoading />}>
+    <ConsentGate>
     <Routes>
       <Route path="/" element={<GuideRedirect />} />
+      <Route path="/terms" element={<Terms />} />
+      <Route path="/privacy" element={<Privacy />} />
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -119,6 +126,7 @@ const AuthenticatedApp = () => {
           <Route path="/proposals" element={<Proposals />} />
           <Route path="/by-age" element={<ByAge />} />
           <Route path="/chat" element={<Chat />} />
+          <Route path="/my-data" element={<MyData />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/ground-truth" element={<GroundTruth />} />
           <Route path="/ground-truth/check" element={<GroundTruthCheck />} />
@@ -150,6 +158,7 @@ const AuthenticatedApp = () => {
         </Route>
       </Route>
     </Routes>
+    </ConsentGate>
     </Suspense>
   );
 };
