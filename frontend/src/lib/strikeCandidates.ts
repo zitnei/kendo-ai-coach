@@ -2,7 +2,7 @@
 // 骨格の打突の見つけ方で、左右の見当を付ける。
 // 試した結果（動画1・3・4）: 音だけで正解の打突の約75%を拾える。骨格だけでは約40%で、余分がとても多い。
 // 候補は人が「左／右／打突ではない」と答えて初めて正解になる（AIの案のままでは正解に入れない）。
-import type { Skeleton, StrikeTech } from '@/lib/labeling';
+import type { Skeleton, StrikeDetail, StrikeTech } from '@/lib/labeling';
 import { poseIndex } from '@/lib/labeling';
 import { analyzeMatchBoth } from '@/lib/matchAnalysis';
 import { hip } from '@/lib/gtScore';
@@ -47,15 +47,44 @@ export function audioOnsets(db: Float32Array, riseDb = 9, minGap = 0.5): number[
 
 const hipX = (pose: any): number | null => hip(pose)?.[0] ?? null;
 
-/** 骨格の打突の見つけ方で出した打突（左右つき） */
-function skeletonStrikes(skel: Skeleton): { t: number; side?: 'L' | 'R'; tech?: StrikeTech }[] {
+type SkStrike = { t: number; side?: 'L' | 'R'; tech?: StrikeTech; cat?: string; chance?: string | null; zanshin?: boolean };
+
+/** 骨格の打突の見つけ方で出した打突（左右・技・分類・好機・残心つき） */
+function skeletonStrikes(skel: Skeleton): SkStrike[] {
   const found = analyzeMatchBoth(skel.frames as any, skel.pose_fps || 10);
+  const zan = [found.left.zanshinAt || [], found.right?.zanshinAt || []];
   const all = found.left.strikes.map((x: any) => ({ ...x, player: 0 })).concat((found.right?.strikes || []).map((x: any) => ({ ...x, player: 1 })));
   return all.map((d: any) => {
     const f = skel.frames[d.frame ?? poseIndex(skel, d.t)];
     const a = hipX(f?.poses?.[d.player]), b = hipX(f?.poses?.[1 - d.player]);
-    return { t: d.t, side: (a != null && b != null ? (a < b ? 'L' : 'R') : undefined) as 'L' | 'R' | undefined, tech: d.tech ? TECH[d.tech] : undefined };
+    return { t: d.t, side: (a != null && b != null ? (a < b ? 'L' : 'R') : undefined) as 'L' | 'R' | undefined,
+      tech: d.tech ? TECH[d.tech] : undefined, cat: d.cat, chance: d.chance,
+      // 残心の時刻は、アプリでは「打突の2コマ後」で記録している（matchAnalysis の zanshinAt）
+      zanshin: zan[d.player].some((z: number) => Math.abs(z - +(((d.frame ?? 0) + 2) / (skel.pose_fps || 10)).toFixed(1)) < 0.05) };
   });
+}
+
+/**
+ * 人が付けた打突の印（時刻・左右）に、アプリの骨格分析が出した中身を案として付ける。
+ * 骨格で分かるのは 技・狙い・分類・好機・残心・順序 だけ。中心・命中・一本・守り・部位の左右は分からないので出さない。
+ * 同じ側の骨格の打突が 0.4 秒以内に無ければ、何も出さない（当てずっぽうで埋めない）。
+ */
+export function makeDetailSuggester(skel: Skeleton) {
+  const sk = skeletonStrikes(skel).filter((d) => d.side);
+  return (m: { t: number; side: 'L' | 'R' }): Partial<StrikeDetail> | null => {
+    const mine = sk.filter((d) => d.side === m.side && Math.abs(d.t - m.t) <= 0.4).sort((a, b) => Math.abs(a.t - m.t) - Math.abs(b.t - m.t))[0];
+    if (!mine) return null;
+    const out: Partial<StrikeDetail> = {};
+    if (mine.tech) { out.tech = mine.tech; out.target = mine.tech as StrikeDetail['target']; }
+    if (mine.cat === 'shikake' || mine.cat === 'oji' || mine.cat === 'hiki') out.cat = mine.cat;
+    if (mine.cat === 'hiki') out.waza = 'hiki';
+    if (mine.chance && ['debana', 'itsuki', 'uke', 'ato', 'sagari'].includes(mine.chance)) out.chance = mine.chance as StrikeDetail['chance'];
+    out.zanshin = mine.zanshin ? 'full' : 'none';
+    // 順序: 相手の打突が 0.5 秒以内にあるときだけ（0.15 秒以内は同時）
+    const opp = sk.filter((d) => d.side !== m.side && Math.abs(d.t - m.t) <= 0.5).sort((a, b) => Math.abs(a.t - m.t) - Math.abs(b.t - m.t))[0];
+    if (opp) { const dt = m.t - opp.t; out.timing = Math.abs(dt) <= 0.15 ? 'same' : dt < 0 ? 'before' : 'after'; }
+    return out;
+  };
 }
 
 /** 候補を作る。すでに印がある所（0.4秒以内）は出さない */

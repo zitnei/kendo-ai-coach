@@ -9,7 +9,7 @@ const dir = await mkdtemp(path.join(os.tmpdir(), 'kendo-prefill-'));
 const entry = path.join(dir, 'entry.ts'), out = path.join(dir, 'bundle.mjs');
 await writeFile(entry, [
   `export * from ${JSON.stringify(path.resolve('src/lib/positionPrefill.ts'))};`,
-  `export { checkComplete, parsePositionLabels, parseStrikeLabels } from ${JSON.stringify(path.resolve('src/lib/labeling.ts'))};`,
+  `export { checkComplete, parsePositionLabels, parseStrikeLabels, clusterStrikes, humanDetail, withoutUnconfirmedAi } from ${JSON.stringify(path.resolve('src/lib/labeling.ts'))};`,
   `export { scoreTracking } from ${JSON.stringify(path.resolve('src/lib/gtScore.ts'))};`,
 ].join('\n'));
 await build({ entryPoints: [entry], outfile: out, bundle: true, platform: 'node', format: 'esm', logLevel: 'error',
@@ -115,6 +115,25 @@ const times = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5];
     marks: [{ t: 1, frame: 30, side: 'R', tech: 'men', ai: 'accepted', ai_suggest: { side: 'R', tech: 'men' } }, { t: 2, frame: 60, side: 'L', ai: 'ちがう', ai_suggest: { side: 'X' } }] });
   let s = null; try { s = m.parseStrikeLabels(st); } catch (e) { console.error(e); }
   ok(s?.marks[0].ai === 'accepted' && s?.marks[0].ai_suggest?.tech === 'men' && s?.marks[1].ai === undefined && s?.marks[1].ai_suggest === undefined, '打突の ai 印は残る・へんな値は捨てる');
+}
+
+// --- 6. 打突の中身をAIがまとめて入れたもの
+{
+  const base = { version: 1, kind: 'strikes', video: 'v.mp4', video_name: 'v.mp4', video_fps: 30, frames_file: 'v.json', pose_fps: 10, attribution: 'side', tool: 'web', manifest: { duration: 10 }, reviewed: [[0, 10]] };
+  const aiMark = { t: 2, frame: 60, side: 'L', tech: 'men', cat: 'oji', center: 'self', detail_ai: 'suggested', ai_detail: { tech: 'men', cat: 'oji' } };
+  ok(!m.checkComplete({ ...base, marks: [aiMark] }).complete, '中身が未確認の印は未完成');
+  ok(m.checkComplete({ ...base, marks: [{ ...aiMark, detail_ai: 'accepted' }] }).complete, '確かめた中身は完成');
+  const hd = m.humanDetail(aiMark);
+  ok(hd.tech === undefined && hd.cat === undefined && hd.center === 'self', '未確認のAIの値はチェックの突き合わせに入れない（人が選んだ値は入れる）');
+  const { manifest: _skip, ...noManifest } = base;
+  const p = m.parseStrikeLabels(JSON.stringify({ ...noManifest, labeler: 'a', marks: [aiMark, { t: 3, frame: 90, side: 'R', detail_ai: 'へん', ai_detail: { tech: 'へん' } }] }));
+  ok(p.marks[0].detail_ai === 'suggested' && p.marks[0].ai_detail?.cat === 'oji' && p.marks[1].detail_ai === undefined && p.marks[1].ai_detail === undefined, '中身の ai 印は残る・へんな値は捨てる');
+  const a = { ...base, labeler: 'a', marks: [aiMark] }, b = { ...base, labeler: 'b', marks: [{ t: 2.05, frame: 61, side: 'L', tech: 'kote' }] };
+  const c = m.clusterStrikes([a, b]).clusters[0];
+  ok(c.details[0].tech === undefined && c.details[1].tech === 'kote', '2人の突き合わせで、未確認のAIの技は食い違いにならない');
+  const sent = m.withoutUnconfirmedAi({ ...base, marks: [aiMark, { ...aiMark, t: 5, detail_ai: 'accepted' }] });
+  ok(sent.marks[0].tech === undefined && sent.marks[0].cat === undefined && sent.marks[0].center === 'self' && sent.marks[0].ai_detail.tech === 'men'
+    && sent.marks[1].tech === 'men', '送る時は未確認のAIの値だけ外す（控えと、確かめた印は残す）');
 }
 
 if (fails) { console.error(`${fails} 件 NG`); process.exit(1); }

@@ -1,6 +1,6 @@
 // 正解データまとめ: 全部の正解ファイルを動画ごとに1つのデータにまとめ、
 // まだできていない所を出し、そこだけを印付けの道具で直して、最後にまとめてVPSへ送る。
-import { checkComplete, COVER_GAP, kitNumber, stem } from '@/lib/labeling';
+import { checkComplete, COVER_GAP, kitNumber, stem, withoutUnconfirmedAi } from '@/lib/labeling';
 
 export type LabelKind = 'positions' | 'strikes' | 'tracking';
 export type DsLabel = {
@@ -182,7 +182,7 @@ export function datasetPayload(videos: DsVideo[]) {
     videos: videos.map((v) => ({
       sha256: v.sha256, title: v.title, video_name: v.video_name, duration: v.duration, venue: v.venue.trim(),
       todos: todosOf(v).map((t) => `${KIND_TEXT[t.kind]}: ${t.text}`),
-      labels: v.labels.map((l) => ({ kind: l.kind, labeler: l.labeler, main: mainLabel(v, l.kind) === l, data: l.data })),
+      labels: v.labels.map((l) => ({ kind: l.kind, labeler: l.labeler, main: mainLabel(v, l.kind) === l, data: withoutUnconfirmedAi(l.data) })),
     })),
   };
 }

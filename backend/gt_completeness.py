@@ -63,5 +63,7 @@ def check_complete(label):
             missing.append("見た区間が未入力")
         count = sum(m.get("attacker") not in ("p1", "p2", "unsure") and m.get("side") not in ("L", "R") for m in label.get("marks", []))
         if count: missing.append(f"打った選手が未選択 {count}件")
+        ai_detail = sum((m or {}).get("detail_ai") == "suggested" for m in label.get("marks", []))
+        if ai_detail: missing.append(f"AIが入れた中身が未確認 {ai_detail}本")
         if label.get("partial"): missing.append("途中データの印が付いています")
     return {"complete": not missing, "missing": missing, "notes": notes}

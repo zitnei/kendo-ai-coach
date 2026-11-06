@@ -4,7 +4,7 @@ import { Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/AuthContext';
 import { api } from '@/lib/api';
-import { checkComplete } from '@/lib/labeling';
+import { checkComplete, withoutUnconfirmedAi } from '@/lib/labeling';
 
 export default function LabelSubmitAction({ data, disabled = false }: { data: unknown; disabled?: boolean }) {
   const { isAdmin, isStaff } = useAuth();
@@ -22,7 +22,7 @@ export default function LabelSubmitAction({ data, disabled = false }: { data: un
       let payload = data as any;
       const completeness = checkComplete(payload);
       if (!completeness.complete && !window.confirm(`抜けが${completeness.missing.length}件あります。途中データとして送りますか？`)) { setState('idle'); return; }
-      payload = { ...payload, partial: !completeness.complete };
+      payload = { ...withoutUnconfirmedAi(payload), partial: !completeness.complete };
       const result = await api<{attempt:number}>('POST', '/gt/labels', payload);
       setState('success'); setMessage(`${result.attempt}回目として送りました`);
     } catch (e: any) {

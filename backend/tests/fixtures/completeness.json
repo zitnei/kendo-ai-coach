@@ -25,6 +25,11 @@
     "expected": {"complete":false,"missing":["AIの案が未確認 1場面"],"notes":[]}
   },
   {
+    "name": "strikes_ai_detail_is_incomplete",
+    "label": {"kind":"strikes","manifest":{"duration":10},"reviewed":[[0,10]],"marks":[{"t":2,"side":"L","tech":"men","detail_ai":"suggested","ai_detail":{"tech":"men"}},{"t":4,"side":"R","tech":"kote","detail_ai":"accepted"},{"t":6,"side":"R","detail_ai":"edited"}]},
+    "expected": {"complete":false,"missing":["AIが入れた中身が未確認 1本"],"notes":[]}
+  },
+  {
     "name": "strikes_gaps",
     "label": {"kind":"strikes","manifest":{"duration":105},"reviewed":[[0,80]],"marks":[{"t":2,"side":"L"}]},
     "expected": {"complete":false,"missing":["見ていない区間 1:20〜1:45"],"notes":[]}

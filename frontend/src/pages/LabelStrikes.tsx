@@ -2,10 +2,10 @@
 //
 // 印は「画面の左の選手／右の選手」で付けていただく。追跡の番号（P1/P2）は
 // 12〜25%のコマで別人に飛ぶため、番号で付けると正解データ自体が壊れる。
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import FixBanner from '@/components/labeling/FixBanner';
-import { audioLevels, audioOnsets, buildCandidates, type StrikeCandidate } from '@/lib/strikeCandidates';
+import { audioLevels, audioOnsets, buildCandidates, makeDetailSuggester, type StrikeCandidate } from '@/lib/strikeCandidates';
 import { fixFor, pendingFix, saveFixResult, type FixRequest } from '@/lib/gtDataset';
 import { ArrowLeft, Download, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -17,13 +17,15 @@ import LabelSubmitAction from '@/components/labeling/LabelSubmitAction';
 import CompletenessChecklist from '@/components/labeling/CompletenessChecklist';
 import {
   newStrikeLabels, parseStrikeLabels, loadDraft, saveDraft, saveExport, exportName, mergeSpans, spansTotal,
-  stem, safeName, detailSummary, detailText, type StrikeLabels, type StrikeMark, type Side, type Span, type DetailField,
+  stem, safeName, detailSummary, detailText, type StrikeLabels, type StrikeMark, type Side, type Span, type DetailField, type StrikeDetail,
   type SemeMark, type TsubaSpan, TSUBA_END, type PositionLabels, parsePositionLabels, DETAIL_FIELDS,
 } from '@/lib/labeling';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 
 const draftKey = (s: LabelSource) => `strikes:${s.videoName}:${s.labeler}`;
+/** AIの中身を確かめたあと、空なら人に聞く項目（AIが入れられなかった所） */
+const REVIEW_FIELDS: DetailField[] = ['tech', 'target', 'part_side', 'waza', 'cat', 'center', 'chance', 'contact', 'ippon', 'timing', 'defense', 'zanshin'];
 
 export default function LabelStrikes() {
   const { isAdmin, isStaff } = useAuth();
@@ -103,6 +105,80 @@ export default function LabelStrikes() {
     setMsg(`AIの候補が ${list.length} か所あります（${onsets ? '音＋骨格' : '音が読めないので骨格だけ'}）。順に「左／右／打突ではない」を答えてください`);
     if (list.length) player.current?.loopAround(list[0].t);
   };
+  /** 前に作った候補（AIの案が付いていない）に、まだ答えていない分だけ案を付け直す */
+  const refreshSuggestions = async () => {
+    if (!src || !data) return;
+    setCandBusy(true); setMsg('AIの案を付け直しています（音を読んでいます）…');
+    const db = await audioLevels(src.videoUrl);
+    const fresh = buildCandidates(src.skel, db ? audioOnsets(db) : null, [], Infinity);
+    const next = cands.map((c) => {
+      if (c.answer) return c;
+      const f = fresh.find((x) => Math.abs(x.t - c.t) <= 0.05);
+      return f?.suggest ? { ...c, suggest: f.suggest } : c;
+    });
+    setCands(next); setCandBusy(false);
+    setMsg(`まだ答えていない候補 ${next.filter((c) => !c.answer).length} 個のうち、${next.filter((c) => !c.answer && c.suggest).length} 個にAIの案を付けました`);
+  };
+
+  // ---- 打突の中身をAIがまとめて入れる → 人が1本ずつ Enter で確かめる ----
+  const suggester = useMemo(() => (src?.skel ? makeDetailSuggester(src.skel) : null), [src]);
+  const [detailReview, setDetailReview] = useState(false);
+  const reviewMarks = (data?.marks || []).filter((m) => m.detail_ai === 'suggested');
+  const fillAllDetails = () => {
+    if (!suggester || !data) return;
+    let filled = 0, none = 0;
+    const marks = data.marks.map((m) => {
+      if (m.detail_ai) return m;                 // 前に入れた・確かめた印はそのまま
+      const s = suggester(m);
+      // 人が答えた項目は変えない。空の項目だけAIの案で埋める
+      const add = Object.fromEntries(Object.entries(s || {}).filter(([k, v]) => v && (m as any)[k] == null)) as StrikeDetail;
+      // AIが何も足せない印: 人がもう中身を選んでいればそのまま。空なら「確かめる」に入れて人が答える
+      if (!Object.keys(add).length) { if (REVIEW_FIELDS.some((f) => m[f] != null)) return m; none++; } else filled++;
+      return { ...m, ...add, detail_ai: 'suggested' as const, ai_detail: add };
+    });
+    setData({ ...data, marks });
+    added.current = added.current.map((x) => marks[data.marks.indexOf(x)] ?? x);
+    setMsg(`AIが ${filled} 本の中身を入れました${none ? `（${none} 本はアプリの骨格分析に打突が無く入れられないので、確かめる時に人が選びます）` : ''}。1 本ずつ Enter で確かめてください`);
+    const first = marks.find((m) => m.detail_ai === 'suggested');
+    if (first) startDetailReview(first);
+  };
+  const startDetailReview = (m: StrikeMark) => {
+    setDetailReview(true); setSel(m); closeQuickQuestions();
+    player.current?.loopAround(m.t);
+  };
+  /** 次の未確認の印へ（時刻順で、いまの印のあと。無ければ最初から） */
+  const nextDetailReview = (marks: StrikeMark[], after: number) => {
+    const rest = marks.filter((m) => m.detail_ai === 'suggested');
+    const n = rest.find((m) => m.t > after) ?? rest[0];
+    if (n) { setSel(n); player.current?.loopAround(n.t); }
+    else { setDetailReview(false); player.current?.stopLoop(); setMsg('AIが入れた中身は全部確かめました'); }
+  };
+  const pendingReview = useRef<number | null>(null);
+  /** Enter: いまの印のAIの中身は合っている。AIが入れられなかった項目だけ質問を出し、終わったら次の印へ */
+  const acceptDetail = () => {
+    if (!sel || !data) return;
+    // Enter を押した時に決める: AIの値のままなら accepted、人が1つでも変えていれば edited
+    const changed = Object.entries(sel.ai_detail || {}).some(([k, v]) => (sel as any)[k] !== v);
+    const nm: StrikeMark = { ...sel, detail_ai: sel.detail_ai === 'suggested' ? (changed ? 'edited' : 'accepted') : sel.detail_ai };
+    const marks = data.marks.map((x) => (x === sel ? nm : x));
+    setData({ ...data, marks });
+    added.current = added.current.map((x) => (x === sel ? nm : x));
+    setSel(nm);
+    const empty = REVIEW_FIELDS.filter((f) => nm[f] == null);
+    if (quickEnabled && empty.length) {
+      setQuickFields(empty); setQuickIndex(0); setQuickCollapsed(false);
+      pendingReview.current = nm.t;
+    } else nextDetailReview(marks, nm.t);
+  };
+  // キー処理からは最新の関数を呼ぶ
+  const acceptDetailRef = useRef(acceptDetail); acceptDetailRef.current = acceptDetail;
+  const detailReviewRef = useRef(detailReview); detailReviewRef.current = detailReview && !!sel;
+  useEffect(() => {
+    if (quickOpen || pendingReview.current == null || !data) return;
+    const after = pendingReview.current;
+    pendingReview.current = null;
+    nextDetailReview(data.marks, after);
+  }, [quickOpen]);
   const answerCand = (answer: 'L' | 'R' | 'no' | 'unsure') => {
     if (candIdx < 0) return;
     const c = cands[candIdx];
@@ -305,6 +381,8 @@ export default function LabelStrikes() {
       const p = player.current;
       if (!p) return;
       const k = e.key;
+      // 中身を確かめている間の Enter＝AIの中身は合っている（候補の Enter より先）
+      if (!quickOpen && detailReviewRef.current && k === 'Enter') { e.preventDefault(); acceptDetailRef.current(); return; }
       if (!quickOpen && candKeyRef.current(k)) { e.preventDefault(); return; }
       if (quickOpen) {
         const field = quickFields[quickIndex];
@@ -508,10 +586,27 @@ export default function LabelStrikes() {
                   <Button className={compactButton} variant="outline" onClick={() => answerCand('unsure')}><kbd>9</kbd>　分からない（とばす）</Button>
                 </div>
                 <div className="flex justify-between text-xs"><button className="underline disabled:opacity-40" disabled={!done} onClick={backCand}>← ひとつ戻る（Backspace）</button><button className="underline" onClick={() => { player.current?.stopLoop(); setCands(cands.map((x) => x.answer ? x : { ...x, answer: 'unsure' })); }}>候補をやめる</button></div>
+                {!cands.some((x) => x.suggest) && <button className="text-xs text-violet-700 underline disabled:opacity-40" disabled={candBusy} onClick={() => void refreshSuggestions()}>{candBusy ? '付け直しています…' : 'この候補は前に作ったので、AIの案（Enter で決める）がありません。付け直す'}</button>}
               </>;
             })()}
             {cands.length > 0 && candIdx < 0 && <p className="text-xs"><b>AIの候補は全部見ました</b>（打突 {cands.filter((x) => x.answer === 'L' || x.answer === 'R').length}・ちがう {cands.filter((x) => x.answer === 'no').length}・分からない {cands.filter((x) => x.answer === 'unsure').length}）。最後に動画を通して見て、AIが拾えなかった打突だけ足してください。</p>}
           </div>
+          {data.marks.length > 0 && <div className="space-y-1.5 rounded-lg border border-violet-300 bg-violet-50 p-2 text-sm text-violet-950">
+            <b>打突の中身をAIで入れる</b>
+            <Button className={`w-full ${compactButton} bg-violet-600 hover:bg-violet-700`} disabled={!suggester} onClick={fillAllDetails}>
+              AIで中身を全部入れる（まだの印 {data.marks.filter((m) => !m.detail_ai).length} 本）</Button>
+            <p className="text-xs">技・分類・好機・残心・順序をアプリの骨格分析から入れます（人が選んだ所は変えません）。中心・命中・一本・守りはAIには分からないので、確かめたあとに質問で聞きます。</p>
+            {reviewMarks.length > 0 && !detailReview && <Button className={`w-full ${compactButton}`} variant="outline" onClick={() => startDetailReview(reviewMarks[0])}>中身を確かめる（残り {reviewMarks.length} 本）</Button>}
+            {detailReview && sel && <div className="space-y-1 rounded border border-violet-300 bg-white p-2 text-xs">
+              <div className="flex justify-between"><b>確かめる {sel.t.toFixed(2)}秒・{sel.side === 'L' ? '左' : '右'}の選手</b><span>残り {reviewMarks.length} 本</span></div>
+              <p>AIの答え: <b>{sel.ai_detail && Object.keys(sel.ai_detail).length ? detailSummary(sel.ai_detail) : '（AIには分かりませんでした。Enter のあと人が選びます）'}</b></p>
+              <p className="text-muted-foreground">くり返し再生しています。合っていれば Enter。ちがう所は下の「打突の中身」で選び直してから Enter。</p>
+              <div className="grid grid-cols-2 gap-1.5">
+                <Button className={compactButton} onClick={acceptDetail}><kbd>Enter</kbd>　合っている</Button>
+                <Button className={compactButton} variant="outline" onClick={() => { setDetailReview(false); player.current?.stopLoop(); }}>やめる</Button>
+              </div>
+            </div>}
+          </div>}
           <div className="border rounded-lg p-2 space-y-1.5 text-sm">
             <Button className={`w-full ${compactButton}`} style={{ background: tsubaOpen ? '#7e22ce' : undefined }} variant={tsubaOpen ? 'default' : 'outline'} onClick={toggleTsuba}>
               <kbd>5</kbd>　{tsubaOpen ? `つばぜり合い 終わり（${tsubaOpen.t_start.toFixed(1)}秒から）` : 'つばぜり合い 始まり'}

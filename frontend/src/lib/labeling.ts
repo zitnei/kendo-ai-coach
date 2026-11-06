@@ -420,7 +420,12 @@ export type StrikeDetail = {
 };
 export type DetailField = keyof StrikeDetail;
 export type StrikeAiSuggest = { side?: Side; tech?: StrikeTech };
-export type StrikeMark = { t: number; frame: number; side: Side; ai?: 'accepted' | 'edited'; ai_suggest?: StrikeAiSuggest } & StrikeDetail;
+/**
+ * ai … 時刻・左右をAIの候補から付けたか（accepted＝案のまま / edited＝人が変えた）。
+ * detail_ai … 中身をAIがまとめて入れたか（suggested＝まだ人が確かめていない＝未完成）。ai_detail はAIが出した値の控え。
+ */
+export type StrikeMark = { t: number; frame: number; side: Side; ai?: 'accepted' | 'edited'; ai_suggest?: StrikeAiSuggest;
+  detail_ai?: AiReview; ai_detail?: StrikeDetail } & StrikeDetail;
 /** つばぜり合いの区間（始まり〜終わり）と、どう終わったか */
 export type TsubaEnd = 'hiki' | 'wakare' | 'hansoku' | 'other' | 'unsure';
 export type TsubaSpan = { t_start: number; t_end?: number; end?: TsubaEnd };
@@ -464,6 +469,28 @@ const pickDetail = (m: any): StrikeDetail => {
   }
   return out;
 };
+/** 人が決めた中身だけ（AIが入れてまだ確かめていない値は除く）。チェックの突き合わせに使う */
+export const humanDetail = (m: any): StrikeDetail => {
+  const out = pickDetail(m);
+  if (m?.detail_ai === 'suggested' && m.ai_detail) {
+    for (const [k, v] of Object.entries(m.ai_detail)) if ((out as any)[k] === v) delete (out as any)[k];
+  }
+  return out;
+};
+/**
+ * アプリに送る・まとめる前に、確かめていないAIの中身を外す（途中データで送っても、AIの答えが正解に混ざらない）。
+ * AIが出した値は ai_detail に控えとして残す。選手の位置の suggested の枠は、どの採点も数えないのでそのまま。
+ */
+export function withoutUnconfirmedAi<T>(label: T): T {
+  const l: any = label;
+  if (l?.kind !== 'strikes' || !Array.isArray(l.marks)) return label;
+  return { ...l, marks: l.marks.map((m: any) => {
+    if (m?.detail_ai !== 'suggested') return m;
+    const out = { ...m };
+    for (const [k, v] of Object.entries(m.ai_detail || {})) if (out[k] === v) delete out[k];
+    return out;
+  }) };
+}
 export type StrikeLabels = {
   version: 1;
   kind: 'strikes';
@@ -517,6 +544,8 @@ export function parseStrikeLabels(text: string, fallbackName = ''): StrikeLabels
         ...(typeof m.aiuchi_group === 'string' ? { aiuchi_group: m.aiuchi_group } : {}),
         ...(m.ai === 'accepted' || m.ai === 'edited' ? { ai: m.ai } : {}),
         ...(Object.keys(suggest).length ? { ai_suggest: suggest } : {}),
+        ...(AI_REVIEWS.has(m.detail_ai) ? { detail_ai: m.detail_ai } : {}),
+        ...(m.ai_detail && Object.keys(pickDetail(m.ai_detail)).length ? { ai_detail: pickDetail(m.ai_detail) } : {}),
       } as StrikeMark;
     }),
     seme: Array.isArray(d.seme) ? d.seme : [],
@@ -699,6 +728,8 @@ export function checkComplete(label: PositionLabels | StrikeLabels | any): Compl
     } else if (!spans.length) missing.push('見た区間が未入力');
     const noAttacker = (label.marks || []).filter((m: any) => !['p1', 'p2', 'unsure'].includes(m.attacker) && !(m.side === 'L' || m.side === 'R')).length;
     if (noAttacker) missing.push(`打った選手が未選択 ${noAttacker}件`);
+    const aiDetail = (label.marks || []).filter((m: any) => m?.detail_ai === 'suggested').length;
+    if (aiDetail) missing.push(`AIが入れた中身が未確認 ${aiDetail}本`);
     if (label.partial) missing.push('途中データの印が付いています');
   }
   return { complete: missing.length === 0, missing, notes };
@@ -759,7 +790,7 @@ export function clusterStrikes(files: StrikeLabels[], tol = STRIKE_TOL): { clust
       if (cur && (m.t - cur.start > tol || cur.times[m.li] != null)) flush();
       if (!cur) cur = { start: m.t, times: files.map(() => null), details: files.map(() => null) };
       cur.times[m.li] = m.t;
-      cur.details[m.li] = pickDetail(m.m);
+      cur.details[m.li] = humanDetail(m.m);
     }
     flush();
   }
