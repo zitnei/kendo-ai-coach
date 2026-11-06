@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Upload, X, Film, Loader2, Video, BookOpen, Info, ArrowLeft } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Upload, X, Film, Loader2, Video, BookOpen, Info, ArrowLeft, Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -9,9 +9,11 @@ import PoseExtractor from '@/components/kendo/PoseExtractor';
 import PoseModelSelector from '@/components/kendo/PoseModelSelector';
 import MentalCheckCard from '@/components/kendo/MentalCheckCard';
 import FitnessTestCard from '@/components/kendo/FitnessTestCard';
-import { loadFitness, type FitnessEntry } from '@/lib/fitnessStore';
+import { loadFitness, evaluateEntry, type FitnessEntry } from '@/lib/fitnessStore';
 import { loadKokoro52, type Kokoro52Answer } from '@/lib/kokoro52';
-import { currentUploadPlayer, unselectUploadPlayer } from '@/lib/intakePlayers';
+import {
+  currentUploadPlayer, unselectUploadPlayer, startUploadFor, loadUploadPrefill, nameKey,
+} from '@/lib/intakePlayers';
 // 心・体・総合は、それぞれ1つのファイルにまとめてある（不具合はそのファイルだけ直せばよい）
 import { attachMental, attachKokoro52 } from '@/lib/analysisMental';
 import { attachFitness } from '@/lib/analysisFitness';
@@ -72,13 +74,68 @@ export default function VideoUpload() {
   // 心・体のカードを入れ直すための番号（選手を外したとき、カードの中身も空にする）
   const [cardsKey, setCardsKey] = useState(0);
 
+  // 手順: 0 選手 → 1 心（52問＋12項目）→ 2 体（新体力テスト）→ 3 動画
+  // 選手管理の「アップロード」から来たときは、選手は決まっているので、まだの手順から始める
+  const location = useLocation();
+  const fromPlayer = !!(location.state as any)?.fromPlayer;
+  const [step, setStep] = useState<number>(() => {
+    if (!fromPlayer || !currentUploadPlayer()) return 0;
+    if (!loadKokoro52()) return 1;
+    if (!loadFitness()) return 2;
+    return 3;
+  });
+  const pre = loadUploadPrefill();
+  const preMatch = pre && playerName && nameKey(pre.name) === nameKey(playerName) ? pre : null;
+  const [pName, setPName] = useState(playerName);
+  const [pAge, setPAge] = useState(preMatch?.age ? String(preMatch.age) : '');
+  const [pSex, setPSex] = useState<'male' | 'female' | ''>(preMatch?.sex ?? '');
+  const [registering, setRegistering] = useState(false);
+
+  /** 手順1: 選手を決める。選手管理に無ければ自動で登録する */
+  const submitPlayer = async () => {
+    const name = pName.trim();
+    if (!name) {
+      toast({ title: '選手の名前を入れてください', variant: 'destructive' });
+      return;
+    }
+    const ageNum = Number(pAge);
+    setRegistering(true);
+    try {
+      const same = !!playerName && nameKey(name) === nameKey(playerName);
+      const r = await startUploadFor(
+        name,
+        Number.isFinite(ageNum) && ageNum > 0 ? Math.floor(ageNum) : undefined,
+        pSex || undefined,
+        same,
+      );
+      setUploadPlayer({ id: r.playerId || (same ? uploadPlayer?.id : undefined), name });
+      // 動画の年齢区分も年齢から決めておく（子供 = 小学生以下）
+      if (Number.isFinite(ageNum) && ageNum > 0) setAgeCategory(ageNum <= 12 ? 'child' : 'adult');
+      setMental(loadMental12());
+      setKokoro(loadKokoro52());
+      setFitness(loadFitness());
+      setCardsKey((k) => k + 1);
+      const found = [r.mental && '心', r.fitness && '体'].filter(Boolean).join('・');
+      toast({
+        title: r.registered ? `${name} さんを選手管理に登録しました` : `${name} さんで進めます`,
+        description: found ? `サーバーにあった${found}の結果を入れました。` : undefined,
+      });
+      setStep(1);
+    } catch (e: any) {
+      toast({ title: '選手を登録できませんでした', description: e?.message, variant: 'destructive' });
+    }
+    setRegistering(false);
+  };
+
   const unselectPlayer = () => {
     unselectUploadPlayer();
     setUploadPlayer(null);
+    setPName('');
     setMental(null);
     setKokoro(null);
     setFitness(null);
     setCardsKey((k) => k + 1);
+    setStep(0);
     toast({ title: '選手の選択を外しました', description: 'その選手の心・体の結果も外しました。' });
   };
 
@@ -93,13 +150,8 @@ export default function VideoUpload() {
     setMental(a);
     if (!a) return;
     if (analyzing) return;
-    if (videos.length === 0) {
-      toast({
-        title: 'メンタルチェックを取り込みました',
-        description: '動画を追加すると、この回答を使って分析します。',
-      });
-      return;
-    }
+    // 動画がまだ無いとき（手順の途中）は、回答を覚えるだけ。お知らせはカードが出す
+    if (videos.length === 0) return;
     startAnalysis(a);
   };
 
@@ -274,8 +326,142 @@ export default function VideoUpload() {
     setTargets({});
   };
 
+  const fitnessDone = !!evaluateEntry(fitness)?.complete;
+  const STEPS = [
+    { label: '選手', done: !!playerName },
+    { label: '心', done: !!kokoro && !!mental },
+    { label: '体', done: fitnessDone },
+    { label: '動画', done: false },
+  ];
+
+  // 進み具合。終わった手順と今の手順には戻れる
+  const stepper = (
+    <ol className="mb-3 grid grid-cols-4 gap-1">
+      {STEPS.map((st, i) => {
+        const can = i === 0 || !!playerName;
+        const now = step === i;
+        return (
+          <li key={st.label}>
+            <button type="button" disabled={!can || analyzing} onClick={() => setStep(i)}
+                    className={`w-full min-h-10 rounded-lg border px-1 py-1.5 text-xs flex items-center justify-center gap-1 transition-colors ${
+                      now ? 'bg-brand-600 text-white border-brand-600 font-semibold'
+                        : st.done ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        : 'bg-white text-stone-500 border-stone-200'} disabled:opacity-50`}>
+              {st.done && !now ? <Check className="h-3.5 w-3.5 shrink-0" /> : <span>{i + 1}.</span>}
+              <span className="truncate">{st.label}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+
+  // 動画の画面に出す、心・体の入り具合。押すとその手順に戻る
+  const shinTaiStatus = (
+    <div className="grid grid-cols-2 gap-2 text-xs">
+      <button type="button" onClick={() => setStep(1)} disabled={analyzing}
+              className={`min-h-10 rounded-lg border px-2 py-1.5 text-left ${kokoro || mental ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+        心: {kokoro ? `52問 ${kokoro.pct}点` : '52問 未'}・{mental ? '12項目 済' : '12項目 未'}
+      </button>
+      <button type="button" onClick={() => setStep(2)} disabled={analyzing}
+              className={`min-h-10 rounded-lg border px-2 py-1.5 text-left ${fitnessDone ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+        体: {fitnessDone ? `新体力テスト 総合${evaluateEntry(fitness)?.grade}` : fitness ? '入力途中' : '未入力'}
+      </button>
+    </div>
+  );
+
+  const stepNav = (next: string, nextDone: boolean) => (
+    <div className="flex gap-2 mt-3">
+      <Button variant="outline" onClick={() => setStep((n) => n - 1)} className="min-h-11 gap-1">
+        <ChevronLeft className="h-4 w-4" />戻る
+      </Button>
+      <Button onClick={() => setStep((n) => n + 1)}
+              className={`min-h-11 flex-1 gap-1 whitespace-normal ${nextDone ? 'bg-brand-600 hover:bg-brand-700' : ''}`}
+              variant={nextDone ? 'default' : 'outline'}>
+        {nextDone ? `次へ（${next}）` : `あとで答えて次へ（${next}）`}<ChevronRight className="h-4 w-4 shrink-0" />
+      </Button>
+    </div>
+  );
+
+  // 選手・心・体の手順。動画の画面より前に出す
+  if (step < 3) {
+    return (
+      <div className="max-w-xl w-full mx-auto">
+        <div className="mb-3">
+          <h1 className="text-xl font-bold text-stone-900">動画アップロード</h1>
+          <p className="text-stone-500 text-sm md:text-xs">選手 → 心 → 体 → 動画 の順に進みます。</p>
+        </div>
+        {stepper}
+
+        {playerName && step > 0 && (
+          <div className="mb-3 flex items-center gap-2 rounded-lg bg-brand-50 border border-brand-100 px-3 py-2 text-sm">
+            <span className="flex-1 min-w-0 text-stone-700 truncate">選手: <b>{playerName}</b> さん</span>
+            <Button variant="outline" size="sm" onClick={unselectPlayer} className="gap-1 shrink-0">
+              <X className="h-4 w-4" /> 選手を変える
+            </Button>
+          </div>
+        )}
+
+        {step === 0 && (
+          <section className="bg-white rounded-xl border border-stone-100 p-4">
+            <h2 className="text-sm font-semibold text-stone-900 mb-1">1. 選手を決める</h2>
+            <p className="text-sm md:text-xs text-stone-500 mb-3">
+              選手管理にまだいない人は、自動で登録します。年齢・性別は新体力テストの採点に使います。
+            </p>
+            <div className="space-y-3">
+              <label className="block text-sm md:text-xs text-stone-600">名前（必須）
+                <Input value={pName} onChange={(e) => setPName(e.target.value)}
+                       onKeyDown={(e) => { if (e.key === 'Enter') submitPlayer(); }}
+                       placeholder="例）剣道 太郎" className="h-11 mt-0.5 text-base" autoFocus />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="text-sm md:text-xs text-stone-600">年齢（4月1日時点）
+                  <Input type="number" inputMode="numeric" min={6} max={99} value={pAge}
+                         onChange={(e) => setPAge(e.target.value)} placeholder="例 13" className="h-11 mt-0.5 text-base" />
+                </label>
+                <div className="text-sm md:text-xs text-stone-600">性別
+                  <div className="flex gap-1 mt-0.5">
+                    {(['male', 'female'] as const).map((sx) => (
+                      <button key={sx} type="button" onClick={() => setPSex(sx)}
+                              className={`flex-1 h-11 rounded-md border text-sm ${pSex === sx ? 'bg-brand-600 text-white border-brand-600' : 'bg-white border-stone-200 text-stone-600'}`}>
+                        {sx === 'male' ? '男子' : '女子'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <Button onClick={submitPlayer} disabled={registering || !pName.trim()}
+                      className="min-h-12 w-full gap-1 whitespace-normal bg-brand-600 hover:bg-brand-700" size="lg">
+                {registering ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                次へ（心の自己チェック）<ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
+          </section>
+        )}
+
+        {step === 1 && (
+          <section>
+            <h2 className="text-sm font-semibold text-stone-900 mb-2">2. 心 — 52問の自己チェックと、メンタル12項目</h2>
+            <MentalCheckCard key={`m${cardsKey}`} flow playerName={playerName}
+                             onChange={handleMentalChange} onKokoro={setKokoro} />
+            {stepNav('体', !!kokoro && !!mental)}
+          </section>
+        )}
+
+        {step === 2 && (
+          <section>
+            <h2 className="text-sm font-semibold text-stone-900 mb-2">3. 体 — 新体力テストの記録</h2>
+            <FitnessTestCard key={`f${cardsKey}`} playerName={playerName} onChange={setFitness} />
+            {stepNav('動画', fitnessDone)}
+          </section>
+        )}
+      </div>
+    );
+  }
+
   return (<>
     {usePhoneLayout && <div className="phone-mobile-only mx-auto max-w-md space-y-5 md:hidden">
+      <div>{stepper}{shinTaiStatus}</div>
       <div className="flex items-start justify-between px-1">
         {['動画選択', '確認', '結果'].map((label, index) => { const step = index + 1; return <React.Fragment key={label}><div className="flex w-16 flex-col items-center gap-1 text-center"><span className={`grid h-8 w-8 place-items-center rounded-full text-sm font-bold ${mobileStep === step ? 'bg-[#1b2d4f] text-white' : mobileStep > step ? 'bg-[#b8913a] text-white' : 'bg-stone-200 text-stone-500'}`}>{step}</span><span className={`text-[12px] font-semibold ${mobileStep === step ? 'text-[#1b2d4f]' : 'text-stone-500'}`}>{label}</span></div>{step < 3 && <span className={`mt-4 h-px flex-1 ${mobileStep > step ? 'bg-[#b8913a]' : 'bg-stone-300'}`} />}</React.Fragment>; })}
       </div>
@@ -316,11 +502,12 @@ export default function VideoUpload() {
         <h1 className="text-xl font-bold text-stone-900">動画アップロード</h1>
         <p className="text-stone-500 text-xs">動画から骨格を抽出し、ブラウザ内でAIが心技体を分析します（動画はこの端末内に保存）</p>
       </div>
+      {stepper}
 
       {playerName && (
         <div className="mb-3 flex items-center gap-2 rounded-lg bg-brand-50 border border-brand-100 px-3 py-2 text-sm">
           <span className="flex-1 text-stone-700">
-            選手: <b>{playerName}</b> さん — 心・体のサイトの結果を入れてあります。動画を追加して分析してください。
+            選手: <b>{playerName}</b> さん — 動画を追加して分析してください。
           </span>
           <Button variant="outline" size="sm" onClick={unselectPlayer} disabled={analyzing} className="gap-1 shrink-0">
             <X className="h-4 w-4" /> 選択を外す
@@ -359,8 +546,7 @@ export default function VideoUpload() {
 
           <div className="hidden space-y-3 md:block">
             <PoseModelSelector />
-            <MentalCheckCard key={`desktop-m${cardsKey}`} onChange={handleMentalChange} onKokoro={setKokoro} />
-            <FitnessTestCard key={`desktop-f${cardsKey}`} onChange={setFitness} />
+            {shinTaiStatus}
           </div>
 
           <label className="border-2 border-dashed border-stone-200 rounded-xl flex items-center justify-center gap-3 cursor-pointer hover:border-brand-300 hover:bg-brand-50/30 transition-all py-10 flex-shrink-0">
@@ -461,8 +647,6 @@ export default function VideoUpload() {
           </summary>
           <div className="space-y-3 border-t border-stone-100 p-4">
             <PoseModelSelector />
-            <MentalCheckCard key={`m${cardsKey}`} onChange={handleMentalChange} onKokoro={setKokoro} />
-            <FitnessTestCard key={`f${cardsKey}`} onChange={setFitness} />
             <div className="text-sm text-stone-500 leading-relaxed">
               ※ 動画はサーバーに送信されず、この端末（ブラウザ）内だけで処理・保存されます。<br />
               ※ ログインすると分析結果（スコアや選手情報）がアカウントに保存され、ご家族と、管理者・担当のスタッフが見られます。<br />

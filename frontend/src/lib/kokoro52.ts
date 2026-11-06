@@ -126,6 +126,22 @@ export function onKokoro52Saved(fn: (a: Kokoro52Answer) => void): () => void {
   return () => window.removeEventListener('storage', h);
 }
 
+/**
+ * 記録シート（kokoro.html / karada.html）を別のタブで送ると、受検コードを知らせてくる。
+ * kind は 'mental'（心）か 'fitness'（体）。コードを手で打たずに取り込むために使う。
+ */
+export function onIntakeCode(kind: 'mental' | 'fitness', fn: (code: string) => void): () => void {
+  const h = (e: StorageEvent) => {
+    if (e.key !== 'kendo_intake_code' || !e.newValue) return;
+    try {
+      const v = JSON.parse(e.newValue);
+      if (v?.kind === kind && typeof v.code === 'string') fn(v.code);
+    } catch { /* 壊れた値は無視する */ }
+  };
+  window.addEventListener('storage', h);
+  return () => window.removeEventListener('storage', h);
+}
+
 /** いちばん高い領域・低い領域（百分率で比べる） */
 export function highLow(a: Kokoro52Answer): { high: Kokoro52Area | null; low: Kokoro52Area | null } {
   const sorted = [...a.areas].sort((x, y) => y.pct - x.pct);

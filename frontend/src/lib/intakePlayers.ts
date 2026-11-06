@@ -8,7 +8,8 @@
 // 受検コードは使わない。一覧はログインした人に見える選手の分だけを受け取る。
 import type { Player } from './types';
 import { authorizationHeaders, handleAuthExpired } from './api';
-import { savePlayer } from './store';
+import { savePlayer, listPlayers } from './store';
+import { isDemoId } from './demoSeed';
 import { saveKokoro52, clearKokoro52, type Kokoro52Answer } from './kokoro52';
 import { entryFromGas, saveFitness, clearFitness } from './fitnessStore';
 import { clearMental12 } from './mental12';
@@ -168,4 +169,56 @@ export function unselectUploadPlayer(): void {
   clearMental12();
   clearKokoro52();
   clearFitness();
+}
+
+/** 記録シート（kokoro.html / karada.html）に名前・年齢・性別を先に入れておくための控え */
+const PREFILL_KEY = 'kendo_intake_prefill';
+
+/**
+ * 動画アップロードの最初の手順。選手を決めて、まだ選手管理に無ければ自動で登録する。
+ * サーバーにその人の心・体の結果があれば、この端末に入れる（無ければ前の人の結果を消す）。
+ */
+export async function startUploadFor(
+  name: string, age?: number, sex?: 'male' | 'female',
+  /** 同じ選手のまま進めるとき true。この端末に入っている心・体はそのまま使う */
+  keepLocal = false,
+): Promise<{ registered: boolean; playerId?: string; mental: boolean; fitness: boolean }> {
+  const clean = name.trim();
+  // 選手管理に無ければ登録する（同じ名前の人がいれば、空いている年齢・性別だけ足す）
+  const players = await listPlayers();
+  const k = nameKey(clean);
+  const found = players.find((p) => nameKey(p.name) === k && !isDemoId(p.id));
+  let registered = false;
+  let playerId = found?.id;
+  if (!found) {
+    const row: Partial<Player> = { name: clean };
+    if (age) row.age = age;
+    if (sex) row.gender = sex;
+    playerId = (await savePlayer(row))?.id;
+    unhideIntakeName(clean);
+    registered = true;
+  } else if ((age && !found.age) || (sex && !found.gender)) {
+    await savePlayer({ id: found.id, ...(age && !found.age ? { age } : {}), ...(sex && !found.gender ? { gender: sex } : {}) });
+  }
+
+  // その人の結果をサーバーから探す（つながらなくても先へ進める）
+  let got = { mental: false, fitness: false };
+  if (keepLocal) {
+    try { sessionStorage.setItem(CURRENT_KEY, JSON.stringify({ id: playerId || undefined, name: clean })); } catch { /* 名前の表示が出ないだけ */ }
+  } else {
+    let ip: IntakePlayer | null = null;
+    try { ip = findIntake(await fetchIntakePlayers(), clean); } catch { /* 結果なしとして進む */ }
+    got = prepareUploadFor(clean, ip, playerId);
+  }
+
+  try { localStorage.setItem(PREFILL_KEY, JSON.stringify({ name: clean, age: age ?? null, sex: sex ?? null })); } catch { /* 手で入れてもらう */ }
+  return { registered, playerId, ...got };
+}
+
+/** 最初の手順で入れた年齢・性別（体のカードに先に入れておくため） */
+export function loadUploadPrefill(): { name: string; age: number | null; sex: 'male' | 'female' | null } | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(PREFILL_KEY) || 'null');
+    return v && typeof v.name === 'string' ? v : null;
+  } catch { return null; }
 }

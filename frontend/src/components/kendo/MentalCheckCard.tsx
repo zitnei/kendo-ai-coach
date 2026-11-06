@@ -8,7 +8,7 @@
 //   2. その場で12項目を 1〜5 で答える（フォームを使わない場合の控え）
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ClipboardList, ExternalLink, Check, Upload, Pencil, X, FolderOpen, Loader2,
+  ClipboardList, ExternalLink, Check, Upload, Pencil, FolderOpen, Loader2, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,15 +23,19 @@ import type { Mental12Answer } from '@/lib/mental12';
 
 import {
   loadKokoro52, clearKokoro52, saveKokoro52, onKokoro52Saved,
-  KOKORO_CHECK_PAGE, KOKORO_GAS_URL, fetchByCode,
+  KOKORO_CHECK_PAGE, KOKORO_GAS_URL, fetchByCode, onIntakeCode,
   type Kokoro52Answer,
 } from '@/lib/kokoro52';
 
 const SCALE = [1, 2, 3, 4, 5];
 
-export default function MentalCheckCard({ onChange, onKokoro }: {
+export default function MentalCheckCard({ onChange, onKokoro, playerName, flow }: {
   onChange?: (a: Mental12Answer | null) => void;
   onKokoro?: (a: Kokoro52Answer | null) => void;
+  /** 手順の最初に決めた選手名（12問の名前に使う） */
+  playerName?: string;
+  /** アップロードの手順の中で使うとき。52問のあと、12問をそのまま並べて出す */
+  flow?: boolean;
 }) {
   const { toast } = useToast();
   const [answer, setAnswer] = useState<Mental12Answer | null>(() => loadMental12());
@@ -42,10 +46,12 @@ export default function MentalCheckCard({ onChange, onKokoro }: {
   const [editUrl, setEditUrl] = useState(false);
   const [manual, setManual] = useState(false);
   const [draft, setDraft] = useState<Record<string, number>>({});
-  const [name, setName] = useState('');
+  const [name, setName] = useState(playerName || '');
   const [sheetUrl, setSheetUrl] = useState(() => loadSheetUrl());
   const [editSheet, setEditSheet] = useState(false);
   const [fetching, setFetching] = useState(false);
+  const [showMore, setShowMore] = useState(false);
+  const [showAbout, setShowAbout] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const apply = (a: Mental12Answer | null) => {
@@ -85,10 +91,10 @@ export default function MentalCheckCard({ onChange, onKokoro }: {
   }), []);
 
   /** GASのページで答えたあと、受検コードで結果を取り込む */
-  const importByCode = async () => {
+  const importByCode = async (c: string = code) => {
     setLoadingCode(true);
     try {
-      const r = await fetchByCode(code);
+      const r = await fetchByCode(c);
       if (!r.mental) throw new Error('そのコードには、心の回答が入っていませんでした。');
       saveKokoro52(r.mental);
       setKokoro(r.mental);
@@ -107,6 +113,11 @@ export default function MentalCheckCard({ onChange, onKokoro }: {
     }
     setLoadingCode(false);
   };
+
+  // 52問のページを別のタブで送ったら、受検コードを打たなくても自動で取り込む
+  const importRef = useRef(importByCode);
+  importRef.current = importByCode;
+  useEffect(() => onIntakeCode('mental', (c) => importRef.current(c)), []);
 
   const openGasPage = () => {
     const w = window.open(KOKORO_GAS_URL, 'kendo-kokoro-gas');
@@ -196,43 +207,52 @@ export default function MentalCheckCard({ onChange, onKokoro }: {
     <div className="rounded-xl border border-stone-200 bg-stone-50/60 p-3">
       <div className="flex items-center gap-2 mb-2">
         <ClipboardList className="h-4 w-4 text-brand-600" />
-        <span className="text-sm font-semibold text-stone-900">メンタルチェックリスト（12項目）</span>
+        <span className="text-sm font-semibold text-stone-900">心の自己チェック</span>
         {(kokoro || answer) && (
-          <span className="ml-auto inline-flex items-center gap-1 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5">
-            <Check className="h-3 w-3" />
-            {kokoro ? `${kokoro.name}・52問 ${kokoro.pct}点` : answer!.name}
+          <span className="ml-auto inline-flex items-center gap-1 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5 min-w-0">
+            <Check className="h-3 w-3 shrink-0" />
+            <span className="truncate">{kokoro ? `${kokoro.name}・${kokoro.pct}点` : answer!.name}</span>
           </span>
         )}
       </div>
 
       <p className="text-xs text-stone-500 leading-relaxed mb-2">
-        心の状態は映像からは測れません（面をつけていて視線が見えないため）。
-        本人か指導者に答えていただくと、映像から分かったことと並べて講評します。
-        答えが無い項目は「判定不能」と表示します。<br />
-        <span className="text-stone-600">回答を取り込むと、そのまま骨格分析が始まります（動画を追加してある場合）。</span><br />
-        52問の自己チェックは、質問も領域も剣道AIコーチが独自に作ったものです（市販の検査は使っていません）。
-        Googleフォームと「その場で答える」は1項目1問の簡易版です。
+        心の状態は映像から測れないので、本人に答えてもらい、映像の分析と並べて講評します。
+        <button type="button" className="ml-1 text-brand-700 hover:underline"
+                onClick={() => setShowAbout((v) => !v)}>
+          {showAbout ? 'とじる' : 'くわしく'}
+        </button>
       </p>
+      {showAbout && (
+        <p className="text-[11px] text-stone-500 leading-relaxed mb-2 rounded-md bg-white border border-stone-100 p-2">
+          面をつけていて視線が見えないため、心の状態は映像からは測れません。答えが無い項目は「判定不能」と表示します。
+          回答を取り込むと、そのまま骨格分析が始まります（動画を追加してある場合）。
+          52問の自己チェックは、質問も領域も剣道AIコーチが独自に作ったものです（市販の検査は使っていません）。
+          「その他の取り込み方」にあるGoogleフォームと「その場で答える」は、1項目1問（12問）の簡易版です。
+        </p>
+      )}
 
-      <Button size="sm" className="gap-1 w-full mb-2" onClick={openGasPage}>
-        <ExternalLink className="h-3.5 w-3.5" />心の自己チェック（52問）を開く — 記録に残る
+      {flow && <p className="text-xs font-semibold text-stone-800 mb-1">① 心の自己チェック（52問）</p>}
+      <Button size="sm" className="gap-1 w-full mb-1" onClick={openGasPage}>
+        <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+        <span className="truncate">{kokoro ? 'もう一度答える' : '心の自己チェックを始める'}</span>
       </Button>
+      <p className="text-[11px] text-stone-500 mb-2">
+        52問・約7分。別のタブで開き、「送る」を押すとここに自動で取り込まれます。
+        {loadingCode && <span className="ml-1 text-brand-700">取り込み中…</span>}
+      </p>
 
       <div className="flex gap-2 mb-2">
         <Input
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
           onKeyDown={(e) => { if (e.key === 'Enter' && code.trim()) importByCode(); }}
-          placeholder="受検コード（例：4PNSRE）"
-          className="h-8 text-xs" />
-        <Button size="sm" onClick={importByCode} disabled={!code.trim() || loadingCode}>
+          placeholder="別の端末なら 受検コード"
+          className="h-8 text-xs min-w-0" />
+        <Button size="sm" onClick={() => importByCode()} disabled={!code.trim() || loadingCode}>
           {loadingCode ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : '取り込む'}
         </Button>
       </div>
-
-      <Button variant="outline" size="sm" className="gap-1 w-full mb-2" onClick={openCheckPage}>
-        <ClipboardList className="h-3.5 w-3.5" />この端末だけで答える（記録に残さない）
-      </Button>
 
       {kokoro && (
         <div className="mb-2 rounded-lg border border-emerald-200 bg-emerald-50/60 p-2 text-xs text-stone-700">
@@ -251,11 +271,31 @@ export default function MentalCheckCard({ onChange, onKokoro }: {
         </div>
       )}
 
+      {answer && (flow || !kokoro) && (
+        <div className="mb-2 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/60 p-2 text-xs text-stone-700">
+          <span className="flex-1 min-w-0 truncate">{answer.name}：12問の簡易版を取り込み済み</span>
+          <button type="button" className="text-stone-500 hover:underline shrink-0" onClick={() => apply(null)}>
+            消す
+          </button>
+        </div>
+      )}
+
+      <button type="button" onClick={() => setShowMore((v) => !v)}
+              className="w-full flex items-center gap-1 text-xs text-stone-600 hover:text-stone-900 py-1">
+        {showMore ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+        {flow ? 'その他の取り込み方（記録に残さない・Googleフォーム・CSV）' : 'その他の取り込み方（記録に残さない・Googleフォーム・CSV・12問の簡易版）'}
+      </button>
+
+      {showMore && (<div className="mt-1 space-y-2">
+      <Button variant="outline" size="sm" className="gap-1 w-full" onClick={openCheckPage}>
+        <ClipboardList className="h-3.5 w-3.5 shrink-0" /><span className="truncate">記録に残さずに答える</span>
+      </Button>
+
       {!editUrl && formUrl ? (
         <div className="flex gap-2">
-          <Button asChild variant="outline" size="sm" className="gap-1 flex-1">
+          <Button asChild variant="outline" size="sm" className="gap-1 flex-1 min-w-0">
             <a href={formUrl} target="_blank" rel="noreferrer">
-              <ExternalLink className="h-3.5 w-3.5" />Googleフォーム（12問の簡易版）
+              <ExternalLink className="h-3.5 w-3.5" />Googleフォーム（12問）
             </a>
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setEditUrl(true)} title="フォームのリンクを変更">
@@ -273,16 +313,16 @@ export default function MentalCheckCard({ onChange, onKokoro }: {
         </div>
       )}
 
-      <div className="flex gap-2 mt-2">
+      <div className="flex gap-2">
         {isFetchableCsv(sheetUrl) ? (
-          <Button variant="outline" size="sm" className="gap-1 flex-1"
+          <Button variant="outline" size="sm" className="gap-1 flex-1 min-w-0"
                   onClick={fetchFromSheet} disabled={fetching}>
             {fetching ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       : <FolderOpen className="h-3.5 w-3.5" />}
             共有ドライブから取り込む
           </Button>
         ) : (
-          <Button asChild variant="outline" size="sm" className="gap-1 flex-1">
+          <Button asChild variant="outline" size="sm" className="gap-1 flex-1 min-w-0">
             <a href={sheetUrl} target="_blank" rel="noreferrer">
               <FolderOpen className="h-3.5 w-3.5" />回答（共有ドライブ）を開く
             </a>
@@ -295,7 +335,7 @@ export default function MentalCheckCard({ onChange, onKokoro }: {
       </div>
 
       {editSheet && (
-        <div className="mt-2">
+        <div>
           <div className="flex gap-2">
             <Input
               value={sheetUrl}
@@ -312,28 +352,31 @@ export default function MentalCheckCard({ onChange, onKokoro }: {
         </div>
       )}
 
-      <div className="flex gap-2 mt-2">
-        <Button variant="outline" size="sm" className="gap-1 flex-1" onClick={() => fileRef.current?.click()}>
-          <Upload className="h-3.5 w-3.5" />回答（CSV）を取り込む
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="outline" size="sm" className="gap-1 min-w-0" onClick={() => fileRef.current?.click()}>
+          <Upload className="h-3.5 w-3.5 shrink-0" /><span className="truncate">CSV取り込み</span>
         </Button>
         <input ref={fileRef} type="file" accept=".csv,text/csv" onChange={handleCsv} className="hidden" />
-        <Button variant="outline" size="sm" className="flex-1" onClick={() => setManual((v) => !v)}>
-          その場で答える
-        </Button>
-        {answer && (
-          <Button variant="ghost" size="sm" onClick={() => apply(null)} title="取り込んだ回答を消す">
-            <X className="h-3.5 w-3.5" />
+        {!flow && (
+          <Button variant="outline" size="sm" className="min-w-0" onClick={() => setManual((v) => !v)}>
+            <span className="truncate">その場で12問</span>
           </Button>
         )}
       </div>
+      </div>)}
 
-      {manual && (
+      {((showMore && manual && !flow) || (flow && !answer)) && (
         <div className="mt-3 border-t border-stone-200 pt-3">
-          <Input
+          {flow && (
+            <p className="text-xs font-semibold text-stone-800 mb-1">
+              ② メンタル12項目（1〜5で答える・約1分）
+            </p>
+          )}
+          {!(flow && playerName) && <Input
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="選手名"
-            className="h-8 text-xs mb-2" />
+            className="h-8 text-xs mb-2" />}
           <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
             {MENTAL12_DEF.map((d) => (
               <div key={d.key} className="flex items-center gap-2">

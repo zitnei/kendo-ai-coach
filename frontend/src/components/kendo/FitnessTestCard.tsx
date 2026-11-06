@@ -3,7 +3,7 @@
 // 測ったままの記録を入れると、要項の決まり（よい方・平均・切り上げ等）で1つにまとめ、
 // 文部科学省の項目別得点表で採点して、合計と総合評価（A〜E）をその場で出す。
 // 体の点数はこの結果から出す（骨格から体力は測らない）。
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Check, ChevronDown, ChevronUp, ExternalLink, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,7 +16,8 @@ import {
   FITNESS_GAS_URL, entryFromGas,
   type FitnessEntry, type FitnessRaw,
 } from '@/lib/fitnessStore';
-import { fetchByCode } from '@/lib/kokoro52';
+import { fetchByCode, onIntakeCode } from '@/lib/kokoro52';
+import { loadUploadPrefill, nameKey } from '@/lib/intakePlayers';
 
 type Field = { k: keyof FitnessRaw; ph: string; step?: string };
 
@@ -43,14 +44,24 @@ const GRADE_COLOR: Record<string, string> = {
   A: 'bg-emerald-600', B: 'bg-lime-600', C: 'bg-amber-500', D: 'bg-orange-600', E: 'bg-red-600',
 };
 
-export default function FitnessTestCard({ onChange }: { onChange?: (e: FitnessEntry | null) => void }) {
+export default function FitnessTestCard({ onChange, playerName }: {
+  onChange?: (e: FitnessEntry | null) => void;
+  /** 手順の最初に決めた選手名 */
+  playerName?: string;
+}) {
   const saved = useMemo(() => loadFitness(), []);
+  // 手順の最初に入れた名前・年齢・性別があれば、それを先に入れておく
+  const pre = useMemo(() => {
+    if (saved || !playerName) return null;
+    const p = loadUploadPrefill();
+    return p && nameKey(p.name) === nameKey(playerName) ? p : { name: playerName, age: null, sex: null };
+  }, [saved, playerName]);
   const [open, setOpen] = useState(!saved);
-  const [sex, setSex] = useState<Sex>(saved?.sex ?? 'male');
-  const [age, setAge] = useState<string>(saved ? String(saved.age) : '');
+  const [sex, setSex] = useState<Sex>(saved?.sex ?? pre?.sex ?? 'male');
+  const [age, setAge] = useState<string>(saved ? String(saved.age) : pre?.age ? String(pre.age) : '');
   const [cardio, setCardio] = useState<CardioChoice>(saved?.cardio ?? 'shuttle');
   const [measuredOn, setMeasuredOn] = useState(saved?.measuredOn ?? '');
-  const [name, setName] = useState(saved?.name ?? '');
+  const [name, setName] = useState(saved?.name ?? pre?.name ?? '');
   const [raw, setRaw] = useState<FitnessRaw>(saved?.raw ?? EMPTY_RAW);
   const [current, setCurrent] = useState<FitnessEntry | null>(saved);
   const [code, setCode] = useState('');
@@ -80,11 +91,11 @@ export default function FitnessTestCard({ onChange }: { onChange?: (e: FitnessEn
   };
 
   /** GASの記録シートで送ったあと、受検コードで記録を取り込む */
-  const importByCode = async () => {
+  const importByCode = async (c: string = code) => {
     setLoadingCode(true);
     setCodeMsg(null);
     try {
-      const r = await fetchByCode(code);
+      const r = await fetchByCode(c);
       const e = entryFromGas(r.fitness);
       if (!e) throw new Error('そのコードには、体（新体力テスト）の記録が入っていませんでした。');
       saveFitness(e);
@@ -103,6 +114,11 @@ export default function FitnessTestCard({ onChange }: { onChange?: (e: FitnessEn
     }
     setLoadingCode(false);
   };
+
+  // 記録シートを別のタブで送ったら、受検コードを打たなくても自動で取り込む
+  const importRef = useRef(importByCode);
+  importRef.current = importByCode;
+  useEffect(() => onIntakeCode('fitness', (c) => importRef.current(c)), []);
 
   const remove = () => {
     clearFitness();
@@ -133,15 +149,19 @@ export default function FitnessTestCard({ onChange }: { onChange?: (e: FitnessEn
       <div className="mt-2 space-y-2">
         <Button asChild size="sm" className="gap-1 w-full bg-[#5f6a3c] hover:bg-[#4d5731]">
           <a href={FITNESS_GAS_URL} target="_blank" rel="noreferrer">
-            <ExternalLink className="h-3.5 w-3.5" />新体力テストの記録シートを開く — 記録に残る
+            <ExternalLink className="h-3.5 w-3.5 shrink-0" /><span className="truncate">記録シートで入れる（記録に残る）</span>
           </a>
         </Button>
+        <p className="text-[11px] text-stone-500 leading-relaxed">
+          記録シートで「送る」を押すと、ここに自動で取り込まれます。
+          {loadingCode && <span className="ml-1 text-brand-700">取り込み中…</span>}
+        </p>
         <div className="flex gap-2">
           <Input value={code}
                  onChange={(e) => setCode(e.target.value.toUpperCase())}
                  onKeyDown={(e) => { if (e.key === 'Enter' && code.trim()) importByCode(); }}
-                 placeholder="受検コード（例：5JMDUT）" className="h-8 text-xs" />
-          <Button size="sm" onClick={importByCode} disabled={!code.trim() || loadingCode}>
+                 placeholder="別の端末なら 受検コード" className="h-8 text-xs min-w-0" />
+          <Button size="sm" onClick={() => importByCode()} disabled={!code.trim() || loadingCode}>
             {loadingCode ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : '取り込む'}
           </Button>
         </div>

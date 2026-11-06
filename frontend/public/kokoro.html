@@ -378,7 +378,7 @@ footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color
       <div id="gasResult" style="display:none;margin-top:12px">
         <p style="margin:0 0 6px">受検コード：<b id="gasCode" style="font-size:1.4em;letter-spacing:.08em"></b></p>
         <p style="margin:0 0 10px;font-size:.9em;color:#555">
-          この結果は、剣道AIコーチの「選手管理」に名前で自動的に出ます（コードは控えです）。
+          この結果は、剣道AIコーチの「選手管理」に名前で自動的に出ます（コードは控えです）。<br>アップロード画面を別のタブで開いていれば、そちらにも自動で取り込まれます。
         </p>
         <div id="gasComments"></div>
       </div>
@@ -800,6 +800,10 @@ window.showResult = function(res, name){
           var res = (b && b.ok && b.code)
             ? {ok:true, code:b.code, comments:b.comments || {}}
             : {ok:false, error:(b && b.error) || "本体に保存できませんでした。"};
+          if(res.ok){
+            // 開いているアップロード画面へ受検コードを知らせる（同じサイトの別タブなら自動で取り込まれる）
+            try{ localStorage.setItem("kendo_intake_code", JSON.stringify({code: res.code, kind: KIND, at: Date.now()})); }catch(e){}
+          }
           if(res.ok && SHEET){
             // 記録用スプレッドシートへは受検コードだけ知らせる（GAS がサーバーから本物の結果を取り出して書く）
             try{
@@ -817,6 +821,21 @@ window.showResult = function(res, name){
   window.google = {script: {run: runner(null, null)}};
 })();
 
+})();
+</script>
+<script>
+/* アプリの手順の最初に入れた選手名・年齢・性別を、空いている欄に先に入れる */
+(function(){
+  try{
+    var p = JSON.parse(localStorage.getItem('kendo_intake_prefill') || 'null');
+    if(!p || !p.name) return;
+    var n = document.getElementById('name');
+    if(n && !n.value){ n.value = p.name; n.dispatchEvent(new Event('input', {bubbles:true})); }
+    var s = document.getElementById('sex');
+    if(s && p.sex){ s.value = p.sex; s.dispatchEvent(new Event('change', {bubbles:true})); }
+    var a = document.getElementById('age');
+    if(a && p.age){ a.value = p.age; a.dispatchEvent(new Event('input', {bubbles:true})); }
+  }catch(e){}
 })();
 </script>
 </body>
