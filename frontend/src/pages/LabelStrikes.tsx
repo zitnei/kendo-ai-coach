@@ -18,7 +18,7 @@ import CompletenessChecklist from '@/components/labeling/CompletenessChecklist';
 import {
   newStrikeLabels, parseStrikeLabels, loadDraft, saveDraft, saveExport, exportName, mergeSpans, spansTotal,
   stem, safeName, detailSummary, type StrikeLabels, type StrikeMark, type Side, type Span, type DetailField,
-  type SemeMark, type PositionLabels, parsePositionLabels, DETAIL_FIELDS,
+  type SemeMark, type TsubaSpan, TSUBA_END, type PositionLabels, parsePositionLabels, DETAIL_FIELDS,
 } from '@/lib/labeling';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
@@ -191,6 +191,35 @@ export default function LabelStrikes() {
     const m: SemeMark = { t_start: Math.round(p.time() * 1000) / 1000, by, type: 'kensaki', result: 'unsure' };
     setData(d => d ? { ...d, seme: [...(d.seme || []), m] } : d); setSemeSel(m); setSel(null);
   }, []);
+  // つばぜり合い: 5 で始まり、もう一度 5 で終わり
+  const tsubaOpen = (data?.tsuba || []).find((x) => x.t_end == null) || null;
+  const [tsubaSel, setTsubaSel] = useState<TsubaSpan | null>(null);
+  const toggleTsuba = useCallback(() => {
+    const p = player.current; if (!p) return;
+    const t = Math.round(p.time() * 1000) / 1000;
+    setData((d) => {
+      if (!d) return d;
+      const list = d.tsuba || [];
+      const open = list.find((x) => x.t_end == null);
+      if (open) {
+        const done = { ...open, t_end: Math.max(t, open.t_start + 0.1) };
+        setTsubaSel(done); p.pause();
+        setMsg(`つばぜり合い ${open.t_start.toFixed(2)}〜${done.t_end.toFixed(2)}秒 を付けました。どう終わったかを選んでください`);
+        return { ...d, tsuba: list.map((x) => (x === open ? done : x)) };
+      }
+      const start: TsubaSpan = { t_start: t };
+      setTsubaSel(null);
+      setMsg(`つばぜり合いの始まり（${t.toFixed(2)}秒）。分かれたら、もう一度 5 を押してください`);
+      return { ...d, tsuba: [...list, start].sort((a, b) => a.t_start - b.t_start) };
+    });
+  }, []);
+  const setTsubaEnd = (end: TsubaSpan['end']) => {
+    if (!tsubaSel) return;
+    const next = { ...tsubaSel, end: tsubaSel.end === end ? undefined : end };
+    setData((d) => (d ? { ...d, tsuba: (d.tsuba || []).map((x) => (x === tsubaSel ? next : x)) } : d));
+    setTsubaSel(next);
+  };
+  const removeTsuba = (x: TsubaSpan) => { setData((d) => (d ? { ...d, tsuba: (d.tsuba || []).filter((y) => y !== x) } : d)); if (tsubaSel === x) setTsubaSel(null); };
   const setSeme = (patch: Partial<SemeMark>) => { if (!semeSel) return; const next={...semeSel,...patch}; setData(d=>d?{...d,seme:(d.seme||[]).map(x=>x===semeSel?next:x)}:d); setSemeSel(next); };
 
   const removeMark = (m: StrikeMark) => {
@@ -274,6 +303,7 @@ export default function LabelStrikes() {
       else if (k === '1') positions ? choosePerson('p1') : mark('L');
       else if (k === '2') positions ? choosePerson('p2') : mark('R');
       else if (k === '0' && sel) setDetail('attacker', 'unsure');
+      else if (k === '5') toggleTsuba();
       else if (k === '3') markSeme('p1');
       else if (k === '4') markSeme('p2');
       else if (k === '[') p.rate(.25);
@@ -292,7 +322,7 @@ export default function LabelStrikes() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [src, mark, markSeme, undo, removeNear, positions, choosePerson, sel, quickOpen, quickFields, quickIndex, closeQuickQuestions]);
+  }, [src, mark, markSeme, toggleTsuba, undo, removeNear, positions, choosePerson, sel, quickOpen, quickFields, quickIndex, closeQuickQuestions]);
 
   const importFile = async (f: File | undefined) => {
     if (!f || !src) return;
@@ -376,6 +406,7 @@ export default function LabelStrikes() {
           </div>
           <PoseVideo
             ref={player} src={src.videoUrl} skel={src.skel} marks={data.marks} reviewed={data.reviewed}
+            bands={(data.tsuba || []).map((x) => ({ a: x.t_start, b: x.t_end ?? (player.current?.time() ?? x.t_start), color: '#a855f7' }))}
             onSeen={(s) => seenBuf.current.push(s)} onReady={({ duration }) => setDur(duration)}
             showSkeleton={showSkeleton} positions={positions} onPersonClick={positions && !quickOpen ? choosePerson : undefined}
             fitViewport
@@ -453,6 +484,21 @@ export default function LabelStrikes() {
               </>;
             })()}
             {cands.length > 0 && candIdx < 0 && <p className="text-xs"><b>AIの候補は全部見ました</b>（打突 {cands.filter((x) => x.answer === 'L' || x.answer === 'R').length}・ちがう {cands.filter((x) => x.answer === 'no').length}・分からない {cands.filter((x) => x.answer === 'unsure').length}）。最後に動画を通して見て、AIが拾えなかった打突だけ足してください。</p>}
+          </div>
+          <div className="border rounded-lg p-2 space-y-1.5 text-sm">
+            <Button className={`w-full ${compactButton}`} style={{ background: tsubaOpen ? '#7e22ce' : undefined }} variant={tsubaOpen ? 'default' : 'outline'} onClick={toggleTsuba}>
+              <kbd>5</kbd>　{tsubaOpen ? `つばぜり合い 終わり（${tsubaOpen.t_start.toFixed(1)}秒から）` : 'つばぜり合い 始まり'}
+            </Button>
+            {tsubaSel && tsubaSel.t_end != null && <div className="space-y-1">
+              <p className="text-xs">どう終わった？（{tsubaSel.t_start.toFixed(1)}〜{tsubaSel.t_end.toFixed(1)}秒）</p>
+              <div className="flex flex-wrap gap-1">{TSUBA_END.map(([v, l]) => <Button key={v} className={compactButton} variant={tsubaSel.end === v ? 'default' : 'outline'} onClick={() => setTsubaEnd(v)}>{l}</Button>)}</div>
+            </div>}
+            {(data.tsuba || []).length > 0 && <details className="text-xs"><summary className="cursor-pointer">つばぜり合い（{(data.tsuba || []).length}）</summary>
+              <ul className="mt-1 space-y-0.5">{(data.tsuba || []).map((x, i) => <li key={i} className="flex items-center gap-2">
+                <button className="tabular-nums underline-offset-2 hover:underline" onClick={() => { player.current?.jump(x.t_start); setTsubaSel(x); }}>{x.t_start.toFixed(2)}〜{x.t_end != null ? `${x.t_end.toFixed(2)}秒` : '（終わり未入力）'}</button>
+                <span className="text-muted-foreground">{TSUBA_END.find(([v]) => v === x.end)?.[1] || ''}</span>
+                <button className="ml-auto text-red-600" onClick={() => removeTsuba(x)}>消す</button>
+              </li>)}</ul></details>}
           </div>
           <StrikeDetailPanel compact sel={sel} timeText={(t) => `${t.toFixed(2)}秒`} onSet={setDetail} />
           <div className="border rounded-lg p-2">

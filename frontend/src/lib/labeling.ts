@@ -411,6 +411,10 @@ export type StrikeDetail = {
 };
 export type DetailField = keyof StrikeDetail;
 export type StrikeMark = { t: number; frame: number; side: Side } & StrikeDetail;
+/** つばぜり合いの区間（始まり〜終わり）と、どう終わったか */
+export type TsubaEnd = 'hiki' | 'wakare' | 'hansoku' | 'other' | 'unsure';
+export type TsubaSpan = { t_start: number; t_end?: number; end?: TsubaEnd };
+export const TSUBA_END: [TsubaEnd, string][] = [['hiki', '引き技を打った'], ['wakare', '分かれた'], ['hansoku', '反則（時間空費・押し出しなど）'], ['other', 'その他'], ['unsure', '分からない']];
 export type SemeMark = { t_start: number; t_end?: number; by: 'p1' | 'p2'; type: 'kensaki' | 'ashi' | 'feint' | 'kiai' | 'other'; result: 'opp_retreat' | 'opp_attack' | 'no_reaction' | 'self_strike' | 'unsure' };
 
 /** 画面に出す選択肢（アプリの試合分析の項目と同じ名前） */
@@ -460,6 +464,7 @@ export type StrikeLabels = {
   pose_fps: number;
   marks: StrikeMark[];
   seme: SemeMark[];
+  tsuba?: TsubaSpan[];
   reviewed: Span[];
   attribution: 'side';
   labeler: string;
@@ -473,7 +478,7 @@ export type StrikeLabels = {
 export function newStrikeLabels(videoName: string, skelFile: string, skel: Skeleton, labeler: string, vfps: number): StrikeLabels {
   return {
     version: 1, kind: 'strikes', video: videoName, video_name: videoName, video_fps: vfps,
-    frames_file: skelFile, pose_fps: skel.pose_fps, marks: [], seme: [], reviewed: [], attribution: 'side',
+    frames_file: skelFile, pose_fps: skel.pose_fps, marks: [], seme: [], tsuba: [], reviewed: [], attribution: 'side',
     labeler, tool: 'web',
   };
 }
@@ -494,6 +499,7 @@ export function parseStrikeLabels(text: string, fallbackName = ''): StrikeLabels
     pose_fps: Number(d.pose_fps) || POSE_FPS,
     marks: d.marks.map((m) => ({ t: Number(m.t), frame: Number(m.frame) || 0, side: markSide(m), ...pickDetail(m), ...(['p1', 'p2', 'unsure'].includes(m.attacker) ? { attacker: m.attacker } : {}), ...(typeof m.aiuchi_group === 'string' ? { aiuchi_group: m.aiuchi_group } : {}) })),
     seme: Array.isArray(d.seme) ? d.seme : [],
+    tsuba: Array.isArray(d.tsuba) ? d.tsuba.filter((x: any) => Number.isFinite(Number(x?.t_start))) : [],
     reviewed: mergeSpans(d.reviewed || []),
     labeler: d.labeler || fallbackName || '名前なし',
   };

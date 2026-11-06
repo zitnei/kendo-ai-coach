@@ -34,6 +34,7 @@ type Props = {
   marks?: { t: number; side: Side }[];
   reviewed?: Span[];
   highlight?: number | null;        // 帯の上に目印を出す時刻（チェックで見ている印）
+  bands?: { a: number; b: number; color: string }[];   // 帯の上に出す区間（つばぜり合いなど）
   onSeen?: (span: Span) => void;
   onReady?: (info: { duration: number }) => void;
   showSkeleton?: boolean;
@@ -48,7 +49,7 @@ const STD_FPS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120];
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 
 const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
-  { src, skel, marks = [], reviewed = [], highlight = null, onSeen, onReady, showSkeleton = true, positions, onPersonClick, fitViewport = false, overlay }, ref,
+  { src, skel, marks = [], reviewed = [], bands = [], highlight = null, onSeen, onReady, showSkeleton = true, positions, onPersonClick, fitViewport = false, overlay }, ref,
 ) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -452,6 +453,9 @@ const PoseVideo = forwardRef<PoseVideoHandle, Props>(function PoseVideo(
       <div className="relative h-9 bg-neutral-800 rounded cursor-pointer select-none" onClick={onBarClick}>
         {reviewed.map(([a, b], i) => (
           <div key={i} className="absolute top-1 h-2.5 bg-neutral-400" style={{ left: pct(a), width: `calc(${pct(b)} - ${pct(a)})` }} />
+        ))}
+        {bands.map((x, i) => (
+          <div key={`band${i}`} className="absolute bottom-0 h-1.5 opacity-90" style={{ left: pct(x.a), width: `calc(${pct(Math.max(x.b, x.a + 0.3))} - ${pct(x.a)})`, background: x.color }} />
         ))}
         {marks.map((m, i) => (
           <div key={i} className="absolute top-4 bottom-1 w-0.5" style={{ left: pct(m.t), background: SIDE_COLORS[m.side] }} />

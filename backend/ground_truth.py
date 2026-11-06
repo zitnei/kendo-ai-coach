@@ -155,6 +155,11 @@ def _validate(data):
                 raise HTTPException(400, "打突の時刻が正しくありません")
             if any(mark.get(k) is not None and mark[k] not in values for k, values in allowed.items()):
                 raise HTTPException(400, "打突の追加項目が正しくありません")
+        for span in data.get("tsuba", []) or []:
+            if not isinstance(span, dict) or not isinstance(span.get("t_start"), (int, float)) \
+                    or (span.get("t_end") is not None and not isinstance(span.get("t_end"), (int, float))) \
+                    or span.get("end") not in (None, "hiki", "wakare", "hansoku", "other", "unsure"):
+                raise HTTPException(400, "つばぜり合いの印が正しくありません")
         for seme in data.get("seme", []):
             if seme.get("by") not in ("p1", "p2") or seme.get("type") not in ("kensaki", "ashi", "feint", "kiai", "other") or seme.get("result") not in ("opp_retreat", "opp_attack", "no_reaction", "self_strike", "unsure"):
                 raise HTTPException(400, "攻めの印が正しくありません")
