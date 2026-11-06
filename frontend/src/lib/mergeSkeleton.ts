@@ -49,7 +49,9 @@ function anchorsOf(positions: PositionLabels, fps: number, frames: number, pool:
     const i = Math.round(Number(ts) * fps);
     if (i < 0 || i >= frames) continue;
     const cands = pool(i), pick: (Mark | null)[] = [null, null];
-    const boxes = (['p1', 'p2'] as const).map((who) => (item[who]?.status === 'visible' ? item[who].box : undefined));
+    const boxes = (['p1', 'p2'] as const).map((who) => (
+      item[who]?.status === 'visible' && item[who].ai !== 'suggested' ? item[who].box : undefined
+    ));
     // 2人の組み合わせをまとめて決める。四角が重なる（つばぜり合い）ときも、2本とも自分の四角に入る組を選ぶ
     let best: [number, number] = [-1, -1], bs = -Infinity;
     for (let a = -1; a < cands.length; a++) for (let b = -1; b < cands.length; b++) {

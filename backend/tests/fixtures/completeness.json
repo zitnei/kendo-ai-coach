@@ -20,6 +20,11 @@
     "expected": {"complete":false,"missing":["1コマで①が未入力"],"notes":["間合が未入力 1コマ","中心が未入力 1コマ"]}
   },
   {
+    "name": "positions_ai_suggestion_is_incomplete",
+    "label": {"kind":"positions","worklist":[1,2],"items":{"1.000":{"p1":{"status":"visible","box":{"x":0.1,"y":0.1,"w":0.2,"h":0.5},"ai":"suggested"},"p2":{"status":"visible","box":{"x":0.6,"y":0.1,"w":0.2,"h":0.5},"ai":"suggested"},"maai":"toma","maai_ai":"suggested","center":"even"},"2.000":{"p1":{"status":"visible","box":{"x":0.1,"y":0.1,"w":0.2,"h":0.5},"ai":"accepted"},"p2":{"status":"visible","box":{"x":0.6,"y":0.1,"w":0.2,"h":0.5},"ai":"edited"},"maai":"toma","maai_ai":"accepted","center":"even"}},"anchors":[{"t":2}]},
+    "expected": {"complete":false,"missing":["AIの案が未確認 1場面"],"notes":[]}
+  },
+  {
     "name": "strikes_gaps",
     "label": {"kind":"strikes","manifest":{"duration":105},"reviewed":[[0,80]],"marks":[{"t":2,"side":"L"}]},
     "expected": {"complete":false,"missing":["見ていない区間 1:20〜1:45"],"notes":[]}

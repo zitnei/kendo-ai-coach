@@ -17,7 +17,7 @@ import LabelSubmitAction from '@/components/labeling/LabelSubmitAction';
 import CompletenessChecklist from '@/components/labeling/CompletenessChecklist';
 import {
   newStrikeLabels, parseStrikeLabels, loadDraft, saveDraft, saveExport, exportName, mergeSpans, spansTotal,
-  stem, safeName, detailSummary, type StrikeLabels, type StrikeMark, type Side, type Span, type DetailField,
+  stem, safeName, detailSummary, detailText, type StrikeLabels, type StrikeMark, type Side, type Span, type DetailField,
   type SemeMark, type TsubaSpan, TSUBA_END, type PositionLabels, parsePositionLabels, DETAIL_FIELDS,
 } from '@/lib/labeling';
 import { api } from '@/lib/api';
@@ -107,7 +107,11 @@ export default function LabelStrikes() {
     if (candIdx < 0) return;
     const c = cands[candIdx];
     const next = cands.map((x, i) => (i === candIdx ? { ...x, answer } : x));
-    if (answer === 'L' || answer === 'R') mark(answer, c.t);
+    // AIの案がある候補は、案と同じ答えなら accepted（技も入れる）、ちがえば edited。どちらも案を控えておく
+    const same = !!c.suggest && answer === c.suggest.side;
+    if (answer === 'L' || answer === 'R') mark(answer, c.t, c.suggest
+      ? { ai: same ? 'accepted' : 'edited', ai_suggest: c.suggest, ...(same && c.suggest.tech ? { tech: c.suggest.tech } : {}) }
+      : undefined);
     setData((d) => (d ? ({ ...d, ai_candidates: next } as any) : d));
     const n = next.findIndex((x) => !x.answer);
     // 中身の質問が出るときは、答え終わるまで同じ打突をくり返し、そのあと次の候補へ
@@ -122,17 +126,27 @@ export default function LabelStrikes() {
     if (candIdx >= 0) player.current?.loopAround(cands[candIdx].t);
     else player.current?.stopLoop();
   }, [quickOpen, candIdx]);
-  // 候補を答えている間は 1=左 2=右 0=打突ではない 9=分からない Backspace=ひとつ戻る
+  // 候補を答えている間は 1=左 2=右 0=打突ではない 9=分からない Backspace=ひとつ戻る Enter=AIの案のとおり
   const candKeyRef = useRef<(k: string) => boolean>(() => false);
   candKeyRef.current = (k: string) => {
     if (candIdx < 0) return false;
-    if (k === '1') answerCand('L'); else if (k === '2') answerCand('R'); else if (k === '0') answerCand('no'); else if (k === '9') answerCand('unsure'); else if (k === 'Backspace') backCand(); else return false;
+    const suggest = cands[candIdx].suggest;
+    if (k === 'Enter') { if (!suggest) return false; answerCand(suggest.side); }
+    else if (k === '1') answerCand('L'); else if (k === '2') answerCand('R'); else if (k === '0') answerCand('no'); else if (k === '9') answerCand('unsure'); else if (k === 'Backspace') backCand(); else return false;
     return true;
   };
   const backCand = () => {
     const last = cands.map((c, i) => (c.answer ? i : -1)).filter((i) => i >= 0).pop();
     if (last == null) return;
-    setCands(cands.map((x, i) => (i === last ? { ...x, answer: undefined } : x)));
+    const c = cands[last];
+    // 左右で答えていたら、そのとき付けた印も消す（答え直すと印が2つになるため）
+    const made = c.answer === 'L' || c.answer === 'R';
+    setData((d) => (d ? ({
+      ...d,
+      marks: made ? d.marks.filter((m) => Math.abs(m.t - c.t) > 0.0005) : d.marks,
+      ai_candidates: cands.map((x, i) => (i === last ? { ...x, answer: undefined } : x)),
+    } as any) : d));
+    if (made) { added.current = added.current.filter((m) => Math.abs(m.t - c.t) > 0.0005); setSel(null); closeQuickQuestions(); }
     player.current?.loopAround(cands[last].t);
   };
 
@@ -170,12 +184,12 @@ export default function LabelStrikes() {
     return () => clearInterval(id);
   }, []);
 
-  const mark = useCallback((side: Side, at?: number) => {
+  const mark = useCallback((side: Side, at?: number, extra?: Partial<StrikeMark>) => {
     const p = player.current;
     if (!p || !data) return;
     p.pause();
     const t = Math.round((at ?? p.time()) * 1000) / 1000;
-    const m: StrikeMark = { t, frame: Math.round(t * p.fps()), side };
+    const m: StrikeMark = { ...extra, t, frame: Math.round(t * p.fps()), side };
     added.current.push(m);
     setSel(m);
     setData((d) => (d ? { ...d, video_fps: p.fps(), marks: [...d.marks, m].sort((a, b) => a.t - b.t) } : d));
@@ -237,6 +251,8 @@ export default function LabelStrikes() {
       const cat = ['suriage', 'kaeshi', 'uchiotoshi', 'nuki'].includes(nm.waza) ? 'oji' : nm.waza === 'hiki' ? 'hiki' : nm.waza === 'unsure' ? null : 'shikake';
       if (cat) nm.cat = cat as StrikeMark['cat'];
     }
+    // AIの案と左右・技が変わったら「直した」にする
+    if (nm.ai_suggest && ((field === 'tech' && nm.tech !== nm.ai_suggest.tech) || field === 'attacker')) nm.ai = 'edited';
     setData((d) => (d ? { ...d, marks: d.marks.map((x) => (x === sel ? nm : x)) } : d));
     added.current = added.current.map((x) => (x === sel ? nm : x));
     setSel(nm);
@@ -245,10 +261,15 @@ export default function LabelStrikes() {
   const answerQuickQuestion = (value: string) => {
     const field = quickFields[quickIndex];
     if (!field) return;
-    setDetail(field, value);
+    // もう入っている答え（AIの案）と同じなら消さずにそのまま次へ
+    if (sel?.[field] !== value) setDetail(field, value);
     if (quickIndex + 1 >= quickFields.length) closeQuickQuestions();
     else setQuickIndex((i) => i + 1);
   };
+
+  /** その質問に、AIの案のままの答えが入っていればその値（いまは技だけ） */
+  const aiAnswer = (field: DetailField | undefined): string | undefined =>
+    field === 'tech' && sel?.ai_suggest?.tech && sel.tech === sel.ai_suggest.tech ? sel.tech : undefined;
 
   const skipQuickQuestion = () => {
     if (quickIndex + 1 >= quickFields.length) closeQuickQuestions();
@@ -296,6 +317,8 @@ export default function LabelStrikes() {
           const unsure = question?.options.find(([value]) => value === 'unsure');
           if (unsure) answerQuickQuestion(unsure[0]); else return;
         } else if (k.toLowerCase() === 's' || k === 'ArrowRight') skipQuickQuestion();
+        // AIの案が入っている質問では Enter＝その案で決めて次へ。それ以外の Enter・Escape は今までどおり閉じる
+        else if (k === 'Enter' && aiAnswer(field)) skipQuickQuestion();
         else if (k === 'Escape' || k === 'Enter') closeQuickQuestions();
         else if (k === ' ') closeQuickQuestions(true);
         else return;
@@ -369,6 +392,7 @@ export default function LabelStrikes() {
   const quickQuestion = quickOpen ? DETAIL_FIELDS.find((field) => field.key === quickFields[quickIndex]) : undefined;
   const quickOptions = quickQuestion?.options.filter(([value]) => value !== 'unsure') || [];
   const quickUnsure = quickQuestion?.options.find(([value]) => value === 'unsure');
+  const quickAi = quickOpen ? aiAnswer(quickFields[quickIndex]) : undefined;
   const quickOverlay = quickQuestion && quickCollapsed ? (
     <div className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-between gap-3 border-t border-white/20 bg-neutral-950/90 px-3 py-2 text-white">
       <span className="text-sm font-semibold">{quickQuestion.title} <span className="ml-1 text-xs font-normal text-neutral-300">{quickIndex + 1}/{quickFields.length}</span></span>
@@ -377,12 +401,12 @@ export default function LabelStrikes() {
   ) : quickQuestion ? (
     <section className="absolute inset-x-0 bottom-0 z-10 max-h-[48%] overflow-y-auto border-t border-white/20 bg-neutral-950/90 px-3 py-2 text-white backdrop-blur-sm" aria-label={`${quickQuestion.title}のクイック回答`}>
       <div className="mb-2 flex items-center justify-between gap-3">
-        <div className="flex items-baseline gap-2"><span className="text-base font-bold">{quickQuestion.title}</span><span className="text-xs text-neutral-300">{quickIndex + 1}/{quickFields.length}</span></div>
-        <div className="flex items-center gap-3"><button className="min-h-8 text-xs text-neutral-200 underline-offset-2 hover:underline" onClick={() => setQuickCollapsed(true)}>たたむ</button><button className="min-h-8 text-xs text-neutral-200 underline-offset-2 hover:underline" onClick={() => closeQuickQuestions()}>ここで終わる <kbd>Enter / Esc</kbd></button></div>
+        <div className="flex items-baseline gap-2"><span className="text-base font-bold">{quickQuestion.title}</span><span className="text-xs text-neutral-300">{quickIndex + 1}/{quickFields.length}</span>{quickAi && <span className="rounded bg-violet-600 px-1.5 py-0.5 text-xs font-semibold">AIの案: {quickOptions.find(([v]) => v === quickAi)?.[1] ?? quickAi}（<kbd>Enter</kbd> でこのまま）</span>}</div>
+        <div className="flex items-center gap-3"><button className="min-h-8 text-xs text-neutral-200 underline-offset-2 hover:underline" onClick={() => setQuickCollapsed(true)}>たたむ</button><button className="min-h-8 text-xs text-neutral-200 underline-offset-2 hover:underline" onClick={() => closeQuickQuestions()}>ここで終わる <kbd>{quickAi ? 'Esc' : 'Enter / Esc'}</kbd></button></div>
       </div>
       <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 xl:grid-cols-4">
         {quickOptions.map(([value, text], index) => (
-          <button key={value} className="min-h-11 rounded-md border border-white/30 bg-white/10 px-2 text-sm font-semibold hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white" onClick={() => answerQuickQuestion(value)}>
+          <button key={value} className={`min-h-11 rounded-md border px-2 text-sm font-semibold hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white ${quickAi === value ? 'border-violet-300 bg-violet-600/70' : 'border-white/30 bg-white/10'}`} onClick={() => answerQuickQuestion(value)}>
             <kbd className="mr-1.5 text-neutral-300">{index + 1}</kbd>{text}
           </button>
         ))}
@@ -474,6 +498,9 @@ export default function LabelStrikes() {
               return <>
                 <div className="flex items-baseline justify-between"><b>AIの候補 {done + 1} / {cands.length}</b><span className="text-xs tabular-nums">{c.t.toFixed(2)}秒・{c.why}で見つけた</span></div>
                 <p className="text-xs">くり返し再生しています。打ったのはどちら？</p>
+                {c.suggest && <Button className={`w-full ${compactButton} bg-violet-600 hover:bg-violet-700`} onClick={() => answerCand(c.suggest!.side)}>
+                  <kbd>Enter</kbd>　AIの案のとおり: {c.suggest.side === 'L' ? '左' : '右'}が打った{c.suggest.tech ? `・${detailText('tech', c.suggest.tech)}` : ''}
+                </Button>}
                 <div className="grid grid-cols-2 gap-1.5">
                   <Button className={compactButton} style={{ background: '#9a6700' }} onClick={() => answerCand('L')}><kbd>1</kbd>　左が打った</Button>
                   <Button className={compactButton} style={{ background: '#315f9f' }} onClick={() => answerCand('R')}><kbd>2</kbd>　右が打った</Button>

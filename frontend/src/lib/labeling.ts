@@ -276,10 +276,11 @@ export type VideoManifest = {
 };
 export type PositionStatus = 'visible' | 'hidden' | 'clinch' | 'unsure' | 'not_yet_visible' | 'offscreen';
 export type PositionBox = { x: number; y: number; w: number; h: number };
-export type PositionPerson = { status: PositionStatus; box?: PositionBox };
+export type AiReview = 'suggested' | 'accepted' | 'edited';
+export type PositionPerson = { status: PositionStatus; box?: PositionBox; ai?: AiReview };
 export type MaaiLabel = 'toma' | 'issoku' | 'chikama' | 'tsubazeri' | 'unsure';
 export type CenterLabel = 'p1' | 'p2' | 'even' | 'unsure';
-export type PositionItem = { p1: PositionPerson; p2: PositionPerson; maai?: MaaiLabel; center?: CenterLabel };
+export type PositionItem = { p1: PositionPerson; p2: PositionPerson; maai?: MaaiLabel; maai_ai?: AiReview; center?: CenterLabel };
 export type PositionAnchor = { t: number; p1: PositionBox; p2: PositionBox };
 export type PositionLabels = {
   version: 1; kind: 'positions'; schema_version: 1; video_name: string; manifest: VideoManifest;
@@ -288,6 +289,7 @@ export type PositionLabels = {
   worklist?: number[];
 };
 const POSITION_STATUSES = new Set<PositionStatus>(['visible', 'hidden', 'clinch', 'unsure', 'not_yet_visible', 'offscreen']);
+const AI_REVIEWS = new Set<AiReview>(['suggested', 'accepted', 'edited']);
 const finite = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
 function validBox(v: any): v is PositionBox {
   return !!v && finite(v.x) && finite(v.y) && finite(v.w) && finite(v.h)
@@ -368,6 +370,7 @@ export function parsePositionLabels(text: string, fallbackName = ''): PositionLa
   if (!d || d.kind !== 'positions' || d.version !== 1 || d.schema_version !== 1) throw new Error('選手位置のファイルではありません');
   validateManifest(d.manifest);
   if (!d.items || Array.isArray(d.items) || typeof d.items !== 'object') throw new Error('items がありません');
+  const items: PositionLabels['items'] = {};
   for (const [t, item] of Object.entries<any>(d.items)) {
     if (!finite(Number(t)) || !item) throw new Error('items の時刻が正しくありません');
     for (const who of ['p1', 'p2'] as const) {
@@ -376,9 +379,15 @@ export function parsePositionLabels(text: string, fallbackName = ''): PositionLa
       if (p.status === 'visible' && !validBox(p.box)) throw new Error(`${t}秒の ${who} の枠が正しくありません`);
       if (p.box && !validBox(p.box)) throw new Error(`${t}秒の ${who} の枠が正しくありません`);
     }
+    items[t] = {
+      ...item,
+      p1: { ...item.p1, ...(AI_REVIEWS.has(item.p1.ai) ? { ai: item.p1.ai } : { ai: undefined }) },
+      p2: { ...item.p2, ...(AI_REVIEWS.has(item.p2.ai) ? { ai: item.p2.ai } : { ai: undefined }) },
+      ...(AI_REVIEWS.has(item.maai_ai) ? { maai_ai: item.maai_ai } : { maai_ai: undefined }),
+    };
   }
   if (!Array.isArray(d.anchors) || d.anchors.some((a: any) => !finite(a?.t) || !validBox(a.p1) || !validBox(a.p2))) throw new Error('anchors が正しくありません');
-  return { ...d, labeler: d.labeler || fallbackName || '名前なし' };
+  return { ...d, items, labeler: d.labeler || fallbackName || '名前なし' };
 }
 export function positionsAgree(a: PositionPerson, b: PositionPerson): boolean {
   if (a.status !== b.status) return false;
@@ -410,7 +419,8 @@ export type StrikeDetail = {
   part_side?: StrikePartSide; waza?: StrikeWaza; center?: StrikeCenter;
 };
 export type DetailField = keyof StrikeDetail;
-export type StrikeMark = { t: number; frame: number; side: Side } & StrikeDetail;
+export type StrikeAiSuggest = { side?: Side; tech?: StrikeTech };
+export type StrikeMark = { t: number; frame: number; side: Side; ai?: 'accepted' | 'edited'; ai_suggest?: StrikeAiSuggest } & StrikeDetail;
 /** つばぜり合いの区間（始まり〜終わり）と、どう終わったか */
 export type TsubaEnd = 'hiki' | 'wakare' | 'hansoku' | 'other' | 'unsure';
 export type TsubaSpan = { t_start: number; t_end?: number; end?: TsubaEnd };
@@ -497,7 +507,18 @@ export function parseStrikeLabels(text: string, fallbackName = ''): StrikeLabels
     kind: 'strikes',
     video_name: d.video_name || stem(d.video || '') || '',
     pose_fps: Number(d.pose_fps) || POSE_FPS,
-    marks: d.marks.map((m) => ({ t: Number(m.t), frame: Number(m.frame) || 0, side: markSide(m), ...pickDetail(m), ...(['p1', 'p2', 'unsure'].includes(m.attacker) ? { attacker: m.attacker } : {}), ...(typeof m.aiuchi_group === 'string' ? { aiuchi_group: m.aiuchi_group } : {}) })),
+    marks: d.marks.map((m) => {
+      const detail = pickDetail(m);
+      const suggest: StrikeAiSuggest = {};
+      if (m.ai_suggest?.side === 'L' || m.ai_suggest?.side === 'R') suggest.side = m.ai_suggest.side;
+      if (DETAIL_FIELDS.find((x) => x.key === 'tech')?.options.some(([v]) => v === m.ai_suggest?.tech)) suggest.tech = m.ai_suggest.tech;
+      return { t: Number(m.t), frame: Number(m.frame) || 0, side: markSide(m), ...detail,
+        ...(['p1', 'p2', 'unsure'].includes(m.attacker) ? { attacker: m.attacker } : {}),
+        ...(typeof m.aiuchi_group === 'string' ? { aiuchi_group: m.aiuchi_group } : {}),
+        ...(m.ai === 'accepted' || m.ai === 'edited' ? { ai: m.ai } : {}),
+        ...(Object.keys(suggest).length ? { ai_suggest: suggest } : {}),
+      } as StrikeMark;
+    }),
     seme: Array.isArray(d.seme) ? d.seme : [],
     tsuba: Array.isArray(d.tsuba) ? d.tsuba.filter((x: any) => Number.isFinite(Number(x?.t_start))) : [],
     reviewed: mergeSpans(d.reviewed || []),
@@ -637,7 +658,7 @@ export function checkComplete(label: PositionLabels | StrikeLabels | any): Compl
   if (label?.kind === 'positions') {
     const targets = Array.isArray(label.worklist) && label.worklist.length
       ? label.worklist.map((t: number) => Number(t).toFixed(3)) : Object.keys(label.items || {});
-    let p1 = 0, p2 = 0, maai = 0, center = 0;
+    let p1 = 0, p2 = 0, maai = 0, center = 0, aiSuggested = 0;
     for (const key of targets) {
       const item = label.items?.[key] ?? label.items?.[String(Number(key))];
       const valid = (p: any) => !!p?.status && (p.status !== 'visible' || !!p.box);
@@ -645,9 +666,11 @@ export function checkComplete(label: PositionLabels | StrikeLabels | any): Compl
       if (!valid(item?.p2)) p2++;
       if (!item?.maai) maai++;
       if (!item?.center) center++;
+      if (item?.p1?.ai === 'suggested' || item?.p2?.ai === 'suggested' || item?.maai_ai === 'suggested') aiSuggested++;
     }
     if (p1) missing.push(`${p1}コマで①が未入力`);
     if (p2) missing.push(`${p2}コマで②が未入力`);
+    if (aiSuggested) missing.push(`AIの案が未確認 ${aiSuggested}場面`);
     if (!(Array.isArray(label.worklist) && label.worklist.length)) {
       // 古い道具のファイルはコマの一覧が無いので、動画の最初から最後まで付いているかを見る
       const duration = Number(label.manifest?.duration || 0);

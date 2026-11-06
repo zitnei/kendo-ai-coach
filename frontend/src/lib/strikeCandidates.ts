@@ -2,12 +2,17 @@
 // 骨格の打突の見つけ方で、左右の見当を付ける。
 // 試した結果（動画1・3・4）: 音だけで正解の打突の約75%を拾える。骨格だけでは約40%で、余分がとても多い。
 // 候補は人が「左／右／打突ではない」と答えて初めて正解になる（AIの案のままでは正解に入れない）。
-import type { Skeleton } from '@/lib/labeling';
+import type { Skeleton, StrikeTech } from '@/lib/labeling';
 import { poseIndex } from '@/lib/labeling';
 import { analyzeMatchBoth } from '@/lib/matchAnalysis';
 import { hip } from '@/lib/gtScore';
 
-export type StrikeCandidate = { t: number; side?: 'L' | 'R'; why: '音＋骨格' | '音' | '骨格'; answer?: 'L' | 'R' | 'no' | 'unsure' };
+/** suggest … AIの案（自信のある候補だけ）。人が Enter で受けるか、ちがうキーで答える */
+export type StrikeCandidate = {
+  t: number; side?: 'L' | 'R'; why: '音＋骨格' | '音' | '骨格'; answer?: 'L' | 'R' | 'no' | 'unsure';
+  suggest?: { side: 'L' | 'R'; tech?: StrikeTech };
+};
+const TECH: Record<string, StrikeTech> = { 面: 'men', 小手: 'kote', 胴: 'do' };
 
 const ENV_RATE = 100;  // 10ミリ秒ごと
 
@@ -43,13 +48,13 @@ export function audioOnsets(db: Float32Array, riseDb = 9, minGap = 0.5): number[
 const hipX = (pose: any): number | null => hip(pose)?.[0] ?? null;
 
 /** 骨格の打突の見つけ方で出した打突（左右つき） */
-function skeletonStrikes(skel: Skeleton): { t: number; side?: 'L' | 'R' }[] {
+function skeletonStrikes(skel: Skeleton): { t: number; side?: 'L' | 'R'; tech?: StrikeTech }[] {
   const found = analyzeMatchBoth(skel.frames as any, skel.pose_fps || 10);
   const all = found.left.strikes.map((x: any) => ({ ...x, player: 0 })).concat((found.right?.strikes || []).map((x: any) => ({ ...x, player: 1 })));
   return all.map((d: any) => {
     const f = skel.frames[d.frame ?? poseIndex(skel, d.t)];
     const a = hipX(f?.poses?.[d.player]), b = hipX(f?.poses?.[1 - d.player]);
-    return { t: d.t, side: (a != null && b != null ? (a < b ? 'L' : 'R') : undefined) as 'L' | 'R' | undefined };
+    return { t: d.t, side: (a != null && b != null ? (a < b ? 'L' : 'R') : undefined) as 'L' | 'R' | undefined, tech: d.tech ? TECH[d.tech] : undefined };
   });
 }
 
@@ -58,7 +63,14 @@ export function buildCandidates(skel: Skeleton, onsets: number[] | null, existin
   const sk = skeletonStrikes(skel);
   const near = (t: number) => sk.filter((d) => Math.abs(d.t - t) <= 0.7).sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
   const base: StrikeCandidate[] = onsets
-    ? onsets.map((t) => { const d = near(t); return { t: Number(t.toFixed(2)), side: d?.side, why: d ? '音＋骨格' : '音' } as StrikeCandidate; })
+    ? onsets.map((t) => {
+      const d = near(t);
+      // 案を出すのは、音の 0.3 秒以内に骨格の打突がちょうど1つで、左右が決まる（両方の腰がある）ときだけ
+      const close = sk.filter((x) => Math.abs(x.t - t) <= 0.3);
+      const sure = close.length === 1 && close[0].side ? close[0] : null;
+      return { t: Number(t.toFixed(2)), side: d?.side, why: d ? '音＋骨格' : '音',
+        ...(sure ? { suggest: { side: sure.side!, ...(sure.tech ? { tech: sure.tech } : {}) } } : {}) } as StrikeCandidate;
+    })
     : sk.map((d) => ({ t: Number(d.t.toFixed(2)), side: d.side, why: '骨格' } as StrikeCandidate));
   return base.filter((c) => c.t < until && !existing.some((m) => Math.abs(m.t - c.t) <= 0.4));
 }

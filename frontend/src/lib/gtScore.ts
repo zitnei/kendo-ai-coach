@@ -23,6 +23,7 @@ export function scoreTracking(positions: PositionLabels, skeleton: Skeleton): Tr
     const frame = skeleton.frames[poseIndex(skeleton, Number(ts))];
     for (const [who, pi] of [['p1', 0], ['p2', 1]] as const) {
       const gt = item[who];
+      if (gt.ai === 'suggested') continue;
       if (gt.status !== 'visible' && gt.status !== 'offscreen' && gt.status !== 'not_yet_visible') continue;
       const score = out[who]; score.denominator++;
       const status = frame?.status?.[pi] || (frame?.poses?.[pi] ? 'tracked' : 'undetected');
@@ -49,12 +50,13 @@ export function trackingScenes(positions: PositionLabels, skeleton: Skeleton): T
     const fi = poseIndex(skeleton, Number(ts)), frame = skeleton.frames[fi];
     for (const [who, pi] of [['p1', 0], ['p2', 1]] as const) {
       const gt = item[who];
+      if (gt.ai === 'suggested') continue;
       if (gt.status !== 'visible' && gt.status !== 'offscreen' && gt.status !== 'not_yet_visible') continue;
       const me = hip(frame?.poses?.[pi]);
       const cls: TrackingClass = gt.status !== 'visible' || !gt.box || !me ? 'missing' : inside(me, gt.box) ? 'correct' : 'wrong_person';
       // 別の人のうち、相手の四角に入っている＝①と②の番号が入れ替わっている
       const otherBox = item[who === 'p1' ? 'p2' : 'p1'];
-      const swapped = cls === 'wrong_person' && !!me && otherBox?.status === 'visible' && !!otherBox.box && inside(me, otherBox.box);
+      const swapped = cls === 'wrong_person' && !!me && otherBox?.status === 'visible' && otherBox.ai !== 'suggested' && !!otherBox.box && inside(me, otherBox.box);
       out.push({ t: Number(ts), who, cls, frame: fi, swapped });
     }
   }

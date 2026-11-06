@@ -23,7 +23,7 @@ def check_complete(label):
     if label.get("kind") == "positions":
         items = label.get("items") or {}
         targets = [f"{float(t):.3f}" for t in label.get("worklist", [])] or list(items)
-        counts = {"p1": 0, "p2": 0, "maai": 0, "center": 0}
+        counts = {"p1": 0, "p2": 0, "maai": 0, "center": 0, "ai_suggested": 0}
         for key in targets:
             item = items.get(key, items.get(str(float(key)), {})) or {}
             for who in ("p1", "p2"):
@@ -32,8 +32,10 @@ def check_complete(label):
                     counts[who] += 1
             counts["maai"] += not bool(item.get("maai"))
             counts["center"] += not bool(item.get("center"))
+            counts["ai_suggested"] += any((item.get(who) or {}).get("ai") == "suggested" for who in ("p1", "p2")) or item.get("maai_ai") == "suggested"
         if counts["p1"]: missing.append(f'{counts["p1"]}コマで①が未入力')
         if counts["p2"]: missing.append(f'{counts["p2"]}コマで②が未入力')
+        if counts["ai_suggested"]: missing.append(f'AIの案が未確認 {counts["ai_suggested"]}場面')
         if not label.get("worklist"):
             # 古い道具のファイルはコマの一覧が無いので、動画の最初から最後まで付いているかを見る
             duration = float((label.get("manifest") or {}).get("duration") or 0)

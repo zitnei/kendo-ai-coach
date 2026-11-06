@@ -11,6 +11,7 @@ import { MaybeAssigned } from '@/components/labeling/AssignedPicker';
 import FixBanner from '@/components/labeling/FixBanner';
 import { mergeSkeleton } from '@/lib/mergeSkeleton';
 import { applyFills, fillTargets, runFill, type Fills } from '@/lib/boxPose';
+import { prefillPositions } from '@/lib/positionPrefill';
 import { trackingScenes } from '@/lib/gtScore';
 import { fixFor, pendingFix, saveFixResult, type FixRequest } from '@/lib/gtDataset';
 import { Shell } from '@/pages/LabelStrikes';
@@ -27,6 +28,19 @@ const STATUS: [PositionStatus, string, string][] = [
 const keyOf = (t: number) => t.toFixed(3);
 const MAAI = [['toma','遠間'],['issoku','一足一刀'],['chikama','近間'],['tsubazeri','鍔迫り合い'],['unsure','分からない']] as const;
 const CENTER = [['p1','①'],['p2','②'],['even','互角'],['unsure','分からない']] as const;
+type Row = PositionLabels['items'][string];
+/** AIの案がまだ確かめられていない場面か */
+const hasSuggested = (row: Row | undefined) => row?.p1?.ai === 'suggested' || row?.p2?.ai === 'suggested' || row?.maai_ai === 'suggested';
+const personDone = (p: any) => !!p?.status && (p.status !== 'visible' || !!p.box);
+/** 人が枠・状態を付けないといけない場面か（AIが入れられなかった所） */
+const needsHand = (row: Row | undefined) => !personDone(row?.p1) || !personDone(row?.p2);
+/** AIの案を全部「合っている」にする */
+const acceptRow = (row: Row): Row => ({
+  ...row,
+  p1: row.p1?.ai === 'suggested' ? { ...row.p1, ai: 'accepted' } : row.p1,
+  p2: row.p2?.ai === 'suggested' ? { ...row.p2, ai: 'accepted' } : row.p2,
+  ...(row.maai_ai === 'suggested' ? { maai_ai: 'accepted' as const } : {}),
+});
 
 export default function LabelPositions() {
   const { user } = useAuth();
@@ -139,9 +153,13 @@ export default function LabelPositions() {
     (['p1', 'p2'] as const).forEach((p, i) => {
       const b = item?.[p].box; if (!b) return;
       ctx.strokeStyle = i ? '#2563eb' : '#166534'; ctx.lineWidth = who === p ? 4 : 2;
+      // AIの案（まだ確かめていない枠）は紫の点線
+      const aiOnly = item?.[p].ai === 'suggested';
+      if (aiOnly) { ctx.strokeStyle = i ? '#a78bfa' : '#c084fc'; ctx.setLineDash([8, 5]); }
       if (playing) { ctx.globalAlpha = .18; ctx.fillStyle = ctx.strokeStyle; ctx.fillRect(b.x * w, b.y * h, b.w * w, b.h * h); ctx.globalAlpha = .65; }
       ctx.strokeRect(b.x * w, b.y * h, b.w * w, b.h * h);
-      ctx.fillStyle = ctx.strokeStyle; ctx.font = 'bold 16px sans-serif'; ctx.fillText(i ? '②' : '①', b.x * w + 4, b.y * h + 18);
+      ctx.setLineDash([]);
+      ctx.fillStyle = ctx.strokeStyle; ctx.font = 'bold 16px sans-serif'; ctx.fillText(`${i ? '②' : '①'}${aiOnly ? ' AI' : ''}`, b.x * w + 4, b.y * h + 18);
       ctx.globalAlpha = 1;
     });
   }, [current, data, skel, who, showSkeleton, playing, times, skelMode, merged, finalSkel]);
@@ -282,31 +300,63 @@ export default function LabelPositions() {
   const missingFieldIndices = useMemo(() => data ? times.reduce<number[]>((all, t, i) => {
     const row = data.items[keyOf(t)]; if (!row?.maai || !row?.center) all.push(i); return all;
   }, []) : [], [data, times]);
-  const goToNext = useCallback((from: number, quick = quickMode) => {
-    if (quick) {
-      const next = missingFieldIndices.find((i) => i > from) ?? missingFieldIndices.find((i) => i < from);
+  // AIの案が未確認の場面・人が付けないといけない場面
+  const reviewIndices = useMemo(() => data ? times.reduce<number[]>((all, t, i) => { if (hasSuggested(data.items[keyOf(t)])) all.push(i); return all; }, []) : [], [data, times]);
+  const handIndices = useMemo(() => data ? times.reduce<number[]>((all, t, i) => { if (needsHand(data.items[keyOf(t)])) all.push(i); return all; }, []) : [], [data, times]);
+  // 確かめるモード＝AIの案が未確認の場面だけ回る／手で付けるモード＝空欄の場面だけ回る
+  const [navMode, setNavMode] = useState<'all' | 'review' | 'hand'>('all');
+  const navList = quickMode ? missingFieldIndices : navMode === 'review' ? reviewIndices : navMode === 'hand' ? handIndices : null;
+  const goToNext = useCallback((from: number) => {
+    if (navList) {
+      const next = navList.find((i) => i > from) ?? navList.find((i) => i < from);
       if (next != null) setIndex(next);
+      else if (navMode !== 'all' && !quickMode) { setMessage(navMode === 'review' ? 'AIの案は全部確かめました' : '手で付ける場面は全部終わりました'); setNavMode('all'); }
     } else setIndex((i) => Math.min(times.length - 1, i + 1));
-  }, [missingFieldIndices, quickMode, times.length]);
+  }, [navList, navMode, quickMode, times.length]);
   const goToPrevious = useCallback((from: number) => {
-    if (quickMode) {
-      const previous = [...missingFieldIndices].reverse().find((i) => i < from) ?? [...missingFieldIndices].reverse().find((i) => i > from);
+    if (navList) {
+      const previous = [...navList].reverse().find((i) => i < from) ?? [...navList].reverse().find((i) => i > from);
       if (previous != null) setIndex(previous);
     } else setIndex((i) => Math.max(0, i - 1));
-  }, [missingFieldIndices, quickMode]);
+  }, [navList]);
+  const runPrefill = () => {
+    if (!skel || !data) return;
+    const { items, report } = prefillPositions(skel, times, data.items);
+    setData({ ...data, items });
+    const first = times.findIndex((t) => hasSuggested(items[keyOf(t)]));
+    if (first >= 0) { setIndex(first); setNavMode('review'); setQuickMode(false); }
+    setMessage(`AIが入れました: 確かめるだけ ${report.review}場面／手で付ける ${report.manual}場面。Enter で「合っている」、ずれていたら描き直してください（中心は a/s/d/f で選びます）`);
+  };
+  /** Enter: このコマのAIの案を全部「合っている」にする。中心がまだなら、中心を選ぶまで次へ行かない */
+  const acceptCurrent = () => {
+    const row = data?.items[keyOf(current)];
+    if (!data || !row || !hasSuggested(row)) return false;
+    const next = acceptRow(row);
+    setData({ ...data, items: { ...data.items, [keyOf(current)]: next } });
+    if (!next.center) setMessage('AIの案を受けました。中心を a ① / s ② / d 互角 / f 分からない で選んでください');
+    else scheduleAdvance(next);
+    return true;
+  };
   const scheduleAdvance = useCallback((row: PositionLabels['items'][string]) => {
-    const ready = quickMode ? Boolean(row.maai && row.center) : autoAdvance && frameComplete(row);
+    if (hasSuggested(row)) return;   // AIの案が残っている間は次へ行かない（Enter で受けるか、直す）
+    const ready = quickMode ? Boolean(row.maai && row.center) : (autoAdvance || navMode !== 'all') && frameComplete(row);
     if (!ready) return;
     if (advanceTimer.current) clearTimeout(advanceTimer.current);
     const from = index;
-    advanceTimer.current = setTimeout(() => goToNext(from), 250);
-  }, [autoAdvance, goToNext, index, quickMode]);
+    advanceTimer.current = setTimeout(() => goToNextRef.current(from), 250);
+  }, [autoAdvance, navMode, index, quickMode]);
+  // 次へは、最新の一覧で決める（受けた直後の場面が一覧から外れたあとで動く）
+  const goToNextRef = useRef(goToNext);
+  goToNextRef.current = goToNext;
   useEffect(() => () => { if (advanceTimer.current) clearTimeout(advanceTimer.current); }, []);
   const setPerson = (status: PositionStatus, box?: PositionBox) => {
     setData((d) => {
       if (!d) return d;
-      const row = { ...d.items[keyOf(current)], p1: d.items[keyOf(current)]?.p1 || { status: 'unsure' as const }, p2: d.items[keyOf(current)]?.p2 || { status: 'unsure' as const },
-        [who]: { status, ...(box ? { box } : {}) } };
+      const old = d.items[keyOf(current)];
+      // AIが入れた人を人が付け直したら「直した」と残す
+      const wasAi = !!old?.[who]?.ai;
+      const row = { ...old, p1: old?.p1 || { status: 'unsure' as const }, p2: old?.p2 || { status: 'unsure' as const },
+        [who]: { status, ...(box ? { box } : {}), ...(wasAi ? { ai: 'edited' as const } : {}) } };
       scheduleAdvance(row); return { ...d, items: { ...d.items, [keyOf(current)]: row } };
     });
     setWho(who === 'p1' ? 'p2' : 'p1');
@@ -338,20 +388,26 @@ export default function LabelPositions() {
   };
   const setFrameField = (field: 'maai' | 'center', value: string) => setData(d => {
     if (!d) return d;
-    const row = { ...d.items[keyOf(current)], p1: d.items[keyOf(current)]?.p1 || { status: 'unsure' as const }, p2: d.items[keyOf(current)]?.p2 || { status: 'unsure' as const }, [field]: value };
+    const old = d.items[keyOf(current)];
+    const row = { ...old, p1: old?.p1 || { status: 'unsure' as const }, p2: old?.p2 || { status: 'unsure' as const }, [field]: value,
+      // AIの間合を人が選び直したら、同じなら「合っている」、ちがえば「直した」
+      ...(field === 'maai' && old?.maai_ai ? { maai_ai: old.maai === value ? 'accepted' as const : 'edited' as const } : {}) };
     scheduleAdvance(row); return { ...d, items: { ...d.items, [keyOf(current)]: row } } as PositionLabels;
   });
   const copyPreviousPeople = useCallback(() => {
     if (!data || index === 0) { setMessage('前の作業コマがありません'); return; }
     const previous = data.items[keyOf(times[index - 1])];
     if (!previous?.p1 || !previous?.p2) { setMessage('前のコマに①②の情報がありません'); return; }
-    setData((d) => d ? { ...d, items: { ...d.items, [keyOf(current)]: { ...d.items[keyOf(current)], p1: { ...previous.p1 }, p2: { ...previous.p2 } } } } : d);
+    // 人が「前と同じ」を選んだので、AIの印は外す（前のコマが未確認なら、ここも未確認のまま）
+    const copy = (p: typeof previous.p1) => { const { ai, ...rest } = p; return ai === 'suggested' ? { ...rest, ai } : rest; };
+    setData((d) => d ? { ...d, items: { ...d.items, [keyOf(current)]: { ...d.items[keyOf(current)], p1: copy(previous.p1), p2: copy(previous.p2) } } } : d);
     setMessage('前のコマから①②をコピーしました。必要なら枠を調整してください');
   }, [current, data, index, times]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!data || e.target instanceof HTMLInputElement) return;
       const hit = STATUS.find((s) => s[2] === e.key); if (hit && !quickMode) { setPerson(hit[0]); e.preventDefault(); }
+      else if (e.key === 'Enter') { if (acceptCurrent()) e.preventDefault(); }
       else if (e.key === ' ') { togglePlayback(); e.preventDefault(); }
       else if (e.key === '[') { setRate(.25); e.preventDefault(); }
       else if (e.key === ']') { setRate(.5); e.preventDefault(); }
@@ -365,7 +421,7 @@ export default function LabelPositions() {
       else if ('qwert'.includes(e.key)) setFrameField('maai', MAAI['qwert'.indexOf(e.key)][0]);
       else if ('asdf'.includes(e.key)) setFrameField('center', CENTER['asdf'.indexOf(e.key)][0]);
     }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
-  }, [data, times.length, who, current, index, quickMode, togglePlayback, setRate, stepFrame, copyPreviousPeople, goToNext, goToPrevious]);
+  }, [data, times.length, who, current, index, quickMode, navMode, togglePlayback, setRate, stepFrame, copyPreviousPeople, goToNext, goToPrevious]);
 
   const done = useMemo(() => data ? Object.keys(data.items).length : 0, [data]);
   const applyBundle = (b: PickedBundle) => { setVideoFile(b.video); setUrl(URL.createObjectURL(b.video)); if (b.skel) { setSkel(b.skel); setSkelName(b.skelFile?.name || ''); } };
@@ -395,6 +451,19 @@ export default function LabelPositions() {
     <div className="flex flex-wrap gap-1.5"><Button className={compactButton} onClick={togglePlayback}>space {playing ? '停止' : '再生'}</Button><Button className={compactButton} variant="outline" onClick={returnToFrame}>場面に戻る</Button><Button className={compactButton} variant="outline" onClick={()=>setRate(.25)}>[ 0.25倍</Button><Button className={compactButton} variant="outline" onClick={()=>setRate(.5)}>] 0.5倍</Button><Button className={compactButton} variant="outline" onClick={()=>setRate(1)}>\ 1倍</Button><Button className={compactButton} variant="outline" disabled={playing} onClick={()=>stepFrame(-1)}>, 戻る</Button><Button className={compactButton} variant="outline" disabled={playing} onClick={()=>stepFrame(1)}>. 進む</Button></div>
     {message && <p className="text-sm text-amber-700">{message}</p>}
   </main><aside className="border rounded-lg p-3 space-y-3 text-sm lg:sticky lg:top-3">
+    {skel && <section className="space-y-1.5 rounded border border-violet-200 bg-violet-50 p-2 text-xs text-violet-950">
+      <Button className={`w-full ${compactButton} bg-violet-600 hover:bg-violet-700`} onClick={runPrefill}>AIで先に全部入れる（①②の枠・間合）</Button>
+      <p>AIが自信のある場面だけ入れます。人が付けた所は変えません。AIの枠は紫の点線で、確かめるまで完成になりません。</p>
+      <div className="grid grid-cols-2 gap-1.5">
+        <Button className={compactButton} variant={navMode === 'review' ? 'default' : 'outline'} disabled={!reviewIndices.length}
+          onClick={() => { const on = navMode !== 'review'; setNavMode(on ? 'review' : 'all'); setQuickMode(false); if (on && reviewIndices.length && !reviewIndices.includes(index)) setIndex(reviewIndices[0]); }}>
+          確かめる 残り {reviewIndices.length}</Button>
+        <Button className={compactButton} variant={navMode === 'hand' ? 'default' : 'outline'} disabled={!handIndices.length}
+          onClick={() => { const on = navMode !== 'hand'; setNavMode(on ? 'hand' : 'all'); setQuickMode(false); if (on && handIndices.length && !handIndices.includes(index)) setIndex(handIndices[0]); }}>
+          手で付ける 残り {handIndices.length}</Button>
+      </div>
+      {hasSuggested(item) && <Button className={`w-full ${compactButton}`} onClick={acceptCurrent}><kbd>Enter</kbd>　AIの枠・間合は合っている</Button>}
+    </section>}
     <div className="flex items-center justify-between gap-2"><div><b>{quickMode ? '間合・中心だけ' : 'このコマの入力'}</b>{quickMode && <p className="text-xs text-muted-foreground">残り {missingFieldIndices.length} コマ</p>}</div><Button className={compactButton} variant={quickMode ? 'default' : 'outline'} onClick={() => { setQuickMode((v) => !v); const first = missingFieldIndices[0]; if (!quickMode && first != null) setIndex(first); }}>間合・中心だけ付ける</Button></div>
     {!quickMode && <><div className="grid grid-cols-2 gap-1.5"><Button className={compactButton} variant={who === 'p1' ? 'default' : 'outline'} onClick={() => setWho('p1')}>1　①を付ける</Button><Button className={compactButton} variant={who === 'p2' ? 'default' : 'outline'} onClick={() => setWho('p2')}>2　②を付ける</Button></div>
     <div className="grid grid-cols-2 gap-1.5">{STATUS.slice(1).map(([s, text, key]) => <Button className={compactButton} key={s} variant="outline" onClick={() => setPerson(s)}><kbd>{key}</kbd> {text}</Button>)}</div>
@@ -417,7 +486,7 @@ export default function LabelPositions() {
       </div>}
       <Button className={`w-full ${compactButton}`} variant="outline" disabled={!merged || skelMode !== 'fixed'} onClick={saveMerged}><Download className="w-4 h-4 mr-1" />直した骨格を保存（JSON）</Button>
     </div>}{!skel && <label className="block rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">骨格が入っていないので線を出せません。骨格のJSONを選んでください<input className="mt-1 block w-full" type="file" accept=".json" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { setSkel(parseSkeleton(await f.text())); setSkelName(f.name); setShowSkeleton(true); setMessage('骨格を読み込みました'); } catch (x: any) { setMessage(`骨格を読めませんでした: ${x?.message || x}`); } }} /></label>}<p className="text-xs text-muted-foreground">現在: ① {item?.p1.status || '未入力'} / ② {item?.p2.status || '未入力'}</p>
-  </aside></div><div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start"><details className="border rounded-lg p-3 text-sm"><summary className="cursor-pointer font-semibold">付け方とキー操作</summary><div className="mt-2 space-y-1 text-muted-foreground"><p>人物を選び、頭から足までドラッグして囲みます。胴を必ず含めてください。</p><p>間合: q 遠間 / w 一足一刀 / e 近間 / r 鍔迫り合い / t 分からない。中心: a ① / s ② / d 互角 / f 分からない。</p><p>space 再生・停止 / 1・2 人物 / v・h・c・u・n・o 状態 / b 前コマの①② / ←→ 作業場面</p></div></details><div className="space-y-3 text-sm">
+  </aside></div><div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start"><details className="border rounded-lg p-3 text-sm"><summary className="cursor-pointer font-semibold">付け方とキー操作</summary><div className="mt-2 space-y-1 text-muted-foreground"><p>人物を選び、頭から足までドラッグして囲みます。胴を必ず含めてください。</p><p>間合: q 遠間 / w 一足一刀 / e 近間 / r 鍔迫り合い / t 分からない。中心: a ① / s ② / d 互角 / f 分からない。</p><p>space 再生・停止 / 1・2 人物 / v・h・c・u・n・o 状態 / b 前コマの①② / ←→ 作業場面 / Enter AIの案は合っている</p></div></details><div className="space-y-3 text-sm">
     <CompletenessChecklist data={data} onJump={(text)=>{const m=text.match(/(\d+)コマ/);if(m)setIndex(Math.max(0, times.length-Number(m[1])));}} />
     <label className="block rounded-lg border p-2 text-xs">作った正解データを読み込んで直す
       <input className="mt-1 block w-full" type="file" accept=".json" onChange={async (e) => {
