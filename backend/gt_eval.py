@@ -48,6 +48,9 @@ def score_tracking(positions: dict, skeleton: dict, start_time: float = 0.0) -> 
         frame = _nearest_frame(frames, when, half)
         for who, pi in (("p1", 0), ("p2", 1)):
             gt = item[who]
+            # AIの案で、人がまだ確かめていない枠は採点に入れない（画面の gtScore.ts と同じ）
+            if gt.get("ai") == "suggested":
+                continue
             if gt.get("status") not in ("visible", "offscreen", "not_yet_visible"):
                 continue
             score = out[who]
