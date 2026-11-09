@@ -118,7 +118,7 @@ export default function MatchAnalysisSection({ match, playerLabel }: { match?: M
                 <div className="flex-1 bg-stone-100 rounded-full h-2.5">
                   <div className={`h-2.5 rounded-full transition-all duration-700 ${e.color}`} style={{ width: `${v ?? 0}%` }} />
                 </div>
-                <span className="min-w-32 text-right text-xs font-semibold text-stone-700">{e.key==='distance' ? <>{showRaw ? (v ?? '—') : '参考'}</> : <>{showRaw ? (v ?? '—') : '判定困難（測定中）'}</>}</span>
+                <span className="min-w-20 sm:min-w-32 text-right text-xs font-semibold text-stone-700">{e.key==='distance' ? <>{showRaw ? (v ?? '—') : '参考'}</> : <>{showRaw ? (v ?? '—') : '判定困難（測定中）'}</>}</span>
               </div>
             );
           })}
@@ -206,7 +206,7 @@ export default function MatchAnalysisSection({ match, playerLabel }: { match?: M
                 <div className="flex-1 bg-stone-100 rounded-full h-2.5">
                   <div className={`h-2.5 rounded-full transition-all duration-700 ${a.color}`} style={{ width: `${v}%` }} />
                 </div>
-                <span className="min-w-32 text-right text-xs font-semibold text-stone-700">{showRaw ? v : '判定困難（測定中）'}</span>
+                <span className="min-w-20 sm:min-w-32 text-right text-xs font-semibold text-stone-700">{showRaw ? v : '判定困難（測定中）'}</span>
               </div>
             );
           })}

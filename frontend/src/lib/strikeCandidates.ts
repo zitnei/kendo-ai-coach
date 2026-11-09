@@ -17,13 +17,16 @@ const TECH: Record<string, StrikeTech> = { 面: 'men', 小手: 'kote', 胴: 'do'
 const ENV_RATE = 100;  // 10ミリ秒ごと
 
 /** 動画の音を 10ミリ秒ごとの大きさ（dB）にする。音が無い・読めないときは null */
-export async function audioLevels(src: string): Promise<Float32Array | null> {
+export async function audioLevels(src: string, limits?: { maxBytes?: number }): Promise<Float32Array | null> {
+  let ctx: any = null;
   try {
-    const buf = await (await fetch(src)).arrayBuffer();
+    const blob = await (await fetch(src)).blob();
+    // スマホでは大きな動画の音を全部ほどくと、メモリが足りずにページが落ちることがある
+    if (limits?.maxBytes && blob.size > limits.maxBytes) return null;
+    const buf = await blob.arrayBuffer();
     const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
-    const ctx = new AC();
+    ctx = new AC();
     const audio: AudioBuffer = await ctx.decodeAudioData(buf);
-    void ctx.close?.();
     const ch = audio.getChannelData(0), step = Math.max(1, Math.round(audio.sampleRate / ENV_RATE));
     const out = new Float32Array(Math.floor(ch.length / step));
     for (let i = 0; i < out.length; i++) {
@@ -31,7 +34,7 @@ export async function audioLevels(src: string): Promise<Float32Array | null> {
       out[i] = 20 * Math.log10(Math.sqrt(s / step) * 32768 + 1);
     }
     return out;
-  } catch { return null; }
+  } catch { return null; } finally { try { void ctx?.close?.(); } catch { /* 閉じられなくても続ける */ } }
 }
 
 /** 音の立ち上がり（直前0.3秒の平均より riseDb 以上大きくなった山）。動画1・3・4 で 9dB がちょうどよかった */

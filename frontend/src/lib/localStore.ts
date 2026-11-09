@@ -53,6 +53,7 @@ export async function deleteLocalVideo(id: string): Promise<void> {
     const tx = db.transaction(STORE, 'readwrite');
     tx.objectStore(STORE).delete(id);
     tx.objectStore(STORE).delete('skel_' + id);
+    tx.objectStore(STORE).delete('skel_orig_' + id);
   } catch {
     /* ignore */
   }
@@ -81,4 +82,58 @@ export async function getLocalSkeleton(id: string): Promise<Frame[] | null> {
   } catch {
     return null;
   }
+}
+
+// 直した骨格を保存する。直す前の骨格がまだ残っていなければ、同じ書き込みの中で残す（片方だけ書かれることが無いように）
+export async function putEditedSkeleton(id: string, original: Frame[], edited: Frame[]): Promise<void> {
+  const db = await openDb();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    const st = tx.objectStore(STORE);
+    const req = st.get('skel_orig_' + id);
+    req.onsuccess = () => {
+      if (!req.result) st.put(original, 'skel_orig_' + id);
+      st.put(edited, 'skel_' + id);
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+// 骨格を人が直したとき、直す前の骨格を1回だけ残す（「元の骨格に戻す」用）
+export async function putOriginalSkeletonOnce(id: string, frames: Frame[]): Promise<void> {
+  const db = await openDb();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    const st = tx.objectStore(STORE);
+    const req = st.get('skel_orig_' + id);
+    req.onsuccess = () => { if (!req.result) st.put(frames, 'skel_orig_' + id); };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+export async function getOriginalSkeleton(id: string): Promise<Frame[] | null> {
+  try {
+    const db = await openDb();
+    return await new Promise<Frame[] | null>((resolve, reject) => {
+      const req = db.transaction(STORE, 'readonly').objectStore(STORE).get('skel_orig_' + id);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteOriginalSkeleton(id: string): Promise<void> {
+  const db = await openDb();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).delete('skel_orig_' + id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
 }

@@ -19,6 +19,9 @@ import {
   getLocalVideoUrl,
   getLocalSkeleton,
   deleteLocalVideo,
+  putEditedSkeleton,
+  getOriginalSkeleton,
+  deleteOriginalSkeleton,
 } from '@/lib/localStore';
 import {
   visibleDemoAnalyses,
@@ -183,4 +186,27 @@ export async function getAnalysisVideoUrl(a: Analysis): Promise<string | null> {
 
 export async function getAnalysisSkeleton(a: Analysis): Promise<Frame[] | null> {
   return await getLocalSkeleton(mediaKey(a));
+}
+
+/**
+ * 人が直した骨格を、この端末に保存する。初めて直したときは元の骨格も残す。
+ * 失敗（容量・プライベートモード）は投げるので、画面で知らせること。
+ */
+export async function saveEditedSkeleton(a: Analysis, original: Frame[], edited: Frame[]): Promise<void> {
+  await putEditedSkeleton(mediaKey(a), original, edited);
+}
+
+/** 直す前の骨格（直したことが無ければ null） */
+export async function getOriginalAnalysisSkeleton(a: Analysis): Promise<Frame[] | null> {
+  return await getOriginalSkeleton(mediaKey(a));
+}
+
+/** 元の骨格に戻す。戻した骨格を返す */
+export async function restoreOriginalSkeleton(a: Analysis): Promise<Frame[] | null> {
+  const key = mediaKey(a);
+  const orig = await getOriginalSkeleton(key);
+  if (!orig) return null;
+  await putLocalSkeleton(key, orig);
+  await deleteOriginalSkeleton(key);
+  return orig;
 }

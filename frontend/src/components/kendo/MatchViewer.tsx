@@ -1,0 +1,569 @@
+// 試合ビューア: 動画に①②の骨格を重ね、時間ボタン（何秒に何の技か・審判の規則）で見たい所へ飛ぶ。
+// 骨格は「直す」で手で直せる（関節を引っぱる・①②を入れ替える・線を消す）。直した骨格はこの端末に保存し、
+// その骨格で打突を数え直す。総合スコアやサーバーの結果は変えない。
+// 一本・旗はAIが決めない。動画から分かる目安だけを「AIの見立て（参考）」として出す。
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Play, Pause, ChevronLeft, ChevronRight, Repeat, Pencil, Undo2, Save, X, ArrowLeftRight, Eraser,
+  Volume2, Loader2, Flag, RotateCcw, Info,
+} from 'lucide-react';
+import type { Analysis, Frame, Pose } from '@/lib/types';
+import { analyzeMatch, type MatchAnalysis } from '@/lib/matchAnalysis';
+import { buildMatchEvents, summarize, fmtTime, CAT_LABEL, CHANCE_LABEL, type MatchEvent, type Mark } from '@/lib/matchEvents';
+import { audioLevels, audioOnsets } from '@/lib/strikeCandidates';
+import { saveEditedSkeleton, getOriginalAnalysisSkeleton, restoreOriginalSkeleton } from '@/lib/store';
+import {
+  CAT_RULE, DISCLAIMER, FLAG_RULE, REFEREE_CHECKS, RENZOKU_RULE, TECH_RULE, TSUBA_RULE, YUKO_DATOTSU,
+} from '@/lib/refereeRules';
+
+// 骨格の色（SkeletonOverlay と同じ）。一覧の文字は白地で読めるよう濃い色を使う
+const POSE_COLORS = ['#39FF14', '#00E5FF'];
+const TEXT_COLORS = ['#15803d', '#0e7490'];
+const PLAYER = ['①', '②'];
+const CONNECTIONS: [string, string][] = [
+  ['nose', 'left_shoulder'], ['nose', 'right_shoulder'], ['left_shoulder', 'right_shoulder'],
+  ['left_shoulder', 'left_hip'], ['right_shoulder', 'right_hip'], ['left_hip', 'right_hip'],
+  ['left_shoulder', 'left_elbow'], ['left_elbow', 'left_wrist'], ['right_shoulder', 'right_elbow'], ['right_elbow', 'right_wrist'],
+  ['left_hip', 'left_knee'], ['right_hip', 'right_knee'], ['left_knee', 'left_ankle'], ['right_knee', 'right_ankle'],
+];
+const JOINTS = ['nose', 'left_shoulder', 'right_shoulder', 'left_elbow', 'right_elbow', 'left_wrist', 'right_wrist',
+  'left_hip', 'right_hip', 'left_knee', 'right_knee', 'left_ankle', 'right_ankle'];
+const MAX_AUDIO_BYTES = 300 * 1024 * 1024;
+const MAX_AUDIO_SEC = 600;
+
+type Rect = { x: number; y: number; w: number; h: number };
+type Edit =
+  | { type: 'move'; i: number; k: number; joint: string; before: { x: number; y: number; visibility: number }; wasEdited: boolean }
+  | { type: 'swap'; from: number; wasEdited: boolean[] }
+  | { type: 'erase'; from: number; to: number; k: number; before: { pose: Pose | null; status: any; edited: boolean; hadStatus: boolean }[] };
+
+/** そのコマの①②（古い1人分の形式も poses として読む） */
+const posesOf = (f: Frame | undefined): (Pose | null)[] => {
+  if (!f) return [null, null];
+  if (Array.isArray(f.poses)) return [f.poses[0] ?? null, f.poses[1] ?? null];
+  return [(f as any).nose || (f as any).left_hip ? (f as unknown as Pose) : null, null];
+};
+
+/** 直す前に、全部のコマを poses の形にそろえて写す（元の骨格は変えない） */
+function cloneFrames(frames: Frame[]): Frame[] {
+  return frames.map((f) => {
+    const [a, b] = posesOf(f);
+    const st = Array.isArray(f?.status) ? [...f.status] : undefined;
+    return { ...f, poses: [a ? structuredClone(a) : null, b ? structuredClone(b) : null] as any, ...(st ? { status: st } : {}) };
+  });
+}
+
+function swapFrame(f: Frame) {
+  const p = f.poses as any[];
+  f.poses = [p?.[1] ?? null, p?.[0] ?? null] as any;
+  if (Array.isArray(f.status)) f.status = [f.status[1], f.status[0]] as any;
+  (f as any).edited = true;
+}
+
+function drawPose(ctx: CanvasRenderingContext2D, pose: Pose, r: Rect, color: string, big: boolean) {
+  const P = (j: any) => [r.x + j.x * r.w, r.y + j.y * r.h];
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = big ? 3 : 2;
+  for (const [a, b] of CONNECTIONS) {
+    const s = pose[a], e = pose[b];
+    if (s && e && (s.visibility ?? 1) > 0.3 && (e.visibility ?? 1) > 0.3) {
+      const [x1, y1] = P(s), [x2, y2] = P(e);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+  }
+  for (const k of JOINTS) {
+    const j = pose[k];
+    if (!j || (!big && (j.visibility ?? 1) <= 0.3)) continue;
+    const [x, y] = P(j);
+    ctx.beginPath(); ctx.arc(x, y, big ? 7 : 4, 0, Math.PI * 2); ctx.fill();
+    if (big) { ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.strokeStyle = color; ctx.lineWidth = 3; }
+  }
+}
+
+function drawShinai(ctx: CanvasRenderingContext2D, s: any, r: Rect, color: string) {
+  if (!s?.grip || !s?.tip) return;
+  const gx = r.x + s.grip.x * r.w, gy = r.y + s.grip.y * r.h, tx = r.x + s.tip.x * r.w, ty = r.y + s.tip.y * r.h;
+  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.globalAlpha = 0.85;
+  ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(tx, ty); ctx.stroke();
+  ctx.globalAlpha = 1; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(tx, ty, 5, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+}
+
+const MarkIcon = ({ m }: { m: Mark }) => (
+  <span className={m === 'ok' ? 'text-emerald-600' : m === 'no' ? 'text-stone-400' : 'text-stone-300'}>{m === 'ok' ? '○' : m === 'no' ? '×' : '？'}</span>
+);
+
+export default function MatchViewer({ analysis, videoUrl, skeleton, left, right, fps = 10, onSkeletonChange }: {
+  analysis: Analysis; videoUrl: string; skeleton: Frame[] | null;
+  left?: MatchAnalysis | null; right?: MatchAnalysis | null; fps?: number;
+  onSkeletonChange?: (frames: Frame[]) => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rectRef = useRef<Rect>({ x: 0, y: 0, w: 0, h: 0 });
+  const [ratio, setRatio] = useState(16 / 9);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [rate, setRate] = useState(1);
+  const [loop, setLoop] = useState<{ from: number; to: number; id: string } | null>(null);
+  const loopRef = useRef(loop); loopRef.current = loop;
+  const [showSkel, setShowSkel] = useState(true);
+  const [frames, setFrames] = useState<Frame[] | null>(skeleton);
+  const [recount, setRecount] = useState<{ left: MatchAnalysis; right: MatchAnalysis } | null>(null);
+  const [onsets, setOnsets] = useState<number[] | null>(null);
+  const [sound, setSound] = useState<'idle' | 'loading' | 'done' | 'fail' | 'big'>('idle');
+  const [who, setWho] = useState<'all' | 0 | 1>('all');
+  const [kind, setKind] = useState<'all' | '面' | '小手' | '胴' | 'tsuba'>('all');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [soundOnly, setSoundOnly] = useState(true);
+  // 直す
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<Frame[] | null>(null);
+  const [history, setHistory] = useState<Edit[]>([]);
+  const [hasOriginal, setHasOriginal] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const dragRef = useRef<{ i: number; k: number; joint: string; before: any; wasEdited: boolean } | null>(null);
+  const [, force] = useState(0);
+
+  useEffect(() => { setFrames(skeleton); }, [skeleton]);
+  useEffect(() => { getOriginalAnalysisSkeleton(analysis).then((o) => setHasOriginal(!!o)).catch(() => {}); }, [analysis]);
+  // 前に直して保存した骨格を開いたときも、その骨格で数え直す（保存してある結果は直す前の骨格のもの）
+  useEffect(() => {
+    if (!hasOriginal || !skeleton?.length) return;
+    try { setRecount({ left: analyzeMatch(skeleton, fps, 0), right: analyzeMatch(skeleton, fps, 1) }); } catch { /* 数え直せなければ保存した結果のまま */ }
+  }, [hasOriginal, skeleton, fps]);
+
+  const shown = editing ? draft : frames;
+  const frameIdx = Math.max(0, Math.round(time * fps));
+
+  const allEvents = useMemo(() => buildMatchEvents({
+    left: recount?.left ?? left, right: recount?.right ?? right, frames, fps, onsets,
+  }), [recount, left, right, frames, fps, onsets]);
+  // 音を調べたあとは、音もある候補だけを出す（正解データで測ると、骨格だけの候補は7つに1つしか本当の打突でない）
+  const events = useMemo(
+    () => (onsets && soundOnly ? allEvents.filter((e) => e.kind === 'tsuba' || e.checks.sound === 'ok') : allEvents),
+    [allEvents, onsets, soundOnly],
+  );
+  const filtered = events.filter((e) => {
+    if (who !== 'all' && (e.kind === 'tsuba' || e.player !== who)) return false;
+    if (kind === 'tsuba') return e.kind === 'tsuba';
+    if (kind !== 'all') return e.kind === 'strike' && e.tech === kind;
+    return true;
+  });
+  const sum = useMemo(() => summarize(events), [events]);
+  const activeId = useMemo(() => {
+    let best: MatchEvent | null = null;
+    for (const e of events) {
+      const end = e.kind === 'tsuba' ? e.end : e.t + 1;
+      if (time >= e.t - 0.5 && time <= end) best = e;
+    }
+    return best?.id ?? null;
+  }, [events, time]);
+
+  // 動画が実際に映っている四角（黒帯を除く）。大きさが変わるたびに計算し直す
+  const measure = useCallback(() => {
+    const box = boxRef.current, cv = canvasRef.current, v = videoRef.current;
+    if (!box || !cv) return;
+    const W = box.clientWidth, H = box.clientHeight, dpr = window.devicePixelRatio || 1;
+    const vr = v && v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : ratio;
+    let w = W, h = W / vr;
+    if (h > H) { h = H; w = H * vr; }
+    rectRef.current = { x: (W - w) / 2, y: (H - h) / 2, w, h };
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    cv.style.width = `${W}px`; cv.style.height = `${H}px`;
+    force((n) => n + 1);
+  }, [ratio]);
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [measure]);
+
+  // 描く
+  useEffect(() => {
+    const cv = canvasRef.current;
+    const ctx = cv?.getContext('2d');
+    if (!cv || !ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    if (!shown?.length || (!showSkel && !editing)) return;
+    const f = shown[Math.min(frameIdx, shown.length - 1)];
+    const r = rectRef.current;
+    // 動画の外（黒い帯）には描かない
+    ctx.save();
+    ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
+    posesOf(f).forEach((p, k) => { if (p) drawPose(ctx, p, r, POSE_COLORS[k], editing); });
+    if (!editing && Array.isArray((f as any)?.shinai)) (f as any).shinai.forEach((s: any, k: number) => s && drawShinai(ctx, s, r, POSE_COLORS[k % 2]));
+    if (editing) {
+      // 番号を腰の上に出す（どちらが①か分かるように）
+      posesOf(f).forEach((p, k) => {
+        const h = p?.left_hip && p?.right_hip ? { x: (p.left_hip.x + p.right_hip.x) / 2, y: Math.min(p.left_shoulder?.y ?? p.left_hip.y, p.left_hip.y) } : null;
+        if (!h) return;
+        ctx.font = 'bold 18px sans-serif'; ctx.fillStyle = POSE_COLORS[k]; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
+        const x = r.x + h.x * r.w, y = r.y + h.y * r.h - 14;
+        ctx.strokeText(PLAYER[k], x - 8, y); ctx.fillText(PLAYER[k], x - 8, y);
+      });
+    }
+    ctx.restore();
+  });
+
+  // 再生位置（再生中はコマごとに更新し、くり返しの範囲を守る）
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    let raf = 0;
+    const tick = () => {
+      const l = loopRef.current;
+      if (l && v.currentTime >= l.to) v.currentTime = Math.max(0, l.from);
+      setTime(v.currentTime);
+      if (!v.paused) raf = requestAnimationFrame(tick);
+    };
+    const onPlay = () => { setPlaying(true); raf = requestAnimationFrame(tick); };
+    const onPause = () => { setPlaying(false); cancelAnimationFrame(raf); setTime(v.currentTime); };
+    const onSeek = () => setTime(v.currentTime);
+    const onMeta = () => { setDuration(v.duration || 0); if (v.videoWidth && v.videoHeight) setRatio(v.videoWidth / v.videoHeight); measure(); };
+    v.addEventListener('play', onPlay); v.addEventListener('pause', onPause); v.addEventListener('seeked', onSeek);
+    v.addEventListener('loadedmetadata', onMeta); v.addEventListener('ended', onPause);
+    return () => {
+      cancelAnimationFrame(raf);
+      v.removeEventListener('play', onPlay); v.removeEventListener('pause', onPause); v.removeEventListener('seeked', onSeek);
+      v.removeEventListener('loadedmetadata', onMeta); v.removeEventListener('ended', onPause);
+    };
+  }, [measure]);
+  useEffect(() => { if (videoRef.current) videoRef.current.playbackRate = rate; }, [rate]);
+
+  const seek = (t: number) => { const v = videoRef.current; if (v) { v.currentTime = Math.max(0, Math.min(t, (v.duration || t) - 0.01)); setTime(v.currentTime); } };
+  const step = (d: number) => { videoRef.current?.pause(); seek(time + d); };
+  const toggle = () => { const v = videoRef.current; if (!v || editing) return; if (v.paused) void v.play(); else v.pause(); };
+  const jump = (e: MatchEvent) => {
+    setOpenId((o) => (o === e.id ? o : e.id));
+    if (loop?.id === e.id) { setLoop(null); return; }
+    const from = Math.max(0, e.t - 0.5), to = e.kind === 'tsuba' ? Math.min(e.end + 0.5, e.t + 6) : e.t + 1.5;
+    setLoop({ from, to, id: e.id });
+    seek(from);
+    if (!editing) void videoRef.current?.play();
+  };
+
+  const checkSound = async () => {
+    if ((videoRef.current?.duration || 0) > MAX_AUDIO_SEC) { setSound('big'); return; }
+    setSound('loading');
+    const db = await audioLevels(videoUrl, { maxBytes: MAX_AUDIO_BYTES });
+    if (!db) { setSound('fail'); return; }
+    setOnsets(audioOnsets(db, 9, 0.5));
+    setSound('done');
+  };
+
+  // ---- 骨格を直す ----
+  const startEdit = () => {
+    if (!frames?.length) return;
+    videoRef.current?.pause();
+    setLoop(null);
+    setDraft(cloneFrames(frames));
+    setHistory([]);
+    setMsg(null);
+    setEditing(true);
+  };
+  const cancelEdit = () => { setEditing(false); setDraft(null); setHistory([]); };
+  const toNorm = (ev: React.PointerEvent) => {
+    const b = boxRef.current!.getBoundingClientRect(), r = rectRef.current;
+    return { x: (ev.clientX - b.left - r.x) / r.w, y: (ev.clientY - b.top - r.y) / r.h };
+  };
+  const onDown = (ev: React.PointerEvent) => {
+    if (!editing || !draft) return;
+    const i = Math.min(frameIdx, draft.length - 1), f = draft[i], r = rectRef.current, p = toNorm(ev);
+    let best: { k: number; joint: string; d: number } | null = null;
+    posesOf(f).forEach((pose, k) => {
+      if (!pose) return;
+      for (const j of JOINTS) {
+        const q = pose[j];
+        if (!q) continue;
+        const d = Math.hypot((q.x - p.x) * r.w, (q.y - p.y) * r.h);
+        if (d < 28 && (!best || d < best.d)) best = { k, joint: j, d };
+      }
+    });
+    if (!best) return;
+    const b = best as { k: number; joint: string };
+    const q = (f.poses as any)[b.k][b.joint];
+    dragRef.current = { i, k: b.k, joint: b.joint, before: { x: q.x, y: q.y, visibility: q.visibility }, wasEdited: !!(f as any).edited };
+    (ev.target as Element).setPointerCapture?.(ev.pointerId);
+  };
+  const onMove = (ev: React.PointerEvent) => {
+    const d = dragRef.current;
+    if (!d || !draft) return;
+    const p = toNorm(ev);
+    const q = (draft[d.i].poses as any)[d.k][d.joint];
+    q.x = Math.max(0, Math.min(1, p.x)); q.y = Math.max(0, Math.min(1, p.y)); q.visibility = 1;
+    (draft[d.i] as any).edited = true;
+    force((n) => n + 1);
+  };
+  const onUp = () => {
+    const d = dragRef.current;
+    if (!d) return;
+    dragRef.current = null;
+    setHistory((h) => [...h, { type: 'move', ...d }]);
+  };
+  const swapFrom = () => {
+    if (!draft) return;
+    const from = Math.min(frameIdx, draft.length - 1);
+    const wasEdited = draft.slice(from).map((f) => !!(f as any).edited);
+    for (let i = from; i < draft.length; i++) swapFrame(draft[i]);
+    setHistory((h) => [...h, { type: 'swap', from, wasEdited }]);
+    force((n) => n + 1);
+  };
+  const erase = (k: number, sec: number) => {
+    if (!draft) return;
+    const from = Math.min(frameIdx, draft.length - 1), to = Math.min(draft.length - 1, from + Math.max(0, Math.round(sec * fps) - 1));
+    const before: { pose: Pose | null; status: any; edited: boolean; hadStatus: boolean }[] = [];
+    for (let i = from; i <= to; i++) {
+      const f = draft[i];
+      before.push({ pose: (f.poses as any)[k], status: Array.isArray(f.status) ? f.status[k] : undefined, edited: !!(f as any).edited, hadStatus: Array.isArray(f.status) });
+      (f.poses as any)[k] = null;
+      if (!Array.isArray(f.status)) f.status = ['tracked', 'tracked'] as any;
+      (f.status as any)[k] = 'undetected';
+      (f as any).edited = true;
+    }
+    setHistory((h) => [...h, { type: 'erase', from, to, k, before }]);
+    force((n) => n + 1);
+  };
+  const undo = () => {
+    if (!draft || !history.length) return;
+    const e = history[history.length - 1];
+    const setEdited = (f: Frame, v: boolean) => { if (v) (f as any).edited = true; else delete (f as any).edited; };
+    if (e.type === 'move') { Object.assign((draft[e.i].poses as any)[e.k][e.joint], e.before); setEdited(draft[e.i], e.wasEdited); }
+    else if (e.type === 'swap') for (let i = e.from; i < draft.length; i++) { swapFrame(draft[i]); setEdited(draft[i], e.wasEdited[i - e.from]); }
+    else e.before.forEach((b, n) => {
+      const f = draft[e.from + n];
+      (f.poses as any)[e.k] = b.pose;
+      if (!b.hadStatus) delete (f as any).status; else (f.status as any)[e.k] = b.status;
+      setEdited(f, b.edited);
+    });
+    setHistory((h) => h.slice(0, -1));
+    force((n) => n + 1);
+  };
+  const recountFrom = (fr: Frame[]) => {
+    try { setRecount({ left: analyzeMatch(fr, fps, 0), right: analyzeMatch(fr, fps, 1) }); } catch { setRecount(null); }
+  };
+  const save = async () => {
+    if (!draft || !frames) return;
+    setSaving(true);
+    try {
+      await saveEditedSkeleton(analysis, frames, draft);
+      setFrames(draft);
+      recountFrom(draft);
+      setHasOriginal(true);
+      onSkeletonChange?.(draft);
+      setEditing(false); setDraft(null); setHistory([]);
+      setMsg({ ok: true, text: '直した骨格を保存しました。この骨格で打突を数え直しました（総合スコアは変わりません）。' });
+    } catch (e: any) {
+      setMsg({ ok: false, text: `保存できませんでした（${e?.name === 'QuotaExceededError' ? '端末の空き容量が足りません' : 'この端末・このブラウザでは保存できません'}）。直した内容はまだ画面に残っています。` });
+    } finally { setSaving(false); }
+  };
+  const restore = async () => {
+    if (!window.confirm('直す前の骨格に戻しますか？ 直した内容は消えます。')) return;
+    try {
+      const o = await restoreOriginalSkeleton(analysis);
+      if (!o) return;
+      setFrames(o); setRecount(null); setHasOriginal(false); onSkeletonChange?.(o);
+      setMsg({ ok: true, text: '元の骨格に戻しました。' });
+    } catch { setMsg({ ok: false, text: '元に戻せませんでした。' }); }
+  };
+
+  const hasSkel = !!frames?.length;
+  const curPoses = posesOf(shown?.[Math.min(frameIdx, (shown?.length || 1) - 1)]);
+
+  return (
+    <div className="bg-white rounded-2xl border border-stone-100 p-3 sm:p-5 space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3 className="font-bold text-stone-900">試合ビューア</h3>
+        <p className="text-[11px] text-stone-500">
+          <span style={{ color: TEXT_COLORS[0] }} className="font-bold">① 緑</span>・<span style={{ color: TEXT_COLORS[1] }} className="font-bold">② 水色</span>（画面の左右とは限りません）
+        </p>
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-3">
+        {/* 動画（スマホでは上に固定） */}
+        {/* スマホでは contents にして、固定する動画が一覧の上まで効くようにする（固定は親の箱の中でしか効かない） */}
+        <div className="contents lg:block lg:col-span-2 min-w-0">
+          {/* スマホでは動画と再生ボタンだけを上に固定する（一覧を押しても動画が見える） */}
+          <div className="sticky top-[calc(56px+env(safe-area-inset-top))] md:top-14 lg:static z-30 bg-white -mx-3 px-3 sm:mx-0 sm:px-0 pb-1">
+          <div className="bg-black rounded-xl overflow-hidden">
+            <div ref={boxRef} className="relative w-full max-h-[45vh] lg:max-h-[70vh] mx-auto" style={{ aspectRatio: `${ratio}` }}>
+              <video ref={videoRef} src={videoUrl} className="absolute inset-0 w-full h-full object-contain" playsInline preload="metadata" onClick={toggle} />
+              <canvas
+                ref={canvasRef}
+                className={`absolute inset-0 ${editing ? 'cursor-grab touch-none' : 'pointer-events-none'}`}
+                onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+              />
+              {editing && <span className="absolute left-2 top-2 rounded bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">骨格を直しています</span>}
+            </div>
+            {/* 時間の帯（出来事の印つき） */}
+            <div className="bg-stone-900 px-2 pt-2 pb-1.5">
+              <div className="relative h-5 cursor-pointer" onClick={(e) => {
+                const b = e.currentTarget.getBoundingClientRect();
+                if (duration) seek(((e.clientX - b.left) / b.width) * duration);
+              }}>
+                <div className="absolute inset-x-0 top-2 h-1 rounded-full bg-stone-700" />
+                <div className="absolute left-0 top-2 h-1 rounded-full bg-brand-500" style={{ width: `${duration ? (time / duration) * 100 : 0}%` }} />
+                {duration > 0 && events.map((e) => e.kind === 'tsuba' ? (
+                  <div key={e.id} className="absolute top-1.5 h-2 rounded-sm bg-purple-400/70" style={{ left: `${(e.t / duration) * 100}%`, width: `${Math.max(0.5, ((e.end - e.t) / duration) * 100)}%` }} />
+                ) : (
+                  <div key={e.id} className="absolute top-0 h-5 w-0.5" style={{ left: `${(e.t / duration) * 100}%`, background: POSE_COLORS[e.player], opacity: activeId === e.id ? 1 : 0.7 }} />
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1 pt-1 text-white">
+                <button onClick={toggle} disabled={editing} className="grid h-9 w-9 place-items-center rounded hover:bg-stone-800 disabled:opacity-40" aria-label={playing ? '止める' : '再生'}>
+                  {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                </button>
+                <button onClick={() => step(-1 / fps)} className="grid h-9 w-9 place-items-center rounded hover:bg-stone-800" aria-label="1コマ戻る"><ChevronLeft className="h-4 w-4" /></button>
+                <button onClick={() => step(1 / fps)} className="grid h-9 w-9 place-items-center rounded hover:bg-stone-800" aria-label="1コマ進む"><ChevronRight className="h-4 w-4" /></button>
+                <button onClick={() => setRate((r) => (r === 1 ? 0.5 : r === 0.5 ? 0.25 : 1))} className="h-9 rounded px-2 text-xs hover:bg-stone-800">{rate}倍</button>
+                {loop && <button onClick={() => setLoop(null)} className="flex h-9 items-center gap-1 rounded px-2 text-xs text-amber-300 hover:bg-stone-800"><Repeat className="h-3.5 w-3.5" />くり返しを止める</button>}
+                <span className="ml-auto text-xs tabular-nums text-stone-300">{fmtTime(time)} / {fmtTime(duration)}</span>
+              </div>
+            </div>
+          </div>
+          </div>
+
+          {/* 骨格の表示・直す */}
+          <div className="flex flex-wrap items-center gap-1.5 pt-2">
+            {hasSkel ? (
+              !editing ? (
+                <>
+                  <label className="flex items-center gap-1 text-xs text-stone-600">
+                    <input type="checkbox" checked={showSkel} onChange={(e) => setShowSkel(e.target.checked)} /> 骨格を表示
+                  </label>
+                  <button onClick={startEdit} className="flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-xs font-medium text-stone-700 hover:bg-stone-50">
+                    <Pencil className="h-3.5 w-3.5" /> 骨格を直す
+                  </button>
+                  {hasOriginal && (
+                    <button onClick={restore} className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-stone-500 hover:bg-stone-50">
+                      <RotateCcw className="h-3.5 w-3.5" /> 元の骨格に戻す
+                    </button>
+                  )}
+                  {hasOriginal && <span className="text-[11px] text-amber-700">直した骨格を表示中</span>}
+                </>
+              ) : (
+                <div className="w-full space-y-1.5 rounded-xl bg-amber-50 border border-amber-200 p-2.5">
+                  <p className="text-xs text-amber-900">止めた画面で、関節の丸を指（マウス）で引っぱって動かします。1コマずつ ◀ ▶ で動かせます。</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button onClick={swapFrom} className="flex h-8 items-center gap-1 rounded-lg bg-white border border-amber-300 px-2 text-xs"><ArrowLeftRight className="h-3.5 w-3.5" />ここから最後まで①②を入れ替える（戻る所でもう一度押す）</button>
+                    {[0, 1].map((k) => (
+                      <React.Fragment key={k}>
+                        <button disabled={!curPoses[k]} onClick={() => erase(k, 0)} className="flex h-8 items-center gap-1 rounded-lg bg-white border border-amber-300 px-2 text-xs disabled:opacity-40"><Eraser className="h-3.5 w-3.5" />{PLAYER[k]}の線を消す（このコマ）</button>
+                        <button disabled={!curPoses[k]} onClick={() => erase(k, 1)} className="flex h-8 items-center gap-1 rounded-lg bg-white border border-amber-300 px-2 text-xs disabled:opacity-40">{PLAYER[k]}を1秒消す</button>
+                      </React.Fragment>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button onClick={undo} disabled={!history.length} className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-stone-700 disabled:opacity-40"><Undo2 className="h-3.5 w-3.5" />1つ戻す</button>
+                    <button onClick={cancelEdit} className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-stone-700"><X className="h-3.5 w-3.5" />やめる</button>
+                    <button onClick={save} disabled={saving || !history.length} className="ml-auto flex h-8 items-center gap-1 rounded-lg bg-brand-600 px-3 text-xs font-bold text-white disabled:opacity-40">
+                      {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}保存
+                    </button>
+                  </div>
+                </div>
+              )
+            ) : <p className="text-xs text-stone-400">この端末には骨格が保存されていません（骨格の表示・直しはできません）。</p>}
+          </div>
+          {msg && <p className={`pt-1 text-xs ${msg.ok ? 'text-emerald-700' : 'text-red-600'}`}>{msg.text}</p>}
+        </div>
+
+        {/* 時間ボタン */}
+        <div className="lg:col-span-1 flex min-w-0 flex-col gap-2 lg:max-h-[calc(70vh+120px)]">
+          <div className="rounded-xl bg-stone-50 p-2.5 text-xs text-stone-700 space-y-0.5">
+            {[0, 1].map((k) => {
+              const p = sum.players[k];
+              return (
+                <p key={k}><b style={{ color: TEXT_COLORS[k] }}>{PLAYER[k]}</b> 打突の候補 {p.strikes}（面 {p.men}・小手 {p.kote}・胴 {p.do}・部位不明 {p.unknown}）</p>
+              );
+            })}
+            <p>近づいて重なった区間 {sum.tsuba}（つばぜり合いの可能性）</p>
+            {recount && <p className="text-amber-700">直した骨格で数え直した結果です。</p>}
+            <p className="pt-1 text-[11px] leading-snug text-amber-800">
+              まだ練習中のAIです。正解データ（3試合）で測ると、骨格だけで見つけた候補のうち本当の打突は約7つに1つ、打った瞬間の音もある候補では約3つに1つでした。
+              {onsets ? (soundOnly ? '今は音もある候補だけを出しています。' : '今は全部の候補を出しています。') : '「打った瞬間の音も調べる」を押すと、音もある候補にしぼれます。'}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {([['all', '全員'], [0, '①'], [1, '②']] as const).map(([v, l]) => (
+              <button key={String(v)} onClick={() => setWho(v)} className={`h-8 rounded-full px-3 text-xs ${who === v ? 'bg-stone-800 text-white' : 'bg-stone-100 text-stone-600'}`}>{l}</button>
+            ))}
+            <span className="w-1" />
+            {([['all', '全部'], ['面', '面'], ['小手', '小手'], ['胴', '胴'], ['tsuba', 'つばぜり']] as const).map(([v, l]) => (
+              <button key={v} onClick={() => setKind(v)} className={`h-8 rounded-full px-3 text-xs ${kind === v ? 'bg-brand-600 text-white' : 'bg-stone-100 text-stone-600'}`}>{l}</button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            {sound === 'idle' && <button onClick={checkSound} className="flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2 text-xs text-stone-600"><Volume2 className="h-3.5 w-3.5" />打った瞬間の音も調べる</button>}
+            {sound === 'loading' && <span className="flex items-center gap-1 text-xs text-stone-500"><Loader2 className="h-3.5 w-3.5 animate-spin" />音を調べています…</span>}
+            {sound === 'done' && (
+              <label className="flex items-center gap-1 text-xs text-stone-600">
+                <input type="checkbox" checked={soundOnly} onChange={(e) => setSoundOnly(e.target.checked)} />
+                音もある候補だけ（{allEvents.filter((e) => e.kind === 'strike' && e.checks.sound === 'ok').length} / {allEvents.filter((e) => e.kind === 'strike').length}）
+              </label>
+            )}
+            {sound === 'fail' && <span className="text-xs text-stone-400">この動画では音を調べられませんでした（大きすぎる・音が無いなど）</span>}
+            {sound === 'big' && <span className="text-xs text-stone-400">10分より長い動画は、音を調べません</span>}
+          </div>
+          <p className="flex gap-1 text-[11px] leading-snug text-stone-500"><Info className="mt-0.5 h-3 w-3 shrink-0" />{DISCLAIMER}</p>
+
+          <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto max-h-[50vh] lg:max-h-none pr-0.5">
+            {!filtered.length && <li className="py-6 text-center text-xs text-stone-400">{events.length ? 'この条件の出来事はありません' : '打突は見つかりませんでした'}</li>}
+            {filtered.map((e) => {
+              const active = activeId === e.id, open = openId === e.id;
+              return (
+                <li key={e.id} className={`rounded-xl border ${active ? 'border-brand-400 bg-brand-50' : 'border-stone-100 bg-white'}`}>
+                  <button onClick={() => jump(e)} className="flex w-full items-center gap-2 px-2.5 py-2 text-left">
+                    <span className="w-14 shrink-0 font-mono text-xs tabular-nums text-stone-500">{fmtTime(e.t)}</span>
+                    {e.kind === 'strike' ? (
+                      <>
+                        <span className="shrink-0 text-sm font-bold" style={{ color: TEXT_COLORS[e.player] }}>{PLAYER[e.player]}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-bold text-stone-900">{e.name}</span>
+                          <span className="block truncate text-[11px] text-stone-500">{CAT_LABEL[e.cat]}{e.chance ? `・${CHANCE_LABEL[e.chance] || e.chance}` : ''}{e.checks.stop === 'ok' ? '・打った後に止まった' : ''}</span>
+                        </span>
+                      </>
+                    ) : (
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-bold text-purple-800">近づいて重なった（つばぜり合い？）</span>
+                        <span className="block text-[11px] text-stone-500">{fmtTime(e.t)}〜{fmtTime(e.end)}（{(e.end - e.t).toFixed(1)}秒）</span>
+                      </span>
+                    )}
+                    {loop?.id === e.id && <Repeat className="h-3.5 w-3.5 shrink-0 text-amber-600" />}
+                  </button>
+                  {open && (
+                    <div className="space-y-1.5 border-t border-stone-100 px-2.5 py-2 text-[11px] leading-relaxed text-stone-600">
+                      {e.kind === 'strike' ? (
+                        <>
+                          <p className="font-semibold text-stone-700">審判が見ること（○＝動画で目安あり ×＝目安なし ？＝動画では分からない）</p>
+                          <ul className="space-y-0.5">
+                            {REFEREE_CHECKS.map((c) => (
+                              <li key={c.key} className="flex gap-1.5">
+                                <MarkIcon m={c.key === 'part' ? e.checks.part : c.key === 'zanshin' ? e.checks.stop : 'unknown'} />
+                                <span>{c.label}{c.key === 'part' && e.tech ? `（見立て: ${e.tech}）` : ''}{c.key === 'zanshin' ? '（打った後に止まったか、で見た目安）' : ''}</span>
+                              </li>
+                            ))}
+                            <li className="flex gap-1.5"><MarkIcon m={e.checks.sound} /><span>打った瞬間の大きな音（竹刀の音・発声のどちらかは分かりません）</span></li>
+                          </ul>
+                          <p className="text-stone-500">一本の条件: {YUKO_DATOTSU}</p>
+                          {e.tech && <p>{TECH_RULE[e.tech]}</p>}
+                          <p>{CAT_RULE[e.cat]}</p>
+                          {e.renzoku && <p>{RENZOKU_RULE}</p>}
+                          <p className="flex gap-1"><Flag className="mt-0.5 h-3 w-3 shrink-0 text-red-500" />{FLAG_RULE}</p>
+                        </>
+                      ) : <p>{TSUBA_RULE}</p>}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+}

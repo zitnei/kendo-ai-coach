@@ -15,7 +15,10 @@ import Kokoro52Section from '@/components/kendo/Kokoro52Section';
 import FitnessResultSection from '@/components/kendo/FitnessResultSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
 import CoachNotes from '@/components/kendo/CoachNotes';
-import { withElements } from '@/lib/techniqueFacts';
+import MatchViewer from '@/components/kendo/MatchViewer';
+import { useAuth } from '@/lib/AuthContext';
+import { buildFacts, fetchAiCommentsCached, pickComment, type AiCommentResult } from '@/lib/aiComment';
+import { withElements, techniqueFacts } from '@/lib/techniqueFacts';
 import { getAnalysis, getAnalysisVideoUrl, getAnalysisSkeleton } from '@/lib/store';
 import { mentalComment, type ShinGiTai } from '@/lib/coachAssessment';
 import type { Analysis, Frame, ScoreDetails } from '@/lib/types';
@@ -42,6 +45,41 @@ export default function AnalysisDetail() {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [skeleton, setSkeleton] = useState<Frame[] | null>(null);
   const [loading, setLoading] = useState(true);
+  const { user } = useAuth();
+  const [ai, setAi] = useState<AiCommentResult | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+
+  // 心・技・体のAIコメント（VPSのAI）。名前は送らない。同じ中身なら2回目からは端末に保存した文を使う
+  useEffect(() => {
+    setAi(null);
+    if (!analysis?.score_details) return;
+    let sd: any = null;
+    try { sd = JSON.parse(analysis.score_details); } catch { return; }
+    const sgtNow = sd?.shinGiTai;
+    if (!sgtNow) return;
+    const gi = (sd.categories || []).find((c: any) => c.key === 'gi');
+    const items = [...(gi?.items || [])].sort((a: any, b: any) => a.score - b.score);
+    const facts = buildFacts({
+      kokoro52: sd.kokoro52 ?? null,
+      mental12: sd.mental12 ?? null,
+      mentalMethod: sd.mental12Method,
+      giScore: gi?.score ?? null,
+      giNotes: [
+        ...items.slice(0, 3).map((i: any) => `低い項目: ${i.name} ${i.score}点`),
+        ...items.slice(-3).reverse().map((i: any) => `高い項目: ${i.name} ${i.score}点`),
+      ],
+      giDetail: techniqueFacts(analysis),
+      fitness: sd.fitness ?? null,
+      shinGiTai: sgtNow,
+    });
+    let alive = true;
+    setAiLoading(true);
+    fetchAiCommentsCached(`analysis:${user?.id || 'guest'}:${analysis.id}`, facts)
+      .then((r) => { if (alive) setAi(r); })
+      .catch(() => {})
+      .finally(() => { if (alive) setAiLoading(false); });
+    return () => { alive = false; };
+  }, [analysis, user?.id]);
 
   useEffect(() => {
     let revoked: string | null = null;
@@ -94,7 +132,13 @@ export default function AnalysisDetail() {
   // それより前の分析は、骨格だけで心技体を出していたので、今までの並びで出す。
   const sgt: ShinGiTai | undefined = scoreDetails?.shinGiTai;
   const giCategory = categories.find((c) => c.key === 'gi');
-  const mentalText = sgt ? mentalComment(scoreDetails?.mental12, scoreDetails?.mental12Name) : null;
+  const mentalRule = sgt ? mentalComment(scoreDetails?.mental12, scoreDetails?.mental12Name) : null;
+  // AIの文があればそれを、なければ今までの決まった文を出す（未入力の決まり文は AI と書かない）
+  const mentalPick = pickComment(ai, 'mental', mentalRule);
+  const mentalText = mentalPick.text;
+  const techPick = pickComment(ai, 'technique', null);
+  const fitnessAi = ai?.by?.fitness === 'fixed' ? null : ai?.comments?.fitness ?? null;
+  const AiWriting = () => (aiLoading ? <span className="ml-2 inline-flex items-center gap-1 text-[10px] font-normal text-stone-400"><Loader2 className="h-3 w-3 animate-spin" />AIが書いています…</span> : null);
   const totalScore = sgt ? sgt.total : analysis.total_score;
 
   return (
@@ -139,7 +183,7 @@ export default function AnalysisDetail() {
                   {c.score != null
                     ? <p className={`text-xl sm:text-3xl font-bold ${meta.text}`}>{c.score}<span className="text-xs text-stone-400 ml-0.5">/100</span></p>
                     : <p className="text-sm sm:text-base font-bold text-stone-300">未入力</p>}
-                  <p className="text-[10px] sm:text-[11px] text-stone-400 mt-1 leading-snug">{c.basis}</p>
+                  <p className="text-[10px] sm:text-[11px] text-stone-400 mt-1 leading-snug line-clamp-3 sm:line-clamp-none">{c.basis}</p>
                 </div>
               );
             })}
@@ -170,6 +214,22 @@ export default function AnalysisDetail() {
         </div>
       )}
 
+      {/* 試合ビューア（動画＋①②の骨格＋時間ボタン＋審判の規則＋骨格を直す） */}
+      {videoUrl ? (
+        <MatchViewer
+          key={analysis.id}
+          analysis={analysis}
+          videoUrl={videoUrl}
+          skeleton={skeleton}
+          left={scoreDetails?.matchAnalysis}
+          right={scoreDetails?.playerB?.matchAnalysis}
+          onSkeletonChange={setSkeleton} />
+      ) : (
+        <p className="text-sm text-stone-500 bg-white rounded-2xl border border-stone-100 p-4">
+          動画はこの端末に保存されていません。試合ビューア（時間ボタン・骨格の表示と直し）は、分析した端末で見られます。
+        </p>
+      )}
+
       {sgt && (
         <>
           {/* 心 */}
@@ -192,7 +252,7 @@ export default function AnalysisDetail() {
           {mentalText ? (
             <div className="rounded-2xl bg-[#fbf3ec] border border-[#efdccb] p-4 sm:p-5">
               <p className="text-xs font-semibold text-[#8a5430] mb-1 flex items-center gap-1">
-                <Brain className="h-3.5 w-3.5" /> AIコーチ（メンタル）
+                <Brain className="h-3.5 w-3.5" /> AIコーチ（メンタル）<AiWriting />
               </p>
               <p className="text-sm text-stone-700 leading-relaxed whitespace-pre-wrap">{mentalText}</p>
             </div>
@@ -211,10 +271,18 @@ export default function AnalysisDetail() {
               score={giCategory.score}
               items={giCategory.items} />
           )}
+          {(techPick.text && techPick.byAi) || aiLoading ? (
+            <div className="rounded-2xl bg-brand-50/60 border border-brand-100 p-4 sm:p-5">
+              <p className="text-xs font-semibold text-brand-700 mb-1 flex items-center gap-1">
+                <MessageSquare className="h-3.5 w-3.5" /> AIコーチ（技）<AiWriting />
+              </p>
+              {techPick.text && techPick.byAi && <p className="text-sm text-stone-700 leading-relaxed whitespace-pre-wrap">{techPick.text}</p>}
+            </div>
+          ) : null}
 
           {/* 体 */}
           <SectionHeading kanji="体" title="体力" note="新体力テスト" />
-          <FitnessResultSection fitness={scoreDetails?.fitness} measuredOn={scoreDetails?.fitnessMeta?.measuredOn} />
+          <FitnessResultSection fitness={scoreDetails?.fitness} measuredOn={scoreDetails?.fitnessMeta?.measuredOn} aiComment={fitnessAi} />
 
           {/* 総合のAIコーチコメント */}
           {analysis.ai_comment && (
