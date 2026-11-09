@@ -9,7 +9,11 @@ import type { Pose, Skeleton, VideoManifest } from '@/lib/labeling';
  * 骨格の①②は途中で入れ替わることがあるので、人には「左・右」で聞く。
  * 2本の線が同じ人に乗っているコマは、1本だけにする（同じ竹刀を2回押さないように）。
  */
-export type ShinaiTarget = { t: number; players: (0 | 1)[]; from: 'strike' | 'spread'; sides?: Partial<Record<0 | 1, 'L' | 'R'>>; same_person?: boolean };
+export type ShinaiTarget = {
+  t: number; players: (0 | 1)[]; from: 'strike' | 'spread'; sides?: Partial<Record<0 | 1, 'L' | 'R'>>; same_person?: boolean;
+  /** 骨格の線が無い選手（①だけ・②だけのコマのもう一人）。人が手元も押す */
+  manual?: (0 | 1)[];
+};
 export type ShinaiItem = {
   t: number; player: 0 | 1; visible: boolean;
   /** 竹刀の先（動画の幅・高さを1とした割合） */
@@ -21,6 +25,8 @@ export type ShinaiItem = {
   reason?: 'not_visible' | 'crossed' | 'not_player';
   /** 押したときに、その選手が画面の左だったか右だったか（2本の骨格が同じ人に乗っていたコマは無し） */
   side?: 'L' | 'R';
+  /** 'person' … 骨格の線が無かったので、手元も人が押した（大きさはもう一人の肩〜腰） */
+  hand_by?: 'person';
 };
 export type ShinaiLabels = {
   kind: 'shinai'; version: 1;
@@ -102,7 +108,16 @@ export function buildShinaiTargets(skel: Skeleton, strikeTimes: number[] | null)
       const i = Math.round((st + d) * fps);
       if (i < 0 || i >= n || out.has(i)) continue;
       const { players, sides, same } = playersAt(skel, i);
-      if (players.length) out.set(i, { t: Number((i / fps).toFixed(3)), players, sides, ...(same ? { same_person: true } : {}), from: 'strike' });
+      if (!players.length) continue;
+      const tg: ShinaiTarget = { t: Number((i / fps).toFixed(3)), players: [...players], sides: { ...sides }, ...(same ? { same_person: true } : {}), from: 'strike' };
+      // 線が1本だけ（①だけ・②だけ・同じ人に2本）のコマ: 線の無いもう一人も、人が手元と竹刀の先を押して付ける
+      if (players.length === 1) {
+        const k = players[0], m = (1 - k) as 0 | 1, sk = sides[k];
+        if (sk) tg.sides![m] = sk === 'L' ? 'R' : 'L';
+        tg.manual = [m];
+        tg.players = sk === 'R' ? [m, k] : [k, m];   // 左の選手から
+      }
+      out.set(i, tg);
     }
   } else {
     const both: number[] = [];

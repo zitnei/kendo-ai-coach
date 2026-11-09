@@ -35,9 +35,13 @@ function cropBox(poses: (Pose | null | undefined)[], W: number, H: number, margi
   return [(x0 + x1) / 2 - side / 2, (y0 + y1) / 2 - side / 2, side];
 }
 
-function ShinaiFrame({ video, src, t, player, items, onPick }: {
+function ShinaiFrame({ video, src, t, player, items, onPick, sides, handTap }: {
   video: HTMLVideoElement | null; src: LabelSource; t: number; player: 0 | 1;
   items: Record<string, ShinaiItem>; onPick: (p: { x: number; y: number }) => void;
+  /** このコマの左右（線が無い選手の分も入っている） */
+  sides?: Partial<Record<0 | 1, 'L' | 'R'>>;
+  /** 線の無い選手で、人が押した手元 */
+  handTap?: { x: number; y: number } | null;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const geo = useRef({ bx: 0, by: 0, k: 1, W: 1, H: 1 });
@@ -56,7 +60,9 @@ function ShinaiFrame({ video, src, t, player, items, onPick }: {
       if (!c || !ctx) return;
       const W = video.videoWidth, H = video.videoHeight;
       const poses = (src.skel.frames[fi]?.poses || []).slice(0, 2) as (Pose | null)[];
-      const [bx, by, side] = cropBox(poses, W, H, margin);
+      // 線の無い選手の番は、その人が枠の外に出やすいので広めに見せる
+      const noLine = !playersAt(src.skel, fi).players.includes(player);
+      const [bx, by, side] = cropBox(poses, W, H, noLine ? margin * 1.7 : margin);
       const k = VIEW / side;
       geo.current = { bx, by, k, W, H };
       c.width = VIEW; c.height = VIEW;
@@ -67,8 +73,9 @@ function ShinaiFrame({ video, src, t, player, items, onPick }: {
       // 人には骨格の①②ではなく「画面の左・右」で聞く（①②は途中で入れ替わる・同じ人に2本乗ることがあるため）
       const info = playersAt(src.skel, fi);
       const shown = info.players;                        // 同じ人に2本乗っていれば1本だけ
-      const color = (i: 0 | 1) => { const sd = info.sides[i]; return sd ? SIDE_COLORS[sd] : '#ffffff'; };
-      const word = (i: 0 | 1) => { const sd = info.sides[i]; return sd === 'L' ? '左' : sd === 'R' ? '右' : 'この人'; };
+      const sideOf = (i: 0 | 1) => sides?.[i] ?? info.sides[i];
+      const color = (i: 0 | 1) => { const sd = sideOf(i); return sd ? SIDE_COLORS[sd] : '#ffffff'; };
+      const word = (i: 0 | 1) => { const sd = sideOf(i); return sd === 'L' ? '左' : sd === 'R' ? '右' : 'この人'; };
       // いま押す選手だけを左右の色ではっきり、もう一人は灰色でうすく
       shown.forEach((i) => {
         ctx.save();
@@ -101,6 +108,28 @@ function ShinaiFrame({ video, src, t, player, items, onPick }: {
         }
         ctx.restore();
       });
+      // 線の無い選手: 付け終わった線（手元も人が押したもの）と、いま押した手元
+      for (const i of [0, 1] as const) {
+        if (shown.includes(i)) continue;
+        const it = items[shinaiKey(t, i)];
+        const hand = it?.visible && it.hand ? it.hand : i === player ? handTap : null;
+        if (!hand) continue;
+        const [hx, hy] = P(hand.x, hand.y);
+        if (it?.visible && it.tip) {
+          const [tx, ty] = P(it.tip.x, it.tip.y);
+          ctx.strokeStyle = color(i); ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(tx, ty); ctx.stroke();
+          ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(tx, ty, 6, 0, Math.PI * 2); ctx.fill();
+        }
+        if (i === player) {
+          ctx.save();
+          ctx.lineWidth = 5; ctx.strokeStyle = '#000'; ctx.beginPath(); ctx.arc(hx, hy, 12, 0, Math.PI * 2); ctx.stroke();
+          ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(hx, hy, 12, 0, Math.PI * 2); ctx.stroke();
+          ctx.font = 'bold 16px sans-serif'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
+          ctx.strokeText('手元', hx + 14, hy - 14); ctx.fillText('手元', hx + 14, hy - 14);
+          ctx.restore();
+        }
+      }
       for (const i of shown) {
         const hs = handAndScale(poses[i]);
         if (!hs) continue;
@@ -134,7 +163,7 @@ function ShinaiFrame({ video, src, t, player, items, onPick }: {
     };
     if (video.readyState >= 1) seek(); else video.addEventListener('loadedmetadata', seek, { once: true });
     return () => { cancelled = true; video.removeEventListener('seeked', paint); video.removeEventListener('loadedmetadata', seek); };
-  }, [video, src, t, player, items, margin]);
+  }, [video, src, t, player, items, margin, sides, handTap]);
 
   const click = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (loading) return;
@@ -171,6 +200,10 @@ export default function LabelShinai() {
 
   const queue = useMemo(() => (data ? shinaiQueue(data) : []), [data]);
   const cur = queue[0] ?? null;
+  const curTarget = useMemo(() => (cur && data ? data.targets.find((x) => x.t === cur.t) ?? null : null), [cur, data]);
+  const curManual = !!(cur && curTarget?.manual?.includes(cur.player));
+  const [handTap, setHandTap] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => { setHandTap(null); }, [cur?.t, cur?.player]);
   // いま押す選手が画面の左か右か（前に作ったデータで記録が無いときは、骨格から出す）
   const curSide = useMemo(() => {
     if (!cur || !src || !data) return null;
@@ -222,7 +255,17 @@ export default function LabelShinai() {
   const pick = useCallback((p: { x: number; y: number }) => {
     if (!cur || !src) return;
     const fi = Math.round(cur.t * (src.skel.pose_fps || 10));
-    const hs = handAndScale(src.skel.frames[fi]?.poses?.[cur.player] as Pose | null);
+    // 動画の外（黒いところ）は押せない
+    if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) { setMsg('動画の外です。動画の中を押してください'); return; }
+    let hs = handAndScale(src.skel.frames[fi]?.poses?.[cur.player] as Pose | null);
+    if (curManual) {
+      // 線の無い選手: 1回目で手元、2回目で竹刀の先。大きさ（肩〜腰）はもう一人の線から借りる
+      if (!handTap) { setHandTap({ x: Number(p.x.toFixed(4)), y: Number(p.y.toFixed(4)) }); setMsg('次に、その選手の竹刀の先を押してください'); return; }
+      const other = handAndScale(src.skel.frames[fi]?.poses?.[1 - cur.player] as Pose | null)
+        ?? handAndScale(src.skel.frames[fi]?.poses?.[cur.player] as Pose | null);
+      if (!other) { setMsg('大きさが分からないコマです。「見えない」で進んでください'); return; }
+      hs = { hand: handTap, scale: other.scale };
+    }
     if (!hs) return;
     const H = src.manifest?.height || videoEl?.videoHeight || 1, W = src.manifest?.width || videoEl?.videoWidth || 1;
     const ratio = Math.hypot((p.x - hs.hand.x) * W, (p.y - hs.hand.y) * H) / (hs.scale * H);
@@ -232,12 +275,14 @@ export default function LabelShinai() {
       return;
     }
     record({ t: cur.t, player: cur.player, side: curSide ?? undefined, visible: true, tip: { x: Number(p.x.toFixed(4)), y: Number(p.y.toFixed(4)) },
-      hand: { x: Number(hs.hand.x.toFixed(4)), y: Number(hs.hand.y.toFixed(4)) }, scale: Number(hs.scale.toFixed(4)) });
-  }, [cur, src, videoEl, record, curSide]);
+      hand: { x: Number(hs.hand.x.toFixed(4)), y: Number(hs.hand.y.toFixed(4)) }, scale: Number(hs.scale.toFixed(4)),
+      ...(curManual ? { hand_by: 'person' as const } : {}) });
+  }, [cur, src, videoEl, record, curSide, curManual, handTap]);
 
   const skip = useCallback((reason: ShinaiItem['reason']) => { if (cur) record({ t: cur.t, player: cur.player, side: curSide ?? undefined, visible: false, reason }); }, [cur, record, curSide]);
 
   const back = useCallback(() => {
+    if (handTap) { setHandTap(null); setMsg('手元を押し直してください'); return; }
     if (!data) return;
     let key = order.current.pop();
     while (key && !(key in data.items)) key = order.current.pop();
@@ -249,7 +294,7 @@ export default function LabelShinai() {
     const k = key;
     setData((d) => { if (!d) return d; const items = { ...d.items }; delete items[k]; return { ...d, items }; });
     setMsg('1つ前に戻りました');
-  }, [data]);
+  }, [data, handTap]);
 
   // 前後を動画で見る（竹刀の向きが止めた絵だけでは分かりにくいとき）
   const replay = () => {
@@ -338,9 +383,13 @@ export default function LabelShinai() {
                 <span className="mr-1 inline-flex items-center rounded-full border-2 border-black px-3 py-0.5 align-middle text-black" style={{ background: curSide ? SIDE_COLORS[curSide] : '#fff' }}>
                   {curSide === 'L' ? '左の選手' : curSide === 'R' ? '右の選手' : 'この選手'}
                 </span>
-                の竹刀の<u>先</u>を押してください<span className="ml-1 text-sm font-normal text-muted-foreground">（白い丸が手元）</span>
+                {curManual ? (
+                  <>は骨格の線がありません。<b className={handTap ? 'text-muted-foreground line-through' : ''}>1. 手元</b> → <b className={handTap ? '' : 'text-muted-foreground'}>2. 竹刀の<u>先</u></b> の順に押してください</>
+                ) : (
+                  <>の竹刀の<u>先</u>を押してください<span className="ml-1 text-sm font-normal text-muted-foreground">（白い丸が手元）</span></>
+                )}
               </p>
-              <ShinaiFrame video={videoEl} src={src} t={cur.t} player={cur.player} items={data.items} onPick={pick} />
+              <ShinaiFrame video={videoEl} src={src} t={cur.t} player={cur.player} items={data.items} onPick={pick} sides={curTarget?.sides} handTap={handTap} />
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <Button variant="outline" className="h-12" onClick={() => skip('not_visible')}>s　見えない</Button>
                 <Button variant="outline" className="h-12" onClick={() => skip('crossed')}>x　交差して分からない</Button>
