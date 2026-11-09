@@ -10,15 +10,14 @@ import { Shell } from '@/pages/LabelStrikes';
 import LabelSubmitAction from '@/components/labeling/LabelSubmitAction';
 import { useAuth } from '@/lib/AuthContext';
 import { api } from '@/lib/api';
-import { drawPose, loadDraft, saveDraft, saveExport, exportName, stem, POSE_COLORS, type Pose } from '@/lib/labeling';
+import { drawPose, loadDraft, saveDraft, saveExport, exportName, stem, SIDE_COLORS, type Pose } from '@/lib/labeling';
 import {
-  buildShinaiTargets, handAndScale, newShinaiLabels, parseShinaiLabels, shinaiKey, shinaiQueue, shinaiReport,
+  buildShinaiTargets, handAndScale, newShinaiLabels, playersAt, parseShinaiLabels, shinaiKey, shinaiQueue, shinaiReport,
   type ShinaiItem, type ShinaiLabels,
 } from '@/lib/shinaiLabels';
 
 const VIEW = 720;
 const draftKey = (s: LabelSource) => `shinai:${s.videoName}:${s.labeler}`;
-const PLAYER = ['①', '②'];
 type StrikeSrc = { from: 'server' | 'file'; times: number[]; note: string } | null;
 
 /** 2人の手元と竹刀が入る四角（正方形）。margin は肩〜腰の何倍まで広げるか */
@@ -65,56 +64,65 @@ function ShinaiFrame({ video, src, t, player, items, onPick }: {
       const sx = Math.max(0, bx), sy = Math.max(0, by), sw = Math.min(W, bx + side) - sx, sh = Math.min(H, by + side) - sy;
       if (sw > 0 && sh > 0) ctx.drawImage(video, sx, sy, sw, sh, (sx - bx) * k, (sy - by) * k, sw * k, sh * k);
       const P = (x: number, y: number): [number, number] => [(x * W - bx) * k, (y * H - by) * k];
-      // 骨格: いま押す選手だけをその選手の色ではっきり、もう一人は灰色でうすく（どちらの番か一目で分かるように）
-      poses.forEach((p, i) => {
+      // 人には骨格の①②ではなく「画面の左・右」で聞く（①②は途中で入れ替わる・同じ人に2本乗ることがあるため）
+      const info = playersAt(src.skel, fi);
+      const shown = info.players;                        // 同じ人に2本乗っていれば1本だけ
+      const color = (i: 0 | 1) => { const sd = info.sides[i]; return sd ? SIDE_COLORS[sd] : '#ffffff'; };
+      const word = (i: 0 | 1) => { const sd = info.sides[i]; return sd === 'L' ? '左' : sd === 'R' ? '右' : 'この人'; };
+      // いま押す選手だけを左右の色ではっきり、もう一人は灰色でうすく
+      shown.forEach((i) => {
         ctx.save();
-        ctx.globalAlpha = i === player ? 0.85 : 0.3;
-        drawPose(ctx, p, i === player ? POSE_COLORS[i] : '#9ca3af', (x, y) => P(x, y), '', '', i === player ? 1.4 : 1);
+        ctx.globalAlpha = i === player ? 0.9 : 0.3;
+        drawPose(ctx, poses[i], i === player ? color(i) : '#9ca3af', (x, y) => P(x, y), '', '', i === player ? 1.4 : 1);
         ctx.restore();
       });
-      // 頭の上に大きな番号（①②）。いま押す選手は色つきの丸、もう一人は灰色の小さな丸
-      poses.forEach((p, i) => {
+      // 頭の上に「左」「右」。いま押す選手は色つきの大きな札と▼、もう一人は灰色の小さな札
+      shown.forEach((i) => {
+        const p = poses[i];
         if (!p) return;
         const ys = ['nose', 'left_shoulder', 'right_shoulder'].map((n) => p[n]).filter(Boolean) as { x: number; y: number }[];
         if (!ys.length) return;
-        const top = ys.reduce((a, b) => (b.y < a.y ? b : a));
+        const top = ys.reduce((q, r) => (r.y < q.y ? r : q));
         const [x, y0] = P(top.x, top.y);
-        const now = i === player, r = now ? 20 : 13, y = Math.max(r + 2, y0 - (now ? 46 : 34));
+        const now = i === player, text = word(i);
         ctx.save();
-        ctx.globalAlpha = now ? 1 : 0.75;
-        ctx.fillStyle = now ? POSE_COLORS[i] : '#6b7280';
-        ctx.strokeStyle = now ? '#000' : '#fff'; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = now ? '#000' : '#fff';
         ctx.font = `bold ${now ? 22 : 15}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(String(i + 1), x, y + 1);
+        const w = ctx.measureText(text).width + (now ? 22 : 14), h = now ? 34 : 24;
+        const y = Math.max(h / 2 + 2, y0 - (now ? 48 : 34));
+        ctx.globalAlpha = now ? 1 : 0.75;
+        ctx.fillStyle = now ? color(i) : '#6b7280';
+        ctx.strokeStyle = now ? '#000' : '#fff'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, 8); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = now ? '#000' : '#fff';
+        ctx.fillText(text, x, y + 1);
         if (now) {
-          // 番号の下に小さな▼（この人です）
-          ctx.fillStyle = POSE_COLORS[i];
-          ctx.beginPath(); ctx.moveTo(x - 8, y + r + 3); ctx.lineTo(x + 8, y + r + 3); ctx.lineTo(x, y + r + 13); ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = color(i);
+          ctx.beginPath(); ctx.moveTo(x - 8, y + h / 2 + 2); ctx.lineTo(x + 8, y + h / 2 + 2); ctx.lineTo(x, y + h / 2 + 12); ctx.closePath(); ctx.fill(); ctx.stroke();
         }
         ctx.restore();
       });
-      for (const i of [0, 1] as const) {
+      for (const i of shown) {
         const hs = handAndScale(poses[i]);
         if (!hs) continue;
         const [hx, hy] = P(hs.hand.x, hs.hand.y);
         const it = items[shinaiKey(t, i)];
         if (it?.visible && it.tip) {
           const [tx, ty] = P(it.tip.x, it.tip.y);
-          ctx.strokeStyle = POSE_COLORS[i]; ctx.lineWidth = 3;
+          ctx.strokeStyle = color(i); ctx.lineWidth = 3;
           ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(tx, ty); ctx.stroke();
           ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(tx, ty, 6, 0, Math.PI * 2); ctx.fill();
         }
-        const now = i === player;
-        ctx.strokeStyle = now ? '#ff9a1f' : 'rgba(200,200,200,0.8)'; ctx.lineWidth = now ? 3 : 2;
-        ctx.beginPath(); ctx.arc(hx, hy, now ? 12 : 9, 0, Math.PI * 2); ctx.stroke();
-        if (now) {
-          ctx.beginPath(); ctx.moveTo(hx - 26, hy); ctx.lineTo(hx - 14, hy); ctx.moveTo(hx + 14, hy); ctx.lineTo(hx + 26, hy); ctx.stroke();
-        }
-        ctx.font = `bold ${now ? 18 : 14}px sans-serif`; ctx.fillStyle = now ? '#ff9a1f' : '#ccc';
-        ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
-        if (now) { ctx.strokeText('手元', hx + 14, hy - 14); ctx.fillText('手元', hx + 14, hy - 14); }
+        if (i !== player) continue;
+        // 手元は白い丸（左右の色と見分けやすいように）
+        ctx.save();
+        ctx.lineWidth = 5; ctx.strokeStyle = '#000';
+        ctx.beginPath(); ctx.arc(hx, hy, 12, 0, Math.PI * 2); ctx.stroke();
+        ctx.lineWidth = 3; ctx.strokeStyle = '#fff';
+        ctx.beginPath(); ctx.arc(hx, hy, 12, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(hx - 26, hy); ctx.lineTo(hx - 14, hy); ctx.moveTo(hx + 14, hy); ctx.lineTo(hx + 26, hy); ctx.stroke();
+        ctx.font = 'bold 16px sans-serif'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
+        ctx.strokeText('手元', hx + 14, hy - 14); ctx.fillText('手元', hx + 14, hy - 14);
+        ctx.restore();
       }
       setLoading(false);
     };
@@ -163,6 +171,12 @@ export default function LabelShinai() {
 
   const queue = useMemo(() => (data ? shinaiQueue(data) : []), [data]);
   const cur = queue[0] ?? null;
+  // いま押す選手が画面の左か右か（前に作ったデータで記録が無いときは、骨格から出す）
+  const curSide = useMemo(() => {
+    if (!cur || !src || !data) return null;
+    const tg = data.targets.find((x) => x.t === cur.t);
+    return tg?.sides?.[cur.player] ?? playersAt(src.skel, Math.round(cur.t * (src.skel.pose_fps || 10))).sides[cur.player] ?? null;
+  }, [cur, src, data]);
 
   // 動画を選んだら: 前の続きがあればそのまま。無ければ、打突の印を探す（サーバー → ファイル → 無し）
   const start = (s: LabelSource) => {
@@ -217,11 +231,11 @@ export default function LabelShinai() {
       setMsg(ratio < 1 ? '手元に近すぎます。竹刀の「先」を押してください（見えないときは「見えない」）' : '手元から遠すぎます。その選手の竹刀の先を押してください');
       return;
     }
-    record({ t: cur.t, player: cur.player, visible: true, tip: { x: Number(p.x.toFixed(4)), y: Number(p.y.toFixed(4)) },
+    record({ t: cur.t, player: cur.player, side: curSide ?? undefined, visible: true, tip: { x: Number(p.x.toFixed(4)), y: Number(p.y.toFixed(4)) },
       hand: { x: Number(hs.hand.x.toFixed(4)), y: Number(hs.hand.y.toFixed(4)) }, scale: Number(hs.scale.toFixed(4)) });
-  }, [cur, src, videoEl, record]);
+  }, [cur, src, videoEl, record, curSide]);
 
-  const skip = useCallback((reason: ShinaiItem['reason']) => { if (cur) record({ t: cur.t, player: cur.player, visible: false, reason }); }, [cur, record]);
+  const skip = useCallback((reason: ShinaiItem['reason']) => { if (cur) record({ t: cur.t, player: cur.player, side: curSide ?? undefined, visible: false, reason }); }, [cur, record, curSide]);
 
   const back = useCallback(() => {
     if (!data) return;
@@ -321,10 +335,10 @@ export default function LabelShinai() {
           {cur ? (
             <>
               <p className="text-base font-bold">
-                <span className="mr-1 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 align-middle text-black" style={{ background: POSE_COLORS[cur.player] }}>
-                  {PLAYER[cur.player]} {cur.player === 0 ? '緑' : '水色'}の選手
+                <span className="mr-1 inline-flex items-center rounded-full border-2 border-black px-3 py-0.5 align-middle text-black" style={{ background: curSide ? SIDE_COLORS[curSide] : '#fff' }}>
+                  {curSide === 'L' ? '左の選手' : curSide === 'R' ? '右の選手' : 'この選手'}
                 </span>
-                の竹刀の<u>先</u>を押してください<span className="ml-1 text-sm font-normal text-muted-foreground">（オレンジの丸が手元）</span>
+                の竹刀の<u>先</u>を押してください<span className="ml-1 text-sm font-normal text-muted-foreground">（白い丸が手元）</span>
               </p>
               <ShinaiFrame video={videoEl} src={src} t={cur.t} player={cur.player} items={data.items} onPick={pick} />
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -350,9 +364,9 @@ export default function LabelShinai() {
           <div className="border rounded-lg p-3 space-y-1">
             <div className="font-bold">押すところ</div>
             <ul className="list-disc pl-5 space-y-1">
-              <li>オレンジの丸（手元）から伸びている<b>その選手の竹刀の先</b>を1回押します。押すと次に進みます。</li>
+              <li>上に出ている<b>左の選手（橙）か右の選手（青）</b>の、白い丸（手元）から伸びている<b>竹刀の先</b>を1回押します。押すと次に進みます。</li>
               <li>竹刀の先が見えない・ぶれて分からないときは <b>s 見えない</b>。2本が重なってどちらか分からないときは <b>x</b>。</li>
-              <li>オレンジの丸が審判や観客の手に付いているときは <b>n</b>。</li>
+              <li>白い丸が審判や観客の手に付いているときは <b>n</b>。2本の骨格が同じ人に重なっているコマは、1回だけ聞きます。</li>
               <li>押し間違えたら <b>b 1つ戻す</b>。<b>迷ったら押さない。</b>まちがった印は、印が無いことより害になります。</li>
               <li>小さくて押しにくいときは「拡大」。竹刀の向きが分からないときは「前後を動画で見る」。</li>
             </ul>

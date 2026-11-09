@@ -4,7 +4,12 @@
 // 座標は動画の幅・高さを1とした割合。backend/shinai/import_web_labels.py が画素に直して学習に使う。
 import type { Pose, Skeleton, VideoManifest } from '@/lib/labeling';
 
-export type ShinaiTarget = { t: number; players: (0 | 1)[]; from: 'strike' | 'spread' };
+/**
+ * players … 印を付ける骨格の線（0/1）。sides … その線が画面の左の選手か右の選手か。
+ * 骨格の①②は途中で入れ替わることがあるので、人には「左・右」で聞く。
+ * 2本の線が同じ人に乗っているコマは、1本だけにする（同じ竹刀を2回押さないように）。
+ */
+export type ShinaiTarget = { t: number; players: (0 | 1)[]; from: 'strike' | 'spread'; sides?: Partial<Record<0 | 1, 'L' | 'R'>>; same_person?: boolean };
 export type ShinaiItem = {
   t: number; player: 0 | 1; visible: boolean;
   /** 竹刀の先（動画の幅・高さを1とした割合） */
@@ -14,6 +19,8 @@ export type ShinaiItem = {
   /** 肩〜腰の縦の長さ（動画の高さを1とした割合）。infer_shinai.hand_and_scale と同じ測り方 */
   scale?: number;
   reason?: 'not_visible' | 'crossed' | 'not_player';
+  /** 押したときに、その選手が画面の左だったか右だったか（2本の骨格が同じ人に乗っていたコマは無し） */
+  side?: 'L' | 'R';
 };
 export type ShinaiLabels = {
   kind: 'shinai'; version: 1;
@@ -38,13 +45,49 @@ export function handAndScale(pose: Pose | null | undefined): { hand: { x: number
   return { hand: { x: pts.reduce((s, p) => s + p!.x, 0) / pts.length, y: pts.reduce((s, p) => s + p!.y, 0) / pts.length }, scale };
 }
 
-/** そのコマで印を付けられる選手（骨格が取れていて、手元と大きさが分かる） */
-function playersAt(skel: Skeleton, i: number): (0 | 1)[] {
+const hipOf = (p: Pose | null | undefined) => (p?.left_hip && p?.right_hip ? { x: (p.left_hip.x + p.right_hip.x) / 2, y: (p.left_hip.y + p.right_hip.y) / 2 } : null);
+
+/**
+ * そのコマで印を付けられる線と、左右。手元と大きさが分からない線は外す。
+ * 2本の線の腰と手元がどちらもとても近いときは同じ人に乗っているので、1本だけ残す。
+ */
+export function playersAt(skel: Skeleton, i: number): { players: (0 | 1)[]; sides: Partial<Record<0 | 1, 'L' | 'R'>>; same: boolean } {
   const f = skel.frames[i];
-  return ([0, 1] as const).filter((k) => {
+  let players = ([0, 1] as const).filter((k) => {
     const st = f?.status?.[k];
     return (st == null || st === 'tracked') && !!handAndScale(f?.poses?.[k] as Pose | null);
-  });
+  }) as (0 | 1)[];
+  let same = false;
+  const sides: Partial<Record<0 | 1, 'L' | 'R'>> = {};
+  if (players.length === 2) {
+    const [a, b] = [0, 1].map((k) => f!.poses![k] as Pose);
+    const ha = hipOf(a), hb = hipOf(b), sa = handAndScale(a)!, sb = handAndScale(b)!;
+    const s = Math.max(sa.scale, sb.scale);
+    const hipD = ha && hb ? Math.hypot(ha.x - hb.x, ha.y - hb.y) : Infinity;
+    const handD = Math.hypot(sa.hand.x - sb.hand.x, sa.hand.y - sb.hand.y);
+    if (hipD < 0.35 * s && handD < 0.35 * s) { same = true; players = [0]; }
+    else {
+      const xa = ha?.x ?? sa.hand.x, xb = hb?.x ?? sb.hand.x;
+      sides[0] = xa <= xb ? 'L' : 'R'; sides[1] = xa <= xb ? 'R' : 'L';
+      players = sides[0] === 'L' ? [0, 1] : [1, 0];   // 左の選手から聞く
+    }
+  }
+  if (players.length === 1) {
+    // 線が1本だけのコマ: 前後1秒でもう一人の線があるコマを探し、その人より左か右かで決める
+    const k = players[0];
+    const me = hipOf(f?.poses?.[k] as Pose) ?? handAndScale(f?.poses?.[k] as Pose)?.hand ?? null;
+    const fps = skel.pose_fps || 10;
+    for (let d = 1; me && d <= fps; d++) {
+      for (const j of [i - d, i + d]) {
+        const other = hipOf(skel.frames[j]?.poses?.[1 - k] as Pose | null);
+        const mine = hipOf(skel.frames[j]?.poses?.[k] as Pose | null);
+        if (!other || (mine && Math.abs(mine.x - other.x) < 0.02)) continue;   // そのコマも同じ人に2本なら使わない
+        sides[k] = me.x <= other.x ? 'L' : 'R';
+        return { players, sides, same };
+      }
+    }
+  }
+  return { players, sides, same };
 }
 
 /**
@@ -58,14 +101,17 @@ export function buildShinaiTargets(skel: Skeleton, strikeTimes: number[] | null)
     for (const st of strikeTimes) for (const d of STRIKE_OFFSETS) {
       const i = Math.round((st + d) * fps);
       if (i < 0 || i >= n || out.has(i)) continue;
-      const players = playersAt(skel, i);
-      if (players.length) out.set(i, { t: Number((i / fps).toFixed(3)), players, from: 'strike' });
+      const { players, sides, same } = playersAt(skel, i);
+      if (players.length) out.set(i, { t: Number((i / fps).toFixed(3)), players, sides, ...(same ? { same_person: true } : {}), from: 'strike' });
     }
   } else {
     const both: number[] = [];
-    for (let i = 0; i < n; i++) if (playersAt(skel, i).length === 2) both.push(i);
+    for (let i = 0; i < n; i++) if (playersAt(skel, i).players.length === 2) both.push(i);
     const step = Math.max(1, Math.floor(both.length / SPREAD_N));
-    for (const i of both.filter((_, k) => k % step === 0).slice(0, SPREAD_N)) out.set(i, { t: Number((i / fps).toFixed(3)), players: [0, 1], from: 'spread' });
+    for (const i of both.filter((_, k) => k % step === 0).slice(0, SPREAD_N)) {
+      const { players, sides } = playersAt(skel, i);
+      out.set(i, { t: Number((i / fps).toFixed(3)), players, sides, from: 'spread' });
+    }
   }
   return [...out.values()].sort((a, b) => a.t - b.t);
 }

@@ -182,6 +182,8 @@ def _validate(data):
                 raise HTTPException(400, "竹刀の先の印の名前と中身が食い違っています")
             if item["visible"] and not (pt(item.get("tip")) and pt(item.get("hand")) and num(item.get("scale")) and item["scale"] > 0):
                 raise HTTPException(400, "竹刀の先の位置が正しくありません")
+            if item.get("side") not in (None, "L", "R"):
+                raise HTTPException(400, "竹刀の先の印の左右が正しくありません")
             if not item["visible"] and item.get("reason") not in (None, "not_visible", "crossed", "not_player"):
                 raise HTTPException(400, "竹刀が見えない理由が正しくありません")
     return manifest
