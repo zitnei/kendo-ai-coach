@@ -141,8 +141,15 @@ function ShinaiFrame({ video, src, t, player, items, onPick, sides, handTap }: {
       for (const i of shown) {
         const hs = handAndScale(poses[i]);
         if (!hs) continue;
-        const [hx, hy] = P(hs.hand.x, hs.hand.y);
         const it = items[shinaiKey(t, i)];
+        // 手元を直したときは、押した所を手元にする（骨格の手首は灰色の小さな丸で残す）
+        const fixed = it?.visible && it.hand_by === 'person' && it.hand ? it.hand : i === player && handTap ? handTap : null;
+        if (fixed && i === player) {
+          const [ox, oy] = P(hs.hand.x, hs.hand.y);
+          ctx.save(); ctx.globalAlpha = 0.6; ctx.lineWidth = 2; ctx.strokeStyle = '#9ca3af';
+          ctx.beginPath(); ctx.arc(ox, oy, 7, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+        }
+        const [hx, hy] = fixed ? P(fixed.x, fixed.y) : P(hs.hand.x, hs.hand.y);
         if (it?.visible && it.tip) {
           const [tx, ty] = P(it.tip.x, it.tip.y);
           ctx.strokeStyle = color(i); ctx.lineWidth = 3;
@@ -215,7 +222,16 @@ export default function LabelShinai() {
   const curTarget = useMemo(() => (cur && data ? data.targets.find((x) => x.t === cur.t) ?? null : null), [cur, data]);
   const curManual = !!(cur && curTarget?.manual?.includes(cur.player));
   const [handTap, setHandTap] = useState<{ x: number; y: number } | null>(null);
-  useEffect(() => { setHandTap(null); }, [cur?.t, cur?.player]);
+  // 骨格の手元がずれているとき: 人が手元を押し直してから、竹刀の先を押す
+  const [fixHand, setFixHand] = useState(false);
+  useEffect(() => { setHandTap(null); setFixHand(false); }, [cur?.t, cur?.player]);
+  const handMode = curManual || fixHand;
+  const toggleFix = useCallback(() => {
+    if (curManual) return;
+    setHandTap(null);
+    setMsg(fixHand ? '' : '正しい手元（両手のあいだ）を押してください');
+    setFixHand(!fixHand);
+  }, [curManual, fixHand]);
   // いま押す選手が画面の左か右か（前に作ったデータで記録が無いときは、骨格から出す）
   const curSide = useMemo(() => {
     if (!cur || !src || !data) return null;
@@ -270,11 +286,12 @@ export default function LabelShinai() {
     // 動画の外（黒いところ）は押せない
     if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) { setMsg('動画の外です。動画の中を押してください'); return; }
     let hs = handAndScale(src.skel.frames[fi]?.poses?.[cur.player] as Pose | null);
-    if (curManual) {
-      // 線の無い選手: 1回目で手元、2回目で竹刀の先。大きさ（肩〜腰）はもう一人の線から借りる
+    if (handMode) {
+      // 線の無い選手・手元を直すとき: 1回目で手元、2回目で竹刀の先（押した手元から長さを確かめる）
+      // 大きさ（肩〜腰）は自分の線、無ければもう一人の線から借りる
       if (!handTap) { setHandTap({ x: Number(p.x.toFixed(4)), y: Number(p.y.toFixed(4)) }); setMsg('次に、その選手の竹刀の先を押してください'); return; }
-      const other = handAndScale(src.skel.frames[fi]?.poses?.[1 - cur.player] as Pose | null)
-        ?? handAndScale(src.skel.frames[fi]?.poses?.[cur.player] as Pose | null);
+      const other = handAndScale(src.skel.frames[fi]?.poses?.[cur.player] as Pose | null)
+        ?? handAndScale(src.skel.frames[fi]?.poses?.[1 - cur.player] as Pose | null);
       if (!other) { setMsg('大きさが分からないコマです。「見えない」で進んでください'); return; }
       hs = { hand: handTap, scale: other.scale };
     }
@@ -283,18 +300,20 @@ export default function LabelShinai() {
     const ratio = Math.hypot((p.x - hs.hand.x) * W, (p.y - hs.hand.y) * H) / (hs.scale * H);
     // 手元のすぐそば・遠すぎる所は押し間違いの見込みが高い（学習でも捨てる長さ: 肩〜腰の1〜5倍）
     if (ratio < 1 || ratio > 5) {
-      setMsg(ratio < 1 ? '手元に近すぎます。竹刀の「先」を押してください（見えないときは「見えない」）' : '手元から遠すぎます。その選手の竹刀の先を押してください');
+      const hint = handMode ? '' : '。手元の白い丸がずれているときは「h 手元を直す」';
+      setMsg((ratio < 1 ? '手元に近すぎます。竹刀の「先」を押してください（見えないときは「見えない」）' : '手元から遠すぎます。その選手の竹刀の先を押してください') + hint);
       return;
     }
     record({ t: cur.t, player: cur.player, side: curSide ?? undefined, visible: true, tip: { x: Number(p.x.toFixed(4)), y: Number(p.y.toFixed(4)) },
       hand: { x: Number(hs.hand.x.toFixed(4)), y: Number(hs.hand.y.toFixed(4)) }, scale: Number(hs.scale.toFixed(4)),
-      ...(curManual ? { hand_by: 'person' as const } : {}) });
-  }, [cur, src, videoEl, record, curSide, curManual, handTap]);
+      ...(handMode ? { hand_by: 'person' as const } : {}) });
+  }, [cur, src, videoEl, record, curSide, handMode, handTap]);
 
   const skip = useCallback((reason: ShinaiItem['reason']) => { if (cur) record({ t: cur.t, player: cur.player, side: curSide ?? undefined, visible: false, reason }); }, [cur, record, curSide]);
 
   const back = useCallback(() => {
     if (handTap) { setHandTap(null); setMsg('手元を押し直してください'); return; }
+    if (fixHand) { setFixHand(false); setMsg('骨格の手元に戻しました'); return; }
     if (!data) return;
     let key = order.current.pop();
     while (key && !(key in data.items)) key = order.current.pop();
@@ -306,7 +325,7 @@ export default function LabelShinai() {
     const k = key;
     setData((d) => { if (!d) return d; const items = { ...d.items }; delete items[k]; return { ...d, items }; });
     setMsg('1つ前に戻りました');
-  }, [data, handTap]);
+  }, [data, handTap, fixHand]);
 
   // 前後を動画で見る（竹刀の向きが止めた絵だけでは分かりにくいとき）
   const replay = () => {
@@ -332,10 +351,11 @@ export default function LabelShinai() {
       else if (e.key === 's') { skip('not_visible'); e.preventDefault(); }
       else if (e.key === 'x') { skip('crossed'); e.preventDefault(); }
       else if (e.key === 'n') { skip('not_player'); e.preventDefault(); }
+      else if (e.key === 'h') { toggleFix(); e.preventDefault(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [data, back, skip]);
+  }, [data, back, skip, toggleFix]);
 
   const importFile = async (f: File | undefined) => {
     if (!f || !src) return;
@@ -395,13 +415,18 @@ export default function LabelShinai() {
                 <span className="mr-1 inline-flex items-center rounded-full border-2 border-black px-3 py-0.5 align-middle text-black" style={{ background: curSide ? SIDE_COLORS[curSide] : '#fff' }}>
                   {curSide === 'L' ? '左の選手' : curSide === 'R' ? '右の選手' : 'この選手'}
                 </span>
-                {curManual ? (
-                  <>は骨格の線がありません。<b className={handTap ? 'text-muted-foreground line-through' : ''}>1. 手元</b> → <b className={handTap ? '' : 'text-muted-foreground'}>2. 竹刀の<u>先</u></b> の順に押してください</>
+                {handMode ? (
+                  <>{curManual ? 'は骨格の線がありません。' : 'の手元を直します。'}<b className={handTap ? 'text-muted-foreground line-through' : ''}>1. 手元</b> → <b className={handTap ? '' : 'text-muted-foreground'}>2. 竹刀の<u>先</u></b> の順に押してください</>
                 ) : (
                   <>の竹刀の<u>先</u>を押してください<span className="ml-1 text-sm font-normal text-muted-foreground">（白い丸が手元）</span></>
                 )}
               </p>
               <ShinaiFrame video={videoEl} src={src} t={cur.t} player={cur.player} items={data.items} onPick={pick} sides={curTarget?.sides} handTap={handTap} />
+              {!curManual && (
+                <Button variant={fixHand ? 'default' : 'outline'} className="h-11 w-full" onClick={toggleFix} aria-pressed={fixHand}>
+                  {fixHand ? 'h 手元を直すのをやめる（骨格の手元に戻す）' : 'h 手元を直す（白い丸がずれているとき）'}
+                </Button>
+              )}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <Button variant="outline" className="h-12" onClick={() => skip('not_visible')}>s　見えない</Button>
                 <Button variant="outline" className="h-12" onClick={() => skip('crossed')}>x　交差して分からない</Button>
