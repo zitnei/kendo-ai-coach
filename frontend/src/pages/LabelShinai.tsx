@@ -65,10 +65,36 @@ function ShinaiFrame({ video, src, t, player, items, onPick }: {
       const sx = Math.max(0, bx), sy = Math.max(0, by), sw = Math.min(W, bx + side) - sx, sh = Math.min(H, by + side) - sy;
       if (sw > 0 && sh > 0) ctx.drawImage(video, sx, sy, sw, sh, (sx - bx) * k, (sy - by) * k, sw * k, sh * k);
       const P = (x: number, y: number): [number, number] => [(x * W - bx) * k, (y * H - by) * k];
-      // 骨格はうすく（竹刀が見えるように）
-      ctx.save(); ctx.globalAlpha = 0.35;
-      poses.forEach((p, i) => drawPose(ctx, p, POSE_COLORS[i], (x, y) => P(x, y), '', '', 1));
-      ctx.restore();
+      // 骨格: いま押す選手だけをその選手の色ではっきり、もう一人は灰色でうすく（どちらの番か一目で分かるように）
+      poses.forEach((p, i) => {
+        ctx.save();
+        ctx.globalAlpha = i === player ? 0.85 : 0.3;
+        drawPose(ctx, p, i === player ? POSE_COLORS[i] : '#9ca3af', (x, y) => P(x, y), '', '', i === player ? 1.4 : 1);
+        ctx.restore();
+      });
+      // 頭の上に大きな番号（①②）。いま押す選手は色つきの丸、もう一人は灰色の小さな丸
+      poses.forEach((p, i) => {
+        if (!p) return;
+        const ys = ['nose', 'left_shoulder', 'right_shoulder'].map((n) => p[n]).filter(Boolean) as { x: number; y: number }[];
+        if (!ys.length) return;
+        const top = ys.reduce((a, b) => (b.y < a.y ? b : a));
+        const [x, y0] = P(top.x, top.y);
+        const now = i === player, r = now ? 20 : 13, y = Math.max(r + 2, y0 - (now ? 46 : 34));
+        ctx.save();
+        ctx.globalAlpha = now ? 1 : 0.75;
+        ctx.fillStyle = now ? POSE_COLORS[i] : '#6b7280';
+        ctx.strokeStyle = now ? '#000' : '#fff'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = now ? '#000' : '#fff';
+        ctx.font = `bold ${now ? 22 : 15}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(i + 1), x, y + 1);
+        if (now) {
+          // 番号の下に小さな▼（この人です）
+          ctx.fillStyle = POSE_COLORS[i];
+          ctx.beginPath(); ctx.moveTo(x - 8, y + r + 3); ctx.lineTo(x + 8, y + r + 3); ctx.lineTo(x, y + r + 13); ctx.closePath(); ctx.fill(); ctx.stroke();
+        }
+        ctx.restore();
+      });
       for (const i of [0, 1] as const) {
         const hs = handAndScale(poses[i]);
         if (!hs) continue;
@@ -88,8 +114,7 @@ function ShinaiFrame({ video, src, t, player, items, onPick }: {
         }
         ctx.font = `bold ${now ? 18 : 14}px sans-serif`; ctx.fillStyle = now ? '#ff9a1f' : '#ccc';
         ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
-        const label = now ? `${PLAYER[i]} の手元` : PLAYER[i];
-        ctx.strokeText(label, hx + 14, hy - 14); ctx.fillText(label, hx + 14, hy - 14);
+        if (now) { ctx.strokeText('手元', hx + 14, hy - 14); ctx.fillText('手元', hx + 14, hy - 14); }
       }
       setLoading(false);
     };
@@ -296,7 +321,10 @@ export default function LabelShinai() {
           {cur ? (
             <>
               <p className="text-base font-bold">
-                <span style={{ color: '#d97706' }}>{PLAYER[cur.player]}（オレンジの丸が手元）</span>の竹刀の<u>先</u>を押してください
+                <span className="mr-1 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 align-middle text-black" style={{ background: POSE_COLORS[cur.player] }}>
+                  {PLAYER[cur.player]} {cur.player === 0 ? '緑' : '水色'}の選手
+                </span>
+                の竹刀の<u>先</u>を押してください<span className="ml-1 text-sm font-normal text-muted-foreground">（オレンジの丸が手元）</span>
               </p>
               <ShinaiFrame video={videoEl} src={src} t={cur.t} player={cur.player} items={data.items} onPick={pick} />
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
