@@ -28,6 +28,8 @@ import synth_shinai as S
 from train_shinai import UNet, CROP
 import infer_shinai as I
 import label_tool as L
+import web_labels as WL
+import eval_vs_labels as _E
 
 import paths
 
@@ -58,23 +60,36 @@ def held_out_times(every=3):
     return set(vis[::every])
 
 
-def build_real_dataset(exclude=None):
-    """印から (切り出し画像, 竹刀のマスク) を作る。本番と同じ窓で切り出す。"""
-    if not os.path.exists(LABELS):
-        return [], []
-    d = json.load(open(LABELS, encoding='utf-8'))
-    items = [x for x in d['items'].values() if x.get('visible')]
-    if exclude:
-        items = [x for x in items if (x['time'], x['player']) not in exclude]
-    frames = json.load(open(L.FRAMES, encoding='utf-8'))['frames']
-    cap = cv2.VideoCapture(_E.labeled_video())
-    vfps = cap.get(cv2.CAP_PROP_FPS) or 30
-    W = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-    H = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+def build_real_dataset(exclude=None, test_videos=None):
+    """印から (切り出し画像, 竹刀のマスク) を作る。本番と同じ窓で切り出す。
+
+    印は2か所から読む: label_tool.py の印（1本の動画）と、アプリの印付け画面の印
+    （web_labels.py import で取り込んだもの。いろいろな動画）。
+    test_videos の動画は学習に使わない（学んでいない動画で採点するため）。
+    """
+    items = []
+    if os.path.exists(LABELS):
+        d = json.load(open(LABELS, encoding='utf-8'))
+        old = [x for x in d['items'].values() if x.get('visible')]
+        if exclude:
+            old = [x for x in old if (x['time'], x['player']) not in exclude]
+        video = _E.labeled_video()
+        if test_videos and os.path.splitext(os.path.basename(video))[0] in test_videos:
+            old = []
+        items += [dict(x, video=video) for x in old]
+    web = [x for x in WL.load_items(exclude=test_videos) if x['visible']]
+    if web:
+        print('  アプリの印付け画面の印 %d件（%d本の動画）' % (len(web), len({x['video'] for x in web})))
+    items += web
 
     X, Y = [], []
     dropped = 0
+    caps = {}
     for it in items:
+        cap = caps.get(it['video']) or caps.setdefault(it['video'], cv2.VideoCapture(it['video']))
+        vfps = cap.get(cv2.CAP_PROP_FPS) or 30
+        W = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        H = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         hx, hy = it['hand']
         tx, ty = it['tip']
         scale = it['scale']
@@ -114,7 +129,8 @@ def build_real_dataset(exclude=None):
                  255, thick, cv2.LINE_AA)
         X.append(crop)
         Y.append(mask)
-    cap.release()
+    for cap in caps.values():
+        cap.release()
     if dropped:
         print('  誤クリックとみなして除外: %d件' % dropped)
     return X, Y
@@ -144,14 +160,16 @@ def augment(img, mask):
     return img, (mask > 60).astype(np.uint8) * 255
 
 
-def main(steps=800, real_ratio=0.5, lr=2e-4, holdout=False):
+def main(steps=800, real_ratio=0.5, lr=2e-4, holdout=False, test_videos=None):
     print('実映像の印から学習データを作っています...')
     ex = held_out_times() if holdout else None
     if ex:
         print('  検証用に %d件を学習から外します（実力を正しく測るため）' % len(ex))
         json.dump([list(t) for t in sorted(ex)],
                   open(os.path.join(paths.MODEL_DIR, 'holdout.json'), 'w'), indent=1)
-    RX, RY = build_real_dataset(ex)
+    if test_videos:
+        print('  試験用に学習から外す動画: %s' % ', '.join(sorted(test_videos)))
+    RX, RY = build_real_dataset(ex, test_videos)
     if not RX:
         print('使える印がありません。先に 印付け.bat を実行してください')
         return
@@ -210,10 +228,10 @@ def main(steps=800, real_ratio=0.5, lr=2e-4, holdout=False):
     torch.save(net.state_dict(), OUT)
     print('\n保存:', OUT)
     print('微調整前のモデル:', BEFORE, '（悪化していたらこれに戻せます）')
-    print('\n次: py -3 eval_vs_labels.py で効果を測ってください')
+    print('\n次: py -3 web_labels.py eval --test 動画の名前 で、学んでいない動画の正しさを測ってください')
 
 
 if __name__ == '__main__':
     st = int(sys.argv[1]) if len(sys.argv) > 1 else 800
     rr = float(sys.argv[2]) if len(sys.argv) > 2 else 0.5
-    main(st, rr, holdout=('--holdout' in sys.argv))
+    main(st, rr, holdout=('--holdout' in sys.argv), test_videos=WL.test_videos(sys.argv))

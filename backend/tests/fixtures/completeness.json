@@ -38,5 +38,20 @@
     "name": "strikes_unsure_attacker_is_answered",
     "label": {"kind":"strikes","manifest":{"duration":10},"reviewed":[[0,10]],"marks":[{"t":2,"attacker":"unsure"}]},
     "expected": {"complete":true,"missing":[],"notes":[]}
+  },
+  {
+    "name": "shinai_complete",
+    "label": {"kind":"shinai","targets":[{"t":1.2,"players":[0,1]}],"items":{"1.200_0":{"t":1.2,"player":0,"visible":true},"1.200_1":{"t":1.2,"player":1,"visible":false}}},
+    "expected": {"complete":true,"missing":[],"notes":[]}
+  },
+  {
+    "name": "shinai_missing_one",
+    "label": {"kind":"shinai","targets":[{"t":1.2,"players":[0,1]},{"t":3,"players":[1]}],"items":{"1.200_0":{"t":1.2,"player":0,"visible":true}}},
+    "expected": {"complete":false,"missing":["竹刀の先が未入力 2件"],"notes":[]}
+  },
+  {
+    "name": "shinai_no_targets",
+    "label": {"kind":"shinai","targets":[],"items":{}},
+    "expected": {"complete":false,"missing":["印を付けるコマがありません"],"notes":[]}
   }
 ]

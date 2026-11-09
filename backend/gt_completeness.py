@@ -66,4 +66,13 @@ def check_complete(label):
         ai_detail = sum((m or {}).get("detail_ai") == "suggested" for m in label.get("marks", []))
         if ai_detail: missing.append(f"AIが入れた中身が未確認 {ai_detail}本")
         if label.get("partial"): missing.append("途中データの印が付いています")
+    elif label.get("kind") == "shinai":
+        # 竹刀の先: 選んだコマの選手ごとに、押したか「見えない」を選んだか（frontend の checkComplete と同じ）
+        targets = label.get("targets") if isinstance(label.get("targets"), list) else []
+        items = label.get("items") or {}
+        left = sum(1 for tg in targets for p in ((tg or {}).get("players") or [])
+                   if not items.get(f"{float(tg.get('t', 0)):.3f}_{p}"))
+        if not targets: missing.append("印を付けるコマがありません")
+        if left: missing.append(f"竹刀の先が未入力 {left}件")
+        if label.get("partial"): missing.append("途中データの印が付いています")
     return {"complete": not missing, "missing": missing, "notes": notes}

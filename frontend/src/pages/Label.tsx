@@ -2,7 +2,7 @@
 // 社内スタッフがブラウザだけで印付けとチェックを行う。
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Swords, ScanEye, ClipboardCheck, ShieldCheck, Youtube, GraduationCap, Wrench, MapPin, BookOpen, Columns2 } from 'lucide-react';
+import { Swords, ScanEye, ClipboardCheck, ShieldCheck, Youtube, GraduationCap, Wrench, MapPin, BookOpen, Columns2, Crosshair } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import CompletenessChecklist from '@/components/labeling/CompletenessChecklist';
 import AssignedVideos from '@/components/labeling/AssignedVideos';
@@ -64,6 +64,9 @@ export default function Label() {
           </Card>
           <Card to="/label/strikes" icon={Swords} title="② 打突の印付け">
             動画を見ながら、打突した瞬間に「左の選手」「右の選手」を押し、分かれば技・分類・好機・残心も選びます。2分の動画で30〜45分ほど。剣道経験者向け。
+          </Card>
+          <Card to="/label/shinai" icon={Crosshair} title="⑥ 竹刀の先（竹刀を見つけるAIを育てる）">
+            打った瞬間のコマで、オレンジの丸（手元）から伸びる竹刀の先を1回押します。②の打突の印があれば、そのコマを自動で選びます。1回3〜5秒です。
           </Card>
           <Card to="/label/tracking" icon={ScanEye} title="補助: 既存の骨格を判定">
             骨格の線が、試合をしている選手に乗っているかを1コマずつ答えます。80コマで5分ほどです。

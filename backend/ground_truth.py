@@ -19,7 +19,7 @@ from gt_completeness import check_complete
 
 router = APIRouter(prefix="/api/gt")
 MAX_LABEL_BYTES = 5 * 1024 * 1024
-KINDS = {"positions", "strikes", "tracking"}
+KINDS = {"positions", "strikes", "tracking", "shinai"}
 EVAL_DIR = Path(os.environ.get("KENDO_EVAL_DIR", "/root/kendo-eval"))
 MAX_VIDEO_BYTES = 2 * 1024 ** 3
 TOTAL_QUOTA_BYTES = int(float(os.environ.get("KENDO_EVAL_QUOTA_GB", "100")) * 1024 ** 3)
@@ -165,6 +165,25 @@ def _validate(data):
                 raise HTTPException(400, "攻めの印が正しくありません")
     if data["kind"] == "tracking" and not isinstance(data.get("items"), dict):
         raise HTTPException(400, "tracking の形が正しくありません")
+    if data["kind"] == "shinai":
+        if data.get("version") != 1 or not isinstance(data.get("targets"), list) or not isinstance(data.get("items"), dict):
+            raise HTTPException(400, "竹刀の先の印の形が正しくありません")
+        num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+        pt = lambda v: isinstance(v, dict) and num(v.get("x")) and num(v.get("y")) and -0.5 <= v["x"] <= 1.5 and -0.5 <= v["y"] <= 1.5
+        for tg in data["targets"]:
+            if not isinstance(tg, dict) or not num(tg.get("t")) or not isinstance(tg.get("players"), list) or not tg["players"] \
+                    or any(p not in (0, 1) for p in tg["players"]):
+                raise HTTPException(400, "竹刀の先の印のコマが正しくありません")
+        for key, item in data["items"].items():
+            if not isinstance(item, dict) or item.get("player") not in (0, 1) or not num(item.get("t")) or not isinstance(item.get("visible"), bool):
+                raise HTTPException(400, "竹刀の先の印が正しくありません")
+            # 印の名前（秒_選手）と中身の秒・選手が食い違うと、完成の判定と学習で別のコマを指してしまう
+            if key != f"{float(item['t']):.3f}_{item['player']}":
+                raise HTTPException(400, "竹刀の先の印の名前と中身が食い違っています")
+            if item["visible"] and not (pt(item.get("tip")) and pt(item.get("hand")) and num(item.get("scale")) and item["scale"] > 0):
+                raise HTTPException(400, "竹刀の先の位置が正しくありません")
+            if not item["visible"] and item.get("reason") not in (None, "not_visible", "crossed", "not_player"):
+                raise HTTPException(400, "竹刀が見えない理由が正しくありません")
     return manifest
 
 
@@ -192,7 +211,7 @@ async def add_label(request: Request, user: dict = Depends(accounts.require_admi
                   data["kind"], labeler, json.dumps(data, ensure_ascii=False), user["id"], now, attempt,
                   int(completeness["complete"]), json.dumps(completeness["missing"], ensure_ascii=False)))
         has_video = c.execute("SELECT 1 FROM gt_videos WHERE sha256=?", (manifest["sha256"].lower(),)).fetchone()
-    if has_video and completeness["complete"]:
+    if has_video and completeness["complete"] and data["kind"] != "shinai":
         import gt_worker
         gt_worker.enqueue(manifest["sha256"].lower())
     return {"id": iid, "ok": True, "attempt": attempt, **completeness}

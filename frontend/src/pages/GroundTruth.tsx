@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/AuthContext';
 import { api } from '@/lib/api';
 import { checkComplete, parsePositionLabels, parseSkeleton, parseStrikeLabels, parseTrackLabels, type PositionLabels, type StrikeLabels } from '@/lib/labeling';
+import { parseShinaiLabels } from '@/lib/shinaiLabels';
 import { scoreAppPositions, scoreHumanAgreement, scoreStrikes, scoreTracking } from '@/lib/gtScore';
 
 type Stored={id:string;sha256:string;video_name:string;kind:string;labeler:string;created_date:string;attempt:number;complete:boolean;missing:string[];data:any};
@@ -43,7 +44,7 @@ export default function GroundTruth(){
     const seen=new Set<string>();
     for(const f of files){try{const text=await f.text();
       // 同じ中身のファイル（例:「名前(1).json」）は2回目として入れない
-      if(seen.has(text)){log.push(`${f.name}: ほかのファイルと同じ中身なので飛ばしました`);continue;}seen.add(text);const raw=JSON.parse(text);const parsed=raw.kind==='positions'?parsePositionLabels(text):raw.kind==='strikes'?parseStrikeLabels(text):parseTrackLabels(text);const r=await api<{attempt:number;complete:boolean;missing:string[]}>('POST','/gt/labels',parsed);log.push(`${f.name}: ${r.attempt}回目として取り込みました・${r.complete?'完成':`抜けあり（${r.missing.join('、')}）`}`);}catch(e:any){log.push(`${f.name}: 取り込めませんでした（${String(e?.message||e)}）`);}}setImportLog(log);await load();};
+      if(seen.has(text)){log.push(`${f.name}: ほかのファイルと同じ中身なので飛ばしました`);continue;}seen.add(text);const raw=JSON.parse(text);const parsed=raw.kind==='positions'?parsePositionLabels(text):raw.kind==='strikes'?parseStrikeLabels(text):raw.kind==='shinai'?parseShinaiLabels(text):parseTrackLabels(text);const r=await api<{attempt:number;complete:boolean;missing:string[]}>('POST','/gt/labels',parsed);log.push(`${f.name}: ${r.attempt}回目として取り込みました・${r.complete?'完成':`抜けあり（${r.missing.join('、')}）`}`);}catch(e:any){log.push(`${f.name}: 取り込めませんでした（${String(e?.message||e)}）`);}}setImportLog(log);await load();};
   const addVideo=async(e:React.FormEvent<HTMLFormElement>)=>{e.preventDefault();setBusy(true);setNotice('');try{await api('POST','/gt/videos',new FormData(e.currentTarget));setNotice('動画を保存し、評価を受け付けました。');e.currentTarget.reset();await load();}catch(x:any){setNotice(x.message||String(x));}finally{setBusy(false)}};
   const groups=useMemo(()=>Object.values(rows.reduce<Record<string,Stored[]>>((a,r)=>{(a[r.sha256]??=[]).push(r);return a},{})),[rows]);
   const videoShas=useMemo(()=>new Set(videos.map(v=>v.sha256)),[videos]);

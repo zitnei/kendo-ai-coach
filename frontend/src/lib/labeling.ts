@@ -731,6 +731,16 @@ export function checkComplete(label: PositionLabels | StrikeLabels | any): Compl
     const aiDetail = (label.marks || []).filter((m: any) => m?.detail_ai === 'suggested').length;
     if (aiDetail) missing.push(`AIが入れた中身が未確認 ${aiDetail}本`);
     if (label.partial) missing.push('途中データの印が付いています');
+  } else if (label?.kind === 'shinai') {
+    // 竹刀の先: 選んだコマの選手ごとに、押したか「見えない」を選んだか（backend/gt_completeness.py と同じ）
+    const targets = Array.isArray(label.targets) ? label.targets : [];
+    let left = 0;
+    for (const tg of targets) for (const p of (Array.isArray(tg?.players) ? tg.players : [])) {
+      if (!label.items?.[`${Number(tg.t).toFixed(3)}_${p}`]) left++;
+    }
+    if (!targets.length) missing.push('印を付けるコマがありません');
+    if (left) missing.push(`竹刀の先が未入力 ${left}件`);
+    if (label.partial) missing.push('途中データの印が付いています');
   }
   return { complete: missing.length === 0, missing, notes };
 }

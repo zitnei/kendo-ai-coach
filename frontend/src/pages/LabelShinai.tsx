@@ -1,0 +1,353 @@
+// 竹刀の先の印付け（/label/shinai）。backend/shinai/label_tool.py のブラウザ版。
+// 手元（手首）は骨格で分かっているので、人は竹刀の先を1回押すだけ。
+// 印を付けるコマは、打突の印の「打った瞬間」と「0.1秒前」（無ければ動画全体から60コマ）。
+// まちがった印は、印が無いことより害になる。迷ったら「見えない・分からない」。
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Download, Upload, ZoomIn, ZoomOut } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import LabelSetup, { type LabelSource } from '@/components/labeling/LabelSetup';
+import { Shell } from '@/pages/LabelStrikes';
+import LabelSubmitAction from '@/components/labeling/LabelSubmitAction';
+import { useAuth } from '@/lib/AuthContext';
+import { api } from '@/lib/api';
+import { drawPose, loadDraft, saveDraft, saveExport, exportName, stem, POSE_COLORS, type Pose } from '@/lib/labeling';
+import {
+  buildShinaiTargets, handAndScale, newShinaiLabels, parseShinaiLabels, shinaiKey, shinaiQueue, shinaiReport,
+  type ShinaiItem, type ShinaiLabels,
+} from '@/lib/shinaiLabels';
+
+const VIEW = 720;
+const draftKey = (s: LabelSource) => `shinai:${s.videoName}:${s.labeler}`;
+const PLAYER = ['①', '②'];
+type StrikeSrc = { from: 'server' | 'file'; times: number[]; note: string } | null;
+
+/** 2人の手元と竹刀が入る四角（正方形）。margin は肩〜腰の何倍まで広げるか */
+function cropBox(poses: (Pose | null | undefined)[], W: number, H: number, margin: number): [number, number, number] {
+  const xs: number[] = [], ys: number[] = [], sc: number[] = [];
+  for (const p of poses) {
+    const hs = handAndScale(p);
+    if (!hs) continue;
+    xs.push(hs.hand.x * W); ys.push(hs.hand.y * H); sc.push(hs.scale * H);
+  }
+  if (!xs.length) { const side = Math.min(W, H); return [(W - side) / 2, (H - side) / 2, side]; }
+  const m = Math.max(...sc) * margin;
+  const x0 = Math.min(...xs) - m, x1 = Math.max(...xs) + m, y0 = Math.min(...ys) - m, y1 = Math.max(...ys) + m;
+  const side = Math.max(x1 - x0, y1 - y0, 120);
+  return [(x0 + x1) / 2 - side / 2, (y0 + y1) / 2 - side / 2, side];
+}
+
+function ShinaiFrame({ video, src, t, player, items, onPick }: {
+  video: HTMLVideoElement | null; src: LabelSource; t: number; player: 0 | 1;
+  items: Record<string, ShinaiItem>; onPick: (p: { x: number; y: number }) => void;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const geo = useRef({ bx: 0, by: 0, k: 1, W: 1, H: 1 });
+  const [loading, setLoading] = useState(true);
+  const [margin, setMargin] = useState(() => { try { return Number(localStorage.getItem('kendo_shinai_margin')) || 3.2; } catch { return 3.2; } });
+  const zoom = (m: number) => { setMargin(m); try { localStorage.setItem('kendo_shinai_margin', String(m)); } catch { /* 覚えられなくてもよい */ } };
+
+  useEffect(() => {
+    if (!video) return;
+    let cancelled = false;
+    setLoading(true);
+    const fi = Math.round(t * (src.skel.pose_fps || 10));
+    const paint = () => {
+      if (cancelled) return;
+      const c = ref.current, ctx = c?.getContext('2d');
+      if (!c || !ctx) return;
+      const W = video.videoWidth, H = video.videoHeight;
+      const poses = (src.skel.frames[fi]?.poses || []).slice(0, 2) as (Pose | null)[];
+      const [bx, by, side] = cropBox(poses, W, H, margin);
+      const k = VIEW / side;
+      geo.current = { bx, by, k, W, H };
+      c.width = VIEW; c.height = VIEW;
+      ctx.fillStyle = '#111'; ctx.fillRect(0, 0, VIEW, VIEW);
+      const sx = Math.max(0, bx), sy = Math.max(0, by), sw = Math.min(W, bx + side) - sx, sh = Math.min(H, by + side) - sy;
+      if (sw > 0 && sh > 0) ctx.drawImage(video, sx, sy, sw, sh, (sx - bx) * k, (sy - by) * k, sw * k, sh * k);
+      const P = (x: number, y: number): [number, number] => [(x * W - bx) * k, (y * H - by) * k];
+      // 骨格はうすく（竹刀が見えるように）
+      ctx.save(); ctx.globalAlpha = 0.35;
+      poses.forEach((p, i) => drawPose(ctx, p, POSE_COLORS[i], (x, y) => P(x, y), '', '', 1));
+      ctx.restore();
+      for (const i of [0, 1] as const) {
+        const hs = handAndScale(poses[i]);
+        if (!hs) continue;
+        const [hx, hy] = P(hs.hand.x, hs.hand.y);
+        const it = items[shinaiKey(t, i)];
+        if (it?.visible && it.tip) {
+          const [tx, ty] = P(it.tip.x, it.tip.y);
+          ctx.strokeStyle = POSE_COLORS[i]; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(tx, ty); ctx.stroke();
+          ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(tx, ty, 6, 0, Math.PI * 2); ctx.fill();
+        }
+        const now = i === player;
+        ctx.strokeStyle = now ? '#ff9a1f' : 'rgba(200,200,200,0.8)'; ctx.lineWidth = now ? 3 : 2;
+        ctx.beginPath(); ctx.arc(hx, hy, now ? 12 : 9, 0, Math.PI * 2); ctx.stroke();
+        if (now) {
+          ctx.beginPath(); ctx.moveTo(hx - 26, hy); ctx.lineTo(hx - 14, hy); ctx.moveTo(hx + 14, hy); ctx.lineTo(hx + 26, hy); ctx.stroke();
+        }
+        ctx.font = `bold ${now ? 18 : 14}px sans-serif`; ctx.fillStyle = now ? '#ff9a1f' : '#ccc';
+        ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
+        const label = now ? `${PLAYER[i]} の手元` : PLAYER[i];
+        ctx.strokeText(label, hx + 14, hy - 14); ctx.fillText(label, hx + 14, hy - 14);
+      }
+      setLoading(false);
+    };
+    const seek = () => {
+      if (cancelled) return;
+      if (Math.abs(video.currentTime - t) < 1e-3 && video.readyState >= 2) { paint(); return; }
+      video.addEventListener('seeked', paint, { once: true });
+      video.currentTime = t + 1e-3;
+    };
+    if (video.readyState >= 1) seek(); else video.addEventListener('loadedmetadata', seek, { once: true });
+    return () => { cancelled = true; video.removeEventListener('seeked', paint); video.removeEventListener('loadedmetadata', seek); };
+  }, [video, src, t, player, items, margin]);
+
+  const click = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (loading) return;
+    const r = e.currentTarget.getBoundingClientRect(), g = geo.current;
+    const cx = ((e.clientX - r.left) / r.width) * VIEW, cy = ((e.clientY - r.top) / r.height) * VIEW;
+    onPick({ x: (cx / g.k + g.bx) / g.W, y: (cy / g.k + g.by) / g.H });
+  };
+
+  return (
+    <div className="space-y-1">
+      <div className="relative mx-auto w-full max-w-[min(720px,70vh)]">
+        <canvas ref={ref} width={VIEW} height={VIEW} onClick={click} aria-label="竹刀の先を押す画面"
+          className="w-full h-auto rounded-md bg-neutral-900 cursor-crosshair touch-manipulation" />
+        {loading && <div className="absolute inset-0 flex items-center justify-center text-white text-sm">読み込み中…</div>}
+      </div>
+      <div className="flex justify-center gap-2">
+        <button type="button" onClick={() => zoom(Math.max(1.8, margin - 0.7))} className="flex items-center gap-1 rounded border border-stone-300 bg-white px-2 py-1 text-xs text-stone-700"><ZoomIn className="h-3.5 w-3.5" />拡大</button>
+        <button type="button" onClick={() => zoom(Math.min(6, margin + 0.7))} className="flex items-center gap-1 rounded border border-stone-300 bg-white px-2 py-1 text-xs text-stone-700"><ZoomOut className="h-3.5 w-3.5" />広く見る</button>
+      </div>
+    </div>
+  );
+}
+
+export default function LabelShinai() {
+  const { isAdmin, isStaff } = useAuth();
+  const [src, setSrc] = useState<LabelSource | null>(null);
+  const [data, setData] = useState<ShinaiLabels | null>(null);
+  const [strikes, setStrikes] = useState<StrikeSrc | 'loading' | 'none'>('loading');
+  const [storageOk, setStorageOk] = useState(true);
+  const [msg, setMsg] = useState('');
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
+  const [replaying, setReplaying] = useState(false);
+  const order = useRef<string[]>([]);
+
+  const queue = useMemo(() => (data ? shinaiQueue(data) : []), [data]);
+  const cur = queue[0] ?? null;
+
+  // 動画を選んだら: 前の続きがあればそのまま。無ければ、打突の印を探す（サーバー → ファイル → 無し）
+  const start = (s: LabelSource) => {
+    setSrc(s);
+    const prev = loadDraft<ShinaiLabels>(draftKey(s));
+    const sameVideo = (d: ShinaiLabels) => (d.manifest?.sha256 && s.manifest?.sha256
+      ? d.manifest.sha256.toLowerCase() === s.manifest.sha256.toLowerCase() : d.video_name === s.videoName);
+    if (prev && prev.kind === 'shinai' && sameVideo(prev)) { setData({ ...prev, manifest: prev.manifest || s.manifest }); return; }
+    setStrikes('loading');
+    const sha = s.manifest?.sha256?.toLowerCase();
+    if (!sha || !(isAdmin || isStaff)) { setStrikes('none'); return; }
+    api<any[]>('GET', '/gt/labels').then((rows) => {
+      const mine = rows.filter((r) => r.kind === 'strikes' && String(r.sha256).toLowerCase() === sha && Array.isArray(r.data?.marks) && r.data.marks.length);
+      const best = mine.sort((a, b) => Number(b.complete) - Number(a.complete) || b.data.marks.length - a.data.marks.length)[0];
+      setStrikes(best ? { from: 'server', times: best.data.marks.map((m: any) => Number(m.t)), note: `${best.labeler}さんの打突の印 ${best.data.marks.length}本` } : 'none');
+    }).catch(() => setStrikes('none'));
+  };
+  const begin = (times: number[] | null) => {
+    if (!src) return;
+    const targets = buildShinaiTargets(src.skel, times);
+    if (!targets.length) { setMsg('印を付けられるコマがありません（骨格の手元が取れていません）'); return; }
+    setData(newShinaiLabels(src.videoName, src.skelName, src.labeler, targets, src.manifest));
+  };
+  const strikeFile = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      if (d?.kind !== 'strikes' || !Array.isArray(d.marks)) throw new Error('打突の印のファイルではありません');
+      if (src?.manifest?.sha256 && d.manifest?.sha256 && d.manifest.sha256.toLowerCase() !== src.manifest.sha256.toLowerCase()) throw new Error(`別の動画（${d.video_name}）の印です`);
+      setStrikes({ from: 'file', times: d.marks.map((m: any) => Number(m.t)), note: `${f.name}（${d.marks.length}本）` });
+    } catch (e: any) { setMsg(`読み込めませんでした: ${e?.message || e}`); }
+  };
+
+  useEffect(() => { if (src && data) setStorageOk(saveDraft(draftKey(src), data)); }, [src, data]);
+
+  const record = useCallback((item: ShinaiItem) => {
+    const key = shinaiKey(item.t, item.player);
+    order.current.push(key);
+    setData((d) => (d ? { ...d, items: { ...d.items, [key]: item } } : d));
+    setMsg('');
+  }, []);
+
+  const pick = useCallback((p: { x: number; y: number }) => {
+    if (!cur || !src) return;
+    const fi = Math.round(cur.t * (src.skel.pose_fps || 10));
+    const hs = handAndScale(src.skel.frames[fi]?.poses?.[cur.player] as Pose | null);
+    if (!hs) return;
+    const H = src.manifest?.height || videoEl?.videoHeight || 1, W = src.manifest?.width || videoEl?.videoWidth || 1;
+    const ratio = Math.hypot((p.x - hs.hand.x) * W, (p.y - hs.hand.y) * H) / (hs.scale * H);
+    // 手元のすぐそば・遠すぎる所は押し間違いの見込みが高い（学習でも捨てる長さ: 肩〜腰の1〜5倍）
+    if (ratio < 1 || ratio > 5) {
+      setMsg(ratio < 1 ? '手元に近すぎます。竹刀の「先」を押してください（見えないときは「見えない」）' : '手元から遠すぎます。その選手の竹刀の先を押してください');
+      return;
+    }
+    record({ t: cur.t, player: cur.player, visible: true, tip: { x: Number(p.x.toFixed(4)), y: Number(p.y.toFixed(4)) },
+      hand: { x: Number(hs.hand.x.toFixed(4)), y: Number(hs.hand.y.toFixed(4)) }, scale: Number(hs.scale.toFixed(4)) });
+  }, [cur, src, videoEl, record]);
+
+  const skip = useCallback((reason: ShinaiItem['reason']) => { if (cur) record({ t: cur.t, player: cur.player, visible: false, reason }); }, [cur, record]);
+
+  const back = useCallback(() => {
+    if (!data) return;
+    let key = order.current.pop();
+    while (key && !(key in data.items)) key = order.current.pop();
+    if (!key) {
+      const done = data.targets.flatMap((tg) => tg.players.map((p) => shinaiKey(tg.t, p))).filter((k) => k in data.items);
+      key = done[done.length - 1];
+    }
+    if (!key) return;
+    const k = key;
+    setData((d) => { if (!d) return d; const items = { ...d.items }; delete items[k]; return { ...d, items }; });
+    setMsg('1つ前に戻りました');
+  }, [data]);
+
+  // 前後を動画で見る（竹刀の向きが止めた絵だけでは分かりにくいとき）
+  const replay = () => {
+    const v = videoEl;
+    if (!v || !cur) return;
+    setReplaying(true);
+    v.currentTime = Math.max(0, cur.t - 0.6);
+    v.playbackRate = 0.5;
+    void v.play();
+    const stopAt = cur.t + 0.4, t0 = cur.t;
+    const tick = () => {
+      if (v.currentTime >= stopAt || v.paused) { v.pause(); v.currentTime = t0 + 1e-3; setReplaying(false); return; }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  };
+
+  useEffect(() => {
+    if (!data) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement) return;
+      if (e.key === 'b' || e.key === 'u' || e.key === 'Escape') { back(); e.preventDefault(); }
+      else if (e.key === 's') { skip('not_visible'); e.preventDefault(); }
+      else if (e.key === 'x') { skip('crossed'); e.preventDefault(); }
+      else if (e.key === 'n') { skip('not_player'); e.preventDefault(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [data, back, skip]);
+
+  const importFile = async (f: File | undefined) => {
+    if (!f || !src) return;
+    try {
+      const d = parseShinaiLabels(await f.text());
+      const other = d.manifest?.sha256 && src.manifest?.sha256
+        ? d.manifest.sha256.toLowerCase() !== src.manifest.sha256.toLowerCase() : stem(d.video_name) !== stem(src.videoName);
+      if (other) { setMsg(`！ この印は別の動画（${d.video_name}）のものです。読み込みませんでした`); return; }
+      if (Object.keys(data?.items || {}).length && !window.confirm('いまの印を、読み込んだファイルで置き換えます。よろしいですか？')) return;
+      order.current = [];
+      setData({ ...d, labeler: src.labeler, frames_file: src.skelName });
+      setMsg(`読み込みました（${Object.keys(d.items).length} 件）`);
+    } catch (e: any) { setMsg(`読み込めませんでした: ${e?.message || e}`); }
+  };
+
+  if (!src) return <Shell><LabelSetup title="竹刀の先の印付け" onReady={start} /></Shell>;
+
+  if (!data) {
+    return (
+      <Shell>
+        <div className="max-w-xl space-y-4">
+          <h2 className="text-lg font-bold">どのコマに印を付けますか</h2>
+          <p className="text-sm text-muted-foreground">部位（面・小手・胴）を決めるのに要るのは、打った瞬間の竹刀です。打突の印があれば、各打突の「打った瞬間」と「0.1秒前」に印を付けます。</p>
+          {strikes === 'loading' && <p className="text-sm">この動画の打突の印を探しています…</p>}
+          {strikes && strikes !== 'loading' && strikes !== 'none' && (
+            <div className="rounded-lg border p-3 space-y-2">
+              <p className="text-sm">見つかりました: <b>{strikes.note}</b></p>
+              <Button className="w-full h-12" onClick={() => begin(strikes.times)}>この打突の印で始める</Button>
+            </div>
+          )}
+          <label className="block rounded-lg border p-3 space-y-1">
+            <span className="text-sm">打突の印のファイル（.json）を選ぶ</span>
+            <span className="flex items-center gap-1 text-xs"><Upload className="w-3 h-3" /><input type="file" accept=".json" onChange={(e) => strikeFile(e.target.files?.[0])} /></span>
+          </label>
+          <Button variant="outline" className="w-full" onClick={() => begin(null)}>打突の印なしで始める（動画全体から60コマ）</Button>
+          {msg && <p className="text-sm text-orange-600">{msg}</p>}
+        </div>
+      </Shell>
+    );
+  }
+
+  const rep = shinaiReport(data);
+  return (
+    <Shell>
+      <video ref={setVideoEl} src={src.videoUrl} muted playsInline preload="auto" className="hidden" />
+      <div className="grid lg:grid-cols-[1fr_300px] gap-4">
+        <div className="space-y-3 min-w-0">
+          <div className="flex flex-wrap gap-x-4 text-sm">
+            <b className="truncate max-w-full">{src.videoName}</b>
+            <span>{rep.done + (cur ? 1 : 0)} / {rep.total}</span>
+            {cur && <span>{cur.t.toFixed(1)}秒</span>}
+            <span className="text-muted-foreground">付けている人: {src.labeler}</span>
+          </div>
+          {cur ? (
+            <>
+              <p className="text-base font-bold">
+                <span style={{ color: '#d97706' }}>{PLAYER[cur.player]}（オレンジの丸が手元）</span>の竹刀の<u>先</u>を押してください
+              </p>
+              <ShinaiFrame video={videoEl} src={src} t={cur.t} player={cur.player} items={data.items} onPick={pick} />
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <Button variant="outline" className="h-12" onClick={() => skip('not_visible')}>s　見えない</Button>
+                <Button variant="outline" className="h-12" onClick={() => skip('crossed')}>x　交差して分からない</Button>
+                <Button variant="outline" className="h-12" onClick={() => skip('not_player')}>n　手元が選手でない</Button>
+                <Button variant="outline" className="h-12" onClick={back}>b　1つ戻す</Button>
+              </div>
+              <Button variant="ghost" size="sm" disabled={replaying} onClick={replay}>{replaying ? '再生中…' : '▶ 前後を動画で見る（ゆっくり）'}</Button>
+            </>
+          ) : (
+            <div className="border rounded-lg p-6 space-y-2">
+              <div className="text-lg font-bold">全部終わりました。おつかれさまでした。</div>
+              <p className="text-sm">「アプリに送る」か「書き出す」を押してください。</p>
+              <Button variant="outline" onClick={back}>b　1つ戻す</Button>
+            </div>
+          )}
+          {msg && <p className="text-sm text-orange-600 dark:text-orange-400">{msg}</p>}
+          {!storageOk && <p className="text-sm text-red-600">このブラウザに保存できません（シークレットウィンドウ等）。こまめに「書き出す」を押してください。</p>}
+        </div>
+
+        <aside className="space-y-3 text-sm">
+          <div className="border rounded-lg p-3 space-y-1">
+            <div className="font-bold">押すところ</div>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>オレンジの丸（手元）から伸びている<b>その選手の竹刀の先</b>を1回押します。押すと次に進みます。</li>
+              <li>竹刀の先が見えない・ぶれて分からないときは <b>s 見えない</b>。2本が重なってどちらか分からないときは <b>x</b>。</li>
+              <li>オレンジの丸が審判や観客の手に付いているときは <b>n</b>。</li>
+              <li>押し間違えたら <b>b 1つ戻す</b>。<b>迷ったら押さない。</b>まちがった印は、印が無いことより害になります。</li>
+              <li>小さくて押しにくいときは「拡大」。竹刀の向きが分からないときは「前後を動画で見る」。</li>
+            </ul>
+          </div>
+          <div className="border rounded-lg p-3 space-y-1">
+            <div className="font-bold">ここまで</div>
+            <div>押した {rep.visible}・見えない {rep.hidden}・残り {rep.total - rep.done}</div>
+            {rep.odd > 0 && <div className="text-orange-600">長さがふつうでない印 {rep.odd} 件（押し間違いかもしれません）</div>}
+          </div>
+          <div className="border rounded-lg p-3 space-y-2">
+            <div className="font-bold">保存</div>
+            <p className="text-xs text-muted-foreground">押すたびにこのブラウザに保存しています。</p>
+            <LabelSubmitAction data={data} />
+            <Button variant="outline" className="w-full" onClick={() => saveExport(exportName(src.videoName, '竹刀の先', src.labeler), data, src.videoName)}>
+              <Download className="w-4 h-4 mr-1" />書き出す（.json）
+            </Button>
+            <label className="block">
+              <span className="text-xs text-muted-foreground">別のPCでやった続きを読み込む</span>
+              <span className="mt-1 flex items-center gap-1 text-xs"><Upload className="w-3 h-3" /><input type="file" accept=".json" onChange={(e) => importFile(e.target.files?.[0])} /></span>
+            </label>
+          </div>
+        </aside>
+      </div>
+    </Shell>
+  );
+}
