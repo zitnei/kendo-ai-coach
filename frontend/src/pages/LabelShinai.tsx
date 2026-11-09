@@ -3,7 +3,7 @@
 // 印を付けるコマは、打突の印の「打った瞬間」と「0.1秒前」（無ければ動画全体から60コマ）。
 // まちがった印は、印が無いことより害になる。迷ったら「見えない・分からない」。
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Upload, ZoomIn, ZoomOut } from 'lucide-react';
+import { Download, Upload, ZoomIn, ZoomOut, Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import LabelSetup, { type LabelSource } from '@/components/labeling/LabelSetup';
 import { Shell } from '@/pages/LabelStrikes';
@@ -48,6 +48,14 @@ function ShinaiFrame({ video, src, t, player, items, onPick, sides, handTap }: {
   const [loading, setLoading] = useState(true);
   const [margin, setMargin] = useState(() => { try { return Number(localStorage.getItem('kendo_shinai_margin')) || 3.2; } catch { return 3.2; } });
   const zoom = (m: number) => { setMargin(m); try { localStorage.setItem('kendo_shinai_margin', String(m)); } catch { /* 覚えられなくてもよい */ } };
+  // 骨格の線を出すか（線が竹刀にかぶって見づらいときは消す。「左・右」の札と手元の丸は残す）。選んだ方を覚えておく
+  const [showSkel, setShowSkel] = useState(() => { try { return localStorage.getItem('kendo_shinai_skel') !== '0'; } catch { return true; } });
+  const toggleSkel = () => setShowSkel((v) => { const n = !v; try { localStorage.setItem('kendo_shinai_skel', n ? '1' : '0'); } catch { /* 覚えられなくてもよい */ } return n; });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'k' && !(e.target instanceof HTMLInputElement)) { toggleSkel(); e.preventDefault(); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     if (!video) return;
@@ -76,8 +84,8 @@ function ShinaiFrame({ video, src, t, player, items, onPick, sides, handTap }: {
       const sideOf = (i: 0 | 1) => sides?.[i] ?? info.sides[i];
       const color = (i: 0 | 1) => { const sd = sideOf(i); return sd ? SIDE_COLORS[sd] : '#ffffff'; };
       const word = (i: 0 | 1) => { const sd = sideOf(i); return sd === 'L' ? '左' : sd === 'R' ? '右' : 'この人'; };
-      // いま押す選手だけを左右の色ではっきり、もう一人は灰色でうすく
-      shown.forEach((i) => {
+      // いま押す選手だけを左右の色ではっきり、もう一人は灰色でうすく（「骨格を消す」のときは描かない）
+      if (showSkel) shown.forEach((i) => {
         ctx.save();
         ctx.globalAlpha = i === player ? 0.9 : 0.3;
         drawPose(ctx, poses[i], i === player ? color(i) : '#9ca3af', (x, y) => P(x, y), '', '', i === player ? 1.4 : 1);
@@ -163,7 +171,7 @@ function ShinaiFrame({ video, src, t, player, items, onPick, sides, handTap }: {
     };
     if (video.readyState >= 1) seek(); else video.addEventListener('loadedmetadata', seek, { once: true });
     return () => { cancelled = true; video.removeEventListener('seeked', paint); video.removeEventListener('loadedmetadata', seek); };
-  }, [video, src, t, player, items, margin, sides, handTap]);
+  }, [video, src, t, player, items, margin, sides, handTap, showSkel]);
 
   const click = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (loading) return;
@@ -182,6 +190,10 @@ function ShinaiFrame({ video, src, t, player, items, onPick, sides, handTap }: {
       <div className="flex justify-center gap-2">
         <button type="button" onClick={() => zoom(Math.max(1.8, margin - 0.7))} className="flex items-center gap-1 rounded border border-stone-300 bg-white px-2 py-1 text-xs text-stone-700"><ZoomIn className="h-3.5 w-3.5" />拡大</button>
         <button type="button" onClick={() => zoom(Math.min(6, margin + 0.7))} className="flex items-center gap-1 rounded border border-stone-300 bg-white px-2 py-1 text-xs text-stone-700"><ZoomOut className="h-3.5 w-3.5" />広く見る</button>
+        <button type="button" onClick={toggleSkel} aria-pressed={!showSkel}
+          className={`flex items-center gap-1 rounded border px-2 py-1 text-xs ${showSkel ? 'border-stone-300 bg-white text-stone-700' : 'border-stone-800 bg-stone-800 text-white'}`}>
+          {showSkel ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}{showSkel ? 'k 骨格を消す' : 'k 骨格を出す'}
+        </button>
       </div>
     </div>
   );
