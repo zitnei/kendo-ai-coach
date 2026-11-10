@@ -1,0 +1,886 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>新体力テスト 記録シート</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+</head>
+<body>
+<style>
+:root{
+  --paper:#ffffff;
+  --panel:#f6f7f9;
+  --panel-2:#eef0f4;
+  --ink:#1a1d23;
+  --ink-2:#4a5160;
+  --ink-3:#7c8496;
+  --rule:#d7dbe3;
+  --rule-2:#e8eaef;
+  --ai:#22406e;
+  --ai-soft:#e6ebf4;
+  --shu:#b0442c;
+  --shu-soft:#f7ebe7;
+  --focus:#22406e;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --sans: "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+  --serif: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--paper); color:var(--ink);
+  font-family:var(--sans); font-size:15px; line-height:1.85;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:960px; margin:0 auto; padding-inline:20px; padding-block:0 72px}
+
+/* ---------- header ---------- */
+header.masthead{
+  border-bottom:2px solid var(--ink);
+  padding-block:44px 22px; margin-bottom:40px;
+}
+.eyebrow{
+  font-size:12px; letter-spacing:.22em; color:var(--shu);
+  font-weight:700; margin:0 0 14px;
+}
+h1{
+  font-family:var(--serif); font-weight:700;
+  font-size:clamp(26px,5.2vw,40px); line-height:1.3; letter-spacing:.04em;
+  margin:0 0 10px; text-wrap:balance;
+}
+.subtitle{font-size:14px; color:var(--ink-2); margin:0}
+.masthead-meta{
+  display:flex; flex-wrap:wrap; gap:8px 22px; margin-top:18px;
+  font-size:12.5px; color:var(--ink-3); letter-spacing:.04em;
+}
+
+/* ---------- sections ---------- */
+section{margin-block:0 60px; scroll-margin-top:16px}
+.sec-head{display:flex; align-items:baseline; gap:14px; border-bottom:1px solid var(--ink); padding-bottom:8px; margin-bottom:6px; flex-wrap:wrap}
+.sec-num{
+  font-family:var(--serif); font-size:13px; letter-spacing:.18em;
+  color:var(--shu); font-weight:700; white-space:nowrap;
+}
+h2{font-family:var(--serif); font-size:clamp(19px,3.4vw,24px); font-weight:700; letter-spacing:.06em; margin:0; text-wrap:balance}
+.sec-sub{font-size:13px; color:var(--ink-3); margin:10px 0 24px}
+
+/* ---------- nav ---------- */
+nav.toc{
+  display:flex; flex-wrap:wrap; gap:6px; margin-bottom:44px;
+}
+nav.toc a{
+  font-size:12.5px; letter-spacing:.05em; text-decoration:none;
+  color:var(--ai); border:1px solid var(--rule); border-radius:2px;
+  padding:5px 11px; background:var(--paper);
+}
+nav.toc a:hover{background:var(--ai-soft); border-color:var(--ai)}
+
+/* ---------- program list ---------- */
+.program{display:grid; gap:0; border-top:1px solid var(--rule-2)}
+.program > div{
+  display:grid; grid-template-columns:200px 1fr; gap:4px 22px;
+  padding:13px 2px; border-bottom:1px solid var(--rule-2);
+}
+.program dt, .prog-name{
+  font-family:var(--serif); font-weight:700; font-size:15px; letter-spacing:.04em;
+}
+.prog-name .no{color:var(--shu); margin-right:.5em; font-variant-numeric:tabular-nums}
+.prog-desc{font-size:14px; color:var(--ink-2)}
+@media (max-width:620px){ .program > div{grid-template-columns:1fr} }
+
+/* ---------- legend ---------- */
+.legend{
+  background:var(--panel); border:1px solid var(--rule); border-radius:3px;
+  padding:16px 18px; margin-bottom:26px;
+}
+.legend h3{font-family:var(--serif); font-size:14px; margin:0 0 12px; letter-spacing:.08em}
+.legend ol{margin:0; padding:0; list-style:none; display:grid; gap:6px;
+  grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); font-size:13px}
+.legend li{display:flex; gap:9px; align-items:baseline}
+.lv{
+  flex:none; width:22px; height:22px; border:1.5px solid var(--ai); border-radius:50%;
+  display:grid; place-items:center; font-size:12px; font-weight:700; color:var(--ai);
+  font-variant-numeric:tabular-nums;
+}
+
+/* ---------- toolbar ---------- */
+.toolbar{
+  display:flex; flex-wrap:wrap; align-items:center; gap:10px;
+  margin-bottom:20px; padding:12px 0; border-block:1px solid var(--rule-2);
+}
+button{
+  font-family:inherit; font-size:13px; letter-spacing:.05em; cursor:pointer;
+  border:1px solid var(--ai); background:var(--paper); color:var(--ai);
+  padding:7px 15px; border-radius:2px;
+}
+button:hover{background:var(--ai-soft)}
+button.primary{background:var(--ai); color:#fff}
+button.primary:hover{background:#1a3159}
+:focus-visible{outline:2px solid var(--focus); outline-offset:2px}
+.progress{margin-left:auto; font-size:13px; color:var(--ink-2); font-variant-numeric:tabular-nums}
+.progress b{color:var(--ink); font-weight:700}
+.samplenote{
+  font-size:12.5px; color:var(--shu); background:var(--shu-soft);
+  border-left:3px solid var(--shu); padding:8px 12px; margin-bottom:18px;
+}
+
+/* ---------- question sheet ---------- */
+.qsheet{border-top:1px solid var(--rule)}
+.qrow{
+  display:grid; grid-template-columns:34px 1fr 260px; align-items:center;
+  gap:6px 14px; padding:9px 2px; border-bottom:1px solid var(--rule-2);
+}
+.qrow:hover{background:var(--panel)}
+.qrow.answered .qno{color:var(--ai)}
+.qno{
+  font-variant-numeric:tabular-nums; font-weight:700; font-size:13px;
+  color:var(--ink-3); text-align:right;
+}
+.qtext{font-size:14px; line-height:1.7}
+.opts{display:flex; gap:4px; justify-content:flex-end}
+.opts label{
+  position:relative; width:44px; height:34px; display:grid; place-items:center;
+  border:1px solid var(--rule); border-radius:2px; cursor:pointer;
+  font-size:13px; font-variant-numeric:tabular-nums; color:var(--ink-3); background:var(--paper);
+}
+.opts label:hover{border-color:var(--ai); color:var(--ai)}
+.opts input{position:absolute; opacity:0; width:100%; height:100%; margin:0; cursor:pointer}
+.opts label span{
+  position:absolute; inset:0; display:grid; place-items:center; border-radius:1px;
+  pointer-events:none;
+}
+.opts input:checked + span{
+  background:var(--ai); color:#fff; font-weight:700;
+}
+.opts input:focus-visible + span, .opts input:focus-visible{outline:2px solid var(--focus); outline-offset:1px}
+@media (max-width:720px){
+  .qrow{grid-template-columns:30px 1fr}
+  .opts{grid-column:1 / -1; justify-content:flex-start; padding-left:30px}
+  .opts label{flex:1; max-width:60px}
+}
+
+/* ---------- charts ---------- */
+.chart-card{
+  border:1px solid var(--rule); border-radius:3px; background:var(--paper);
+  padding:20px 16px; margin-bottom:20px;
+}
+.chart-scroll{overflow-x:auto}
+svg{display:block; max-width:100%; height:auto; margin-inline:auto}
+.fig-cap{
+  font-family:var(--serif); font-size:14px; font-weight:700; letter-spacing:.08em;
+  margin:0 0 14px; padding-left:10px; border-left:3px solid var(--shu);
+}
+
+/* ---------- score table ---------- */
+.tbl-scroll{overflow-x:auto; border:1px solid var(--rule); border-radius:3px}
+table{border-collapse:collapse; width:100%; min-width:620px; font-size:13px}
+th,td{border:1px solid var(--rule-2); padding:6px 8px; text-align:center; font-variant-numeric:tabular-nums}
+thead th{background:var(--panel-2); font-weight:700; font-size:12px; letter-spacing:.06em}
+th.factor{
+  writing-mode:vertical-rl; text-orientation:upright; letter-spacing:.18em;
+  background:var(--panel); font-family:var(--serif); font-size:13px; white-space:nowrap; padding:8px 4px;
+}
+td.scale{text-align:left; white-space:nowrap; font-weight:500}
+td.scale .n{color:var(--ink-3); margin-right:.4em}
+.cell-items{letter-spacing:.18em; color:var(--ink-3); font-family:var(--mono); font-size:12px}
+.cell-items b{color:var(--ai); font-weight:700; border-bottom:2px solid var(--ai)}
+td.sub{background:var(--panel); font-weight:700}
+td.tot{background:var(--ai-soft); font-weight:700; color:var(--ai)}
+tr.lie td{background:var(--shu-soft)}
+tr.lie td.sub{background:#f0ddd8; color:var(--shu)}
+tfoot td{background:var(--ink); color:#fff; font-weight:700; letter-spacing:.08em}
+.note{font-size:12.5px; color:var(--ink-3); margin-top:12px}
+
+/* ---------- descriptions ---------- */
+.defs{
+  columns:2; column-gap:34px; font-size:13.5px; margin:0; padding:0; list-style:none;
+}
+.defs li{break-inside:avoid; margin-bottom:9px; padding-left:2.2em; text-indent:-2.2em}
+.defs b{font-family:var(--serif); font-weight:700; color:var(--ai)}
+@media (max-width:640px){ .defs{columns:1} }
+.star{font-family:var(--serif); font-weight:700; margin:0 0 16px; font-size:14px; letter-spacing:.04em}
+
+/* ---------- form cta ---------- */
+.cta{
+  border:1px solid var(--ai); border-radius:3px; background:var(--ai-soft);
+  padding:22px 24px; display:flex; flex-wrap:wrap; gap:16px; align-items:center; justify-content:space-between;
+}
+.cta p{margin:0; font-size:13.5px; color:var(--ink-2); max-width:56ch}
+.cta strong{display:block; font-family:var(--serif); font-size:16px; color:var(--ink); margin-bottom:4px; letter-spacing:.04em}
+.cta a{
+  flex:none; text-decoration:none; background:var(--ai); color:#fff;
+  padding:10px 20px; border-radius:2px; font-size:13.5px; letter-spacing:.05em;
+}
+.cta a:hover{background:#1a3159}
+
+/* ---------- 名前・送信 ---------- */
+.who{display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:0 0 22px;
+  padding:14px 16px; border:1px solid var(--rule); border-radius:3px; background:var(--panel)}
+.who label{font-family:var(--serif); font-weight:700; font-size:14px; letter-spacing:.06em}
+.req{font-family:var(--sans); font-size:11px; color:var(--shu); border:1px solid var(--shu);
+  border-radius:2px; padding:0 4px; margin-left:4px; letter-spacing:0; vertical-align:1px}
+.opt{font-family:var(--sans); font-size:11px; color:var(--ink-3); border:1px solid var(--rule);
+  border-radius:2px; padding:0 4px; margin-left:4px; letter-spacing:0; vertical-align:1px; font-weight:400}
+.who input, .send-body textarea{
+  font:inherit; font-size:15px; border:1px solid var(--rule); border-radius:2px;
+  padding:7px 10px; background:var(--paper); color:var(--ink)}
+.who input{flex:1; min-width:200px; max-width:320px}
+.send-body{flex:1; min-width:260px}
+.send-body textarea{width:100%; resize:vertical; margin-top:4px}
+.note-label{display:block; font-size:13px; color:var(--ink-2); margin-top:12px}
+button.big{font-size:15px; padding:12px 26px}
+.send-msg{margin:10px 0 0; font-size:13.5px; font-weight:700; min-height:1.5em}
+.send-msg.ok{color:#2f6b3a}
+.send-msg.ng{color:var(--shu)}
+
+footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color:var(--ink-3)}
+
+@media print{
+  nav.toc,.toolbar,.cta{display:none}
+  body{font-size:11px}
+  section{break-inside:avoid}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important; animation:none!important}}
+</style>
+<style>
+/* ---------- 記録の入力 ---------- */
+.who select, .who input[type="number"]{
+  font:inherit; font-size:15px; border:1px solid var(--rule); border-radius:2px;
+  padding:7px 10px; background:var(--paper); color:var(--ink);
+}
+.who select{min-width:110px}
+.who input[type="number"]{width:88px; text-align:right; font-variant-numeric:tabular-nums}
+.items{border-top:1px solid var(--rule)}
+.irow{
+  display:grid; grid-template-columns:150px 1fr; gap:4px 18px;
+  padding:12px 2px; border-bottom:1px solid var(--rule-2); align-items:start;
+}
+.irow.done{background:var(--panel)}
+.iname{font-family:var(--serif); font-weight:700; font-size:15px; letter-spacing:.04em}
+.iname .u{font-family:var(--sans); font-weight:400; font-size:12px; color:var(--ink-3); margin-left:.4em}
+.ifields{display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center}
+.ifield{display:flex; align-items:center; gap:5px; font-size:12.5px; color:var(--ink-3)}
+.ifield input{
+  font:inherit; font-size:15px; width:84px; text-align:right; font-variant-numeric:tabular-nums;
+  border:1px solid var(--rule); border-radius:2px; padding:6px 8px; background:var(--paper); color:var(--ink);
+}
+.irule{grid-column:2; font-size:12.5px; color:var(--ink-3); margin-top:2px}
+.ipt{margin-left:auto; font-size:13px; color:var(--ink-3); white-space:nowrap}
+.ipt b{font-size:17px; color:var(--ai); font-variant-numeric:tabular-nums}
+@media (max-width:620px){
+  .irow{grid-template-columns:1fr}
+  .irule{grid-column:1}
+  .ipt{margin-left:0}
+}
+/* ---------- 結果のまとめ ---------- */
+.summary{display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); margin-bottom:22px}
+.sum-card{border:1px solid var(--rule); border-radius:3px; padding:14px 16px; background:var(--panel)}
+.sum-card h3{font-family:var(--serif); font-size:13px; letter-spacing:.1em; margin:0 0 6px; color:var(--ink-3); font-weight:700}
+.sum-card .v{font-family:var(--serif); font-size:30px; font-weight:700; line-height:1.2; color:var(--ai); font-variant-numeric:tabular-nums}
+.sum-card .s{font-size:12.5px; color:var(--ink-3)}
+td.band-above{color:#2f6b3a; font-weight:700}
+td.band-below{color:var(--shu); font-weight:700}
+.warn{font-size:12.5px; color:var(--shu); background:var(--shu-soft);
+  border-left:3px solid var(--shu); padding:8px 12px; margin:0 0 18px}
+</style>
+
+<div class="wrap">
+
+<header class="masthead">
+  <p class="eyebrow">剣道AIコーチ ／ 体力測定の記録</p>
+  <h1>新体力テスト 記録シート</h1>
+  <p class="subtitle">文部科学省 新体力テスト実施要項にもとづいて採点し、全国平均と比べます。</p>
+  <div class="masthead-meta">
+    <span>6〜11歳／12〜19歳／20〜64歳</span>
+    <span>採点・総合評価は要項の表のとおり</span>
+    <span id="srcMeta">全国平均はスポーツ庁の調査（小学5年・中学2年）</span>
+  </div>
+</header>
+
+<nav class="toc">
+  <a href="#input">1. 記録を入れる</a>
+  <a href="#result">2. 採点と全国平均</a>
+  <a href="#charts">3. グラフ</a>
+  <a href="#send">4. 送る</a>
+</nav>
+
+<!-- ============ 1. 入力 ============ -->
+<section id="input">
+  <div class="sec-head"><span class="sec-num">1</span><h2>記録を入れる</h2></div>
+  <p class="sec-sub">性別と年齢を入れると、その年齢の要項の項目が出ます。記録の取り方（2回のよい方など）は各項目の下に書いてあります。</p>
+
+  <div class="who">
+    <label for="name">名前<span class="req">必須</span></label>
+    <input id="name" type="text" placeholder="例）剣道 太郎" autocomplete="name">
+    <label for="sex">性別</label>
+    <select id="sex">
+      <option value="male">男子</option>
+      <option value="female">女子</option>
+    </select>
+    <label for="age">年齢</label>
+    <input id="age" type="number" min="6" max="64" step="1" value="14">
+    <label for="height">身長（cm）<span class="opt">任意</span></label>
+    <input id="height" type="number" min="80" max="220" step="0.1" inputmode="decimal" placeholder="152.5">
+    <span id="bandMsg" class="ipt"></span>
+  </div>
+
+  <div class="who" id="cardioBox">
+    <label for="cardio">持久力の種目</label>
+    <select id="cardio"></select>
+    <span class="ipt" id="cardioNote">どちらか一方を測ります</span>
+  </div>
+
+  <div class="items" id="items"></div>
+
+  <div class="toolbar">
+    <button type="button" id="btnSample">例を入れて試す</button>
+    <button type="button" id="btnClear">すべて消す</button>
+    <span class="progress">入力ずみ <b id="count">0</b> / <span id="countMax">0</span> 項目</span>
+  </div>
+</section>
+
+<!-- ============ 2. 採点 ============ -->
+<section id="result">
+  <div class="sec-head"><span class="sec-num">2</span><h2>採点と全国平均</h2></div>
+  <p class="sec-sub">得点は要項の項目別得点表（1〜10点）。総合評価は全項目そろったときだけ出します。</p>
+
+  <div class="summary" id="summary"></div>
+  <div id="resultWarn"></div>
+  <div class="tbl-scroll">
+    <table id="scoreTable">
+      <thead><tr>
+        <th style="min-width:130px">項目</th><th>記録</th><th>得点</th>
+        <th>全国平均</th><th>平均とくらべて</th><th>上位およそ</th>
+      </tr></thead>
+      <tbody></tbody>
+      <tfoot></tfoot>
+    </table>
+  </div>
+  <p class="note" id="srcNote"></p>
+</section>
+
+<!-- ============ 3. グラフ ============ -->
+<section id="charts">
+  <div class="sec-head"><span class="sec-num">3</span><h2>グラフ</h2></div>
+  <p class="sec-sub">図1は項目ごとの得点（1〜10点）。図2は合計点と全国平均の比べ方です。</p>
+
+  <div class="chart-card">
+    <p class="fig-cap">図 1　項目別の得点</p>
+    <div class="chart-scroll"><svg id="bars" viewBox="0 0 720 420" role="img" aria-label="項目別の得点"></svg></div>
+  </div>
+  <div class="chart-card">
+    <p class="fig-cap">図 2　合計点と全国平均</p>
+    <div class="chart-scroll"><svg id="totalBar" viewBox="0 0 720 200" role="img" aria-label="合計点と全国平均"></svg></div>
+  </div>
+</section>
+
+<!-- ============ 4. 送る ============ -->
+<section id="send">
+  <div class="sec-head"><span class="sec-num">4</span><h2>送る</h2></div>
+  <p class="sec-sub">全部の項目を入れて名前を書くと送れます。</p>
+  <div class="cta">
+    <div class="send-body">
+      <strong>剣道AIコーチに送る</strong>
+      <p id="sendHelp">記録・得点・総合評価を送ります。</p>
+      <label class="note-label" for="memo">気になっていること（任意）
+        <textarea id="memo" rows="2" placeholder="例）持久走が苦手です"></textarea>
+      </label>
+      <p id="sendMsg" class="send-msg" role="status" aria-live="polite"></p>
+      <div id="gasResult" style="display:none;margin-top:12px">
+        <p style="margin:0 0 6px">受検コード：<b id="gasCode" style="font-size:1.4em;letter-spacing:.08em"></b></p>
+        <p style="margin:0 0 10px;font-size:.9em;color:#555">
+          このコードを剣道AIコーチのアップロード画面に入れると、この結果がそのまま入ります。
+        </p>
+        <div id="gasComments"></div>
+      </div>
+    </div>
+    <button type="button" class="primary big" id="btnSend">剣道AIコーチに送る</button>
+  </div>
+</section>
+
+<footer id="footer">剣道AIコーチ ／ 新体力テスト（文部科学省 実施要項）。得点表・総合評価基準表は要項のとおり、全国平均はスポーツ庁 全国体力・運動能力、運動習慣等調査（小学5年・中学2年のみ）によります。送信すると、記録と結果は記録用のスプレッドシートと剣道AIコーチのサーバーに保存されます（AIには名前を渡しません）。</footer>
+
+</div>
+
+<script>
+(function(){
+"use strict";
+
+/* ===== 採点表・全国平均（アプリ本体 frontend/src/lib から自動で写したもの。手で直さない） ===== */
+var DATA = {"ITEM_DEFS":{"grip":{"key":"grip","label":"握力","unit":"kg","lowerIsBetter":false,"rule":"左右2回ずつ。左右それぞれよい方を平均し、kg未満は四捨五入"},"situp":{"key":"situp","label":"上体起こし","unit":"回","lowerIsBetter":false,"rule":"30秒間の回数。1回"},"sitreach":{"key":"sitreach","label":"長座体前屈","unit":"cm","lowerIsBetter":false,"rule":"2回のよい方。cm未満は切り捨て"},"sidestep":{"key":"sidestep","label":"反復横とび","unit":"点","lowerIsBetter":false,"rule":"20秒間。2回のよい方"},"endurance":{"key":"endurance","label":"持久走","unit":"秒","lowerIsBetter":true,"rule":"男子1500m・女子1000m。秒未満は切り上げ。1回"},"walk":{"key":"walk","label":"急歩","unit":"秒","lowerIsBetter":true,"rule":"男子1500m・女子1000m。秒未満は切り上げ。1回"},"shuttle":{"key":"shuttle","label":"20mシャトルラン","unit":"回","lowerIsBetter":false,"rule":"折り返しの総回数"},"sprint50":{"key":"sprint50","label":"50m走","unit":"秒","lowerIsBetter":true,"rule":"1/10秒未満は切り上げ。1回"},"jump":{"key":"jump","label":"立ち幅とび","unit":"cm","lowerIsBetter":false,"rule":"2回のよい方。cm未満は切り捨て"},"handball":{"key":"handball","label":"ハンドボール投げ","unit":"m","lowerIsBetter":false,"rule":"2回のよい方。m未満は切り捨て"},"softball":{"key":"softball","label":"ソフトボール投げ","unit":"m","lowerIsBetter":false,"rule":"2回のよい方。m未満は切り捨て"}},"SCORE_TABLES":{"child":{"male":{"grip":[26,23,20,17,14,11,9,7,5],"situp":[26,23,20,18,15,12,9,6,3],"sitreach":[49,43,38,34,30,27,23,19,15],"sidestep":[50,46,42,38,34,30,26,22,18],"shuttle":[80,69,57,45,33,23,15,10,8],"sprint50":[8,8.4,8.8,9.3,9.9,10.6,11.4,12.2,13],"jump":[192,180,168,156,143,130,117,105,93],"softball":[40,35,30,24,18,13,10,7,5]},"female":{"grip":[25,22,19,16,13,11,9,7,4],"situp":[23,20,18,16,14,12,9,6,3],"sitreach":[52,46,41,37,33,29,25,21,18],"sidestep":[47,43,40,36,32,28,25,21,17],"shuttle":[64,54,44,35,26,19,14,10,8],"sprint50":[8.3,8.7,9.1,9.6,10.2,10.9,11.6,12.4,13.2],"jump":[181,170,160,147,134,121,109,98,85],"softball":[25,21,17,14,11,8,6,5,4]}},"youth":{"male":{"grip":[56,51,47,43,38,33,28,23,18],"situp":[35,33,30,27,25,22,19,16,13],"sitreach":[64,58,53,49,44,39,33,28,21],"sidestep":[63,60,56,53,49,45,41,37,30],"endurance":[299,316,333,355,382,410,450,499,560],"shuttle":[125,113,102,90,76,63,51,37,26],"sprint50":[6.6,6.8,7,7.2,7.5,7.9,8.4,9,9.7],"jump":[265,254,242,230,218,203,188,170,150],"handball":[37,34,31,28,25,22,19,16,13]},"female":{"grip":[36,33,30,28,25,23,20,17,14],"situp":[29,26,23,20,18,15,13,11,8],"sitreach":[63,58,54,50,45,40,35,30,23],"sidestep":[53,50,48,45,42,39,36,32,27],"endurance":[229,242,259,277,296,318,342,374,417],"shuttle":[88,76,64,54,44,35,27,21,15],"sprint50":[7.7,8,8.3,8.6,8.9,9.3,9.8,10.3,11.2],"jump":[210,200,190,179,168,157,145,132,118],"handball":[23,20,18,16,14,12,11,10,8]}},"adult":{"male":{"grip":[62,58,54,50,47,44,41,37,32],"situp":[33,30,27,24,21,18,15,12,9],"sitreach":[61,56,51,47,43,38,33,27,21],"sidestep":[60,57,53,49,45,41,36,31,24],"walk":[527,581,633,683,731,776,820,869,927],"shuttle":[95,81,67,54,43,32,24,18,12],"jump":[260,248,236,223,210,195,180,162,143]},"female":{"grip":[39,36,34,31,29,26,24,21,19],"situp":[25,23,20,18,15,12,9,5,1],"sitreach":[60,56,52,48,44,40,36,31,25],"sidestep":[52,49,46,43,40,36,32,27,20],"walk":[434,460,486,512,539,567,599,633,697],"shuttle":[62,50,41,32,25,19,14,10,8],"jump":[202,191,180,170,158,143,128,113,98]}}},"GRADE_TABLES":{"child":[{"from":6,"to":6,"mins":[39,33,27,22]},{"from":7,"to":7,"mins":[47,41,34,27]},{"from":8,"to":8,"mins":[53,46,39,32]},{"from":9,"to":9,"mins":[59,52,45,38]},{"from":10,"to":10,"mins":[65,58,50,42]},{"from":11,"to":11,"mins":[71,63,55,46]}],"youth":[{"from":12,"to":12,"mins":[51,41,32,22]},{"from":13,"to":13,"mins":[57,47,37,27]},{"from":14,"to":14,"mins":[60,51,41,31]},{"from":15,"to":15,"mins":[61,52,41,31]},{"from":16,"to":16,"mins":[63,53,42,31]},{"from":17,"to":17,"mins":[65,54,43,31]},{"from":18,"to":18,"mins":[65,54,43,31]},{"from":19,"to":19,"mins":[65,54,43,31]}],"adult":[{"from":20,"to":24,"mins":[50,44,37,30]},{"from":25,"to":29,"mins":[49,43,36,29]},{"from":30,"to":34,"mins":[49,42,35,28]},{"from":35,"to":39,"mins":[48,41,35,28]},{"from":40,"to":44,"mins":[46,39,33,26]},{"from":45,"to":49,"mins":[43,37,30,23]},{"from":50,"to":54,"mins":[40,33,27,21]},{"from":55,"to":59,"mins":[37,30,24,18]},{"from":60,"to":64,"mins":[33,26,20,15]}]},"FITNESS_AGE_TABLE":[{"min":46,"label":"20歳〜24歳"},{"min":43,"label":"25歳〜29歳"},{"min":40,"label":"30歳〜34歳"},{"min":38,"label":"35歳〜39歳"},{"min":36,"label":"40歳〜44歳"},{"min":33,"label":"45歳〜49歳"},{"min":30,"label":"50歳〜54歳"},{"min":27,"label":"55歳〜59歳"},{"min":25,"label":"60歳〜64歳"},{"min":22,"label":"65歳〜69歳"},{"min":20,"label":"70歳〜74歳"},{"min":null,"label":"75歳〜79歳"}],"BAND_LABEL":{"child":"6〜11歳","youth":"12〜19歳","adult":"20〜64歳"},"SOURCE_URL":{"child":"https://www.mext.go.jp/a_menu/sports/stamina/05030101/001.pdf","youth":"https://www.mext.go.jp/a_menu/sports/stamina/05030101/002.pdf","adult":"https://www.mext.go.jp/component/a_menu/sports/detail/__icsFiles/afieldfile/2010/07/30/1295079_03.pdf"},"NATIONAL":{"sho5":{"grip":{"male":{"n":442735,"mean":15.97,"sd":3.91},"female":{"n":431894,"mean":15.61,"sd":3.87}},"situp":{"male":{"n":451617,"mean":19.45,"sd":6.2},"female":{"n":439211,"mean":18.36,"sd":5.65}},"sitreach":{"male":{"n":449856,"mean":33.88,"sd":8.96},"female":{"n":438357,"mean":38.17,"sd":9.2}},"sidestep":{"male":{"n":449794,"mean":40.9,"sd":8.51},"female":{"n":437618,"mean":38.71,"sd":7.59}},"shuttle":{"male":{"n":446393,"mean":47.95,"sd":21.28},"female":{"n":433945,"mean":36.87,"sd":16.04}},"sprint50":{"male":{"n":442168,"mean":9.46,"sd":1.11},"female":{"n":430273,"mean":9.77,"sd":0.99}},"jump":{"male":{"n":444324,"mean":150.96,"sd":25.06},"female":{"n":432640,"mean":142.39,"sd":24.22}},"softball":{"male":{"n":442015,"mean":21.06,"sd":8.35},"female":{"n":431113,"mean":13.1,"sd":4.75}},"total":{"male":{"n":390879,"mean":53.03,"sd":9.66},"female":{"n":385463,"mean":53.98,"sd":9.1}}},"chu2":{"grip":{"male":{"n":422972,"mean":28.91,"sd":7.36},"female":{"n":408780,"mean":23.12,"sd":4.77}},"situp":{"male":{"n":426588,"mean":25.99,"sd":6.29},"female":{"n":411074,"mean":21.62,"sd":6.11}},"sitreach":{"male":{"n":425609,"mean":44.98,"sd":11.4},"female":{"n":411174,"mean":46.97,"sd":11}},"sidestep":{"male":{"n":422537,"mean":51.63,"sd":9.32},"female":{"n":408238,"mean":45.77,"sd":7.82}},"endurance":{"male":{"n":140648,"mean":410.24,"sd":72.75},"female":{"n":132471,"mean":310.35,"sd":52.03}},"shuttle":{"male":{"n":316063,"mean":78.59,"sd":25.48},"female":{"n":303477,"mean":50.44,"sd":19.6}},"sprint50":{"male":{"n":416337,"mean":8,"sd":0.94},"female":{"n":399616,"mean":8.97,"sd":0.91}},"jump":{"male":{"n":418657,"mean":197.5,"sd":32.45},"female":{"n":404069,"mean":166.39,"sd":28.38}},"handball":{"male":{"n":400512,"mean":20.66,"sd":6.32},"female":{"n":391668,"mean":12.36,"sd":4.31}},"total":{"male":{"n":351544,"mean":42.06,"sd":10.95},"female":{"n":346748,"mean":47.46,"sd":11.85}}}},"GRADE_LABEL":{"sho5":"小学5年生","chu2":"中学2年生"},"GRADE_AGES":{"sho5":[10,11],"chu2":[13,14]},"SURVEY_YEAR":"令和7年度","SURVEY_NAME":"全国体力・運動能力、運動習慣等調査","SURVEY_URL":"https://www.mext.go.jp/sports/b_menu/toukei/kodomo/zencyo/1411922_00014.html"};
+var ITEM_DEFS = DATA.ITEM_DEFS, SCORE_TABLES = DATA.SCORE_TABLES, GRADE_TABLES = DATA.GRADE_TABLES;
+var FITNESS_AGE_TABLE = DATA.FITNESS_AGE_TABLE, BAND_LABEL = DATA.BAND_LABEL, SOURCE_URL = DATA.SOURCE_URL;
+var NATIONAL = DATA.NATIONAL, GRADE_LABEL = DATA.GRADE_LABEL, GRADE_AGES = DATA.GRADE_AGES;
+
+var $ = function(id){ return document.getElementById(id); };
+
+/* ===== 要項の決まり（本体 fitnessTest.ts と同じ） ===== */
+function bandForAge(age){
+  var a = Math.floor(age);
+  if(!isFinite(a)) return null;
+  if(a>=6 && a<=11) return "child";
+  if(a>=12 && a<=19) return "youth";
+  if(a>=20 && a<=64) return "adult";
+  return null;
+}
+function cardioChoices(band){
+  if(band==="child") return ["shuttle"];
+  if(band==="youth") return ["endurance","shuttle"];
+  return ["walk","shuttle"];
+}
+function itemsFor(band, cardio){
+  var pick = cardioChoices(band).indexOf(cardio)>=0 ? cardio : cardioChoices(band)[0];
+  if(band==="child") return ["grip","situp","sitreach","sidestep","shuttle","sprint50","jump","softball"];
+  if(band==="youth") return ["grip","situp","sitreach","sidestep",pick,"sprint50","jump","handball"];
+  return ["grip","situp","sitreach","sidestep",pick,"jump"];
+}
+function scoreItem(band, sex, key, record){
+  if(record==null || !isFinite(record) || record<0) return null;
+  var th = SCORE_TABLES[band][sex][key];
+  if(!th) return null;
+  var lower = ITEM_DEFS[key].lowerIsBetter;
+  for(var i=0;i<th.length;i++){
+    if(lower ? record <= th[i]+1e-9 : record >= th[i]-1e-9) return 10-i;
+  }
+  return 1;
+}
+function gradeFor(band, age, total){
+  var rows = GRADE_TABLES[band], row = null;
+  for(var i=0;i<rows.length;i++){ if(age>=rows[i].from && age<=rows[i].to){ row = rows[i]; break; } }
+  if(!row) return null;
+  var m = row.mins;
+  return total>=m[0] ? "A" : total>=m[1] ? "B" : total>=m[2] ? "C" : total>=m[3] ? "D" : "E";
+}
+function fitnessAgeFor(band, total){
+  if(band!=="adult") return null;
+  for(var i=0;i<FITNESS_AGE_TABLE.length;i++){
+    var r = FITNESS_AGE_TABLE[i], min = (r.min==null ? -Infinity : r.min);
+    if(total>=min) return r.label;
+  }
+  return null;
+}
+/* ---- 記録を1つの値にする ---- */
+function num(v){
+  if(v===""||v==null) return null;
+  var x = Number(String(v).trim());
+  return (isFinite(x) && x>=0) ? x : null;
+}
+function bestFloor(a,b){
+  var xs = [num(a),num(b)].filter(function(x){return x!=null;}).map(Math.floor);
+  return xs.length ? Math.max.apply(null,xs) : null;
+}
+function bestOfTwo(a,b,floor){
+  var xs = [num(a),num(b)].filter(function(x){return x!=null;});
+  if(floor) xs = xs.map(Math.floor);
+  return xs.length ? Math.max.apply(null,xs) : null;
+}
+function gripRecord(r1,r2,l1,l2){
+  var r = bestFloor(r1,r2), l = bestFloor(l1,l2);
+  if(r==null || l==null) return null;
+  return Math.round((r+l)/2);
+}
+function sprintRecord(sec){
+  var x = num(sec);
+  return x==null ? null : Math.ceil(x*10-1e-9)/10;
+}
+function timeRecord(min,sec){
+  var m = num(min), s = num(sec);
+  if(m==null && s==null) return null;
+  return Math.ceil((m||0)*60 + (s||0) - 1e-9);
+}
+function formatTime(sec){
+  var m = Math.floor(sec/60), s = Math.round(sec-m*60);
+  return m + "'" + (s<10?"0":"") + s + '"';
+}
+function formatRecord(key, record){
+  if(key==="endurance"||key==="walk") return formatTime(record);
+  if(key==="sprint50") return record.toFixed(1)+"秒";
+  return record + ITEM_DEFS[key].unit;
+}
+/* ---- 全国平均とくらべる（本体 fitnessAverage.ts と同じ） ---- */
+function surveyGradeForAge(age){
+  var a = Math.floor(age);
+  if(GRADE_AGES.sho5.indexOf(a)>=0) return "sho5";
+  if(GRADE_AGES.chu2.indexOf(a)>=0) return "chu2";
+  return null;
+}
+function normalCdf(z){
+  var t = 1/(1+0.2316419*Math.abs(z));
+  var d = 0.3989423*Math.exp(-z*z/2);
+  var p = d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));
+  return z>0 ? 1-p : p;
+}
+function compareToNational(grade, sex, key, record, lowerIsBetter){
+  var byKey = NATIONAL[grade] || {}, stat = byKey[key] ? byKey[key][sex] : null;
+  if(!stat || record==null || !isFinite(record) || stat.sd<=0) return null;
+  var raw = record - stat.mean;
+  var diff = lowerIsBetter ? -raw : raw;
+  var z = diff/stat.sd;
+  var top = Math.max(0.1, Math.min(99.9, (1-normalCdf(z))*100));
+  return { stat: stat, diff: diff, z: z, topPercent: top,
+           band: z>=0.5 ? "above" : (z<=-0.5 ? "below" : "around") };
+}
+var BAND_TEXT = { above:"平均より上", around:"平均くらい", below:"平均より下" };
+
+/* ===== 画面の状態 ===== */
+/* 項目ごとの入力欄の作り。name は id の後ろにつける */
+var FIELDS = {
+  grip:      [["r1","右1回目"],["r2","右2回目"],["l1","左1回目"],["l2","左2回目"]],
+  situp:     [["a","回数"]],
+  sitreach:  [["a","1回目"],["b","2回目"]],
+  sidestep:  [["a","1回目"],["b","2回目"]],
+  endurance: [["m","分"],["s","秒"]],
+  walk:      [["m","分"],["s","秒"]],
+  shuttle:   [["a","回数"]],
+  sprint50:  [["a","秒"]],
+  jump:      [["a","1回目"],["b","2回目"]],
+  handball:  [["a","1回目"],["b","2回目"]],
+  softball:  [["a","1回目"],["b","2回目"]]
+};
+var SAMPLE = {   /* 「例を入れて試す」の値（中学2年・男子のイメージ） */
+  grip:{r1:36,r2:35,l1:35,l2:34}, situp:{a:29}, sitreach:{a:40,b:41}, sidestep:{a:53,b:54},
+  endurance:{m:6,s:42}, walk:{m:8,s:30}, shuttle:{a:85}, sprint50:{a:7.6},
+  jump:{a:200,b:205}, handball:{a:19,b:18}, softball:{a:28,b:27}
+};
+
+function currentBand(){ return bandForAge(Number($("age").value)); }
+function currentCardio(){ return $("cardio").value; }
+
+function val(key, name){
+  var el = document.getElementById("f_"+key+"_"+name);
+  return el ? el.value : "";
+}
+/* 入力欄 → 要項の決まりで1つにした記録 */
+function recordOf(key){
+  if(key==="grip") return gripRecord(val(key,"r1"), val(key,"r2"), val(key,"l1"), val(key,"l2"));
+  if(key==="situp"||key==="shuttle") return num(val(key,"a"));
+  if(key==="sprint50") return sprintRecord(val(key,"a"));
+  if(key==="endurance"||key==="walk") return timeRecord(val(key,"m"), val(key,"s"));
+  if(key==="sitreach"||key==="jump") return bestOfTwo(val(key,"a"), val(key,"b"), true);
+  if(key==="sidestep") return bestOfTwo(val(key,"a"), val(key,"b"), false);
+  return bestOfTwo(val(key,"a"), val(key,"b"), true);   /* handball / softball */
+}
+
+function buildForm(){
+  var band = currentBand();
+  var box = $("items");
+  if(!band){ box.innerHTML = '<p class="warn">この年齢は新体力テストの要項の対象外です（6〜64歳が対象）。</p>'; return; }
+  var cs = cardioChoices(band), sel = $("cardio");
+  if(sel.dataset.band !== band){
+    sel.innerHTML = cs.map(function(k){ return '<option value="'+k+'">'+ITEM_DEFS[k].label+'</option>'; }).join("");
+    sel.dataset.band = band;
+  }
+  $("cardioBox").style.display = cs.length>1 ? "" : "none";
+  var keys = itemsFor(band, currentCardio());
+  var h = "";
+  keys.forEach(function(k){
+    var d = ITEM_DEFS[k];
+    h += '<div class="irow" id="row_'+k+'">'
+       +   '<div class="iname">'+d.label+'<span class="u">'+(k==="sidestep"?"点":d.unit)+'</span></div>'
+       +   '<div class="ifields">'
+       +     FIELDS[k].map(function(f){
+               var step = (k==="sprint50") ? "0.1" : "1";
+               return '<span class="ifield">'+f[1]+
+                 '<input id="f_'+k+'_'+f[0]+'" type="number" min="0" step="'+step+'" inputmode="decimal"></span>';
+             }).join("")
+       +     '<span class="ipt" id="pt_'+k+'">—</span>'
+       +   '</div>'
+       +   '<div class="irule">'+d.rule+'</div>'
+       + '</div>';
+  });
+  box.innerHTML = h;
+  $("countMax").textContent = keys.length;
+  keys.forEach(function(k){
+    FIELDS[k].forEach(function(f){
+      document.getElementById("f_"+k+"_"+f[0]).addEventListener("input", renderAll);
+    });
+  });
+}
+
+/* ===== 採点 ===== */
+function compute(){
+  var band = currentBand();
+  if(!band) return null;
+  var sex = $("sex").value, age = Math.floor(Number($("age").value));
+  var keys = itemsFor(band, currentCardio());
+  var sg = surveyGradeForAge(age);
+  var items = keys.map(function(k){
+    var rec = recordOf(k);
+    var sc = scoreItem(band, sex, k, rec);
+    var cmp = (sg && rec!=null) ? compareToNational(sg, sex, k, rec, ITEM_DEFS[k].lowerIsBetter) : null;
+    return { key:k, label:ITEM_DEFS[k].label, record:rec, score:sc, cmp:cmp };
+  });
+  var total = 0, missing = [];
+  items.forEach(function(i){ if(i.score!=null) total += i.score; else missing.push(i.label); });
+  var complete = missing.length===0;
+  var totalCmp = (sg && complete) ? compareToNational(sg, sex, "total", total, false) : null;
+  return {
+    band:band, bandLabel:BAND_LABEL[band], sex:sex, age:age, cardio:currentCardio(),
+    items:items, total:total, maxTotal:keys.length*10, complete:complete, missing:missing,
+    grade: complete ? gradeFor(band, age, total) : null,
+    fitnessAge: complete ? fitnessAgeFor(band, total) : null,
+    score100: complete ? Math.round(total/(keys.length*10)*100) : null,
+    surveyGrade:sg, totalCmp:totalCmp, sourceUrl:SOURCE_URL[band]
+  };
+}
+
+/* ===== 画面を描く ===== */
+function renderAll(){
+  var r = compute();
+  var band = currentBand();
+  $("bandMsg").textContent = band ? ("要項：" + BAND_LABEL[band]) : "6〜64歳が対象です";
+  if(!r){ $("summary").innerHTML = ""; return; }
+
+  var done = 0;
+  r.items.forEach(function(i){
+    var pt = document.getElementById("pt_"+i.key);
+    var row = document.getElementById("row_"+i.key);
+    if(pt) pt.innerHTML = (i.score==null) ? "—" : ("記録 "+formatRecord(i.key,i.record)+"　<b>"+i.score+"</b> 点");
+    if(row) row.className = "irow" + (i.score==null ? "" : " done");
+    if(i.score!=null) done++;
+  });
+  $("count").textContent = done;
+
+  /* まとめ */
+  var cards = ""
+    + card("合計点", r.total + " <span class=\"s\">/ " + r.maxTotal + "</span>", r.complete ? "全項目そろいました" : "未入力：" + r.missing.join("・"))
+    + card("総合評価", r.grade || "—", r.complete ? "A〜Eの5段階（Aがいちばん高い）" : "全項目そろうと出ます");
+  if(r.band==="adult") cards += card("体力年齢", r.fitnessAge || "—", "要項の体力年齢判定基準表");
+  if(r.totalCmp){
+    cards += card("全国平均とくらべて", BAND_TEXT[r.totalCmp.band],
+      GRADE_LABEL[r.surveyGrade] + "の平均 " + r.totalCmp.stat.mean.toFixed(1) + " 点／上位およそ " + Math.round(r.totalCmp.topPercent) + "％");
+  }
+  $("summary").innerHTML = cards;
+
+  $("resultWarn").innerHTML = r.surveyGrade ? ""
+    : '<p class="warn">全国平均の調査は小学5年生（10〜11歳）と中学2年生（13〜14歳）だけが対象です。この年齢の全国平均は調査に無いため、比べていません。</p>';
+
+  /* 採点表 */
+  var tb = "";
+  r.items.forEach(function(i){
+    var c = i.cmp;
+    tb += "<tr>"
+       +  '<td class="scale" style="text-align:left">'+i.label+"</td>"
+       +  "<td>"+(i.record==null ? "—" : formatRecord(i.key,i.record))+"</td>"
+       +  "<td>"+(i.score==null ? "—" : i.score)+"</td>"
+       +  "<td>"+(c ? formatRecord(i.key, round1(c.stat.mean)) : "—")+"</td>"
+       +  '<td class="'+(c ? "band-"+c.band : "")+'">'+(c ? BAND_TEXT[c.band] : "—")+"</td>"
+       +  "<td>"+(c ? Math.round(c.topPercent)+"％" : "—")+"</td>"
+       +  "</tr>";
+  });
+  $("scoreTable").tBodies[0].innerHTML = tb;
+  $("scoreTable").tFoot.innerHTML = "<tr><td>合計</td><td>—</td><td>"+r.total+" / "+r.maxTotal+"</td>"
+    + "<td>"+(r.totalCmp ? r.totalCmp.stat.mean.toFixed(1) : "—")+"</td>"
+    + "<td>"+(r.totalCmp ? BAND_TEXT[r.totalCmp.band] : "—")+"</td>"
+    + "<td>"+(r.totalCmp ? Math.round(r.totalCmp.topPercent)+"％" : "—")+"</td></tr>";
+
+  $("srcNote").innerHTML = "得点表・総合評価基準表の出典：文部科学省 新体力テスト実施要項（"
+    + r.bandLabel + '）<a href="'+r.sourceUrl+'" target="_blank" rel="noopener">PDF</a>。'
+    + "全国平均の出典：" + DATA.SURVEY_YEAR + " " + DATA.SURVEY_NAME
+    + '（<a href="'+DATA.SURVEY_URL+'" target="_blank" rel="noopener">スポーツ庁</a>）。';
+
+  drawBars(r);
+  drawTotal(r);
+}
+function round1(x){ return Math.round(x*10)/10; }
+function card(title, value, sub){
+  return '<div class="sum-card"><h3>'+title+'</h3><div class="v">'+value+'</div><div class="s">'+(sub||"")+"</div></div>";
+}
+function esc(s){ return String(s).replace(/[&<>]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c]; }); }
+
+/* 図1: 項目別の得点 */
+function drawBars(r){
+  var L = 150, R = 690, top = 26, rowH = 40, W = R - L;
+  var s = "";
+  for(var v=0; v<=10; v+=2){
+    var x = L + W*v/10;
+    s += '<line x1="'+x+'" y1="'+(top-8)+'" x2="'+x+'" y2="'+(top+rowH*r.items.length-14)+'" stroke="#e8eaef" stroke-width="1"/>'
+       + '<text x="'+x+'" y="'+(top-12)+'" font-size="11" fill="#7c8496" text-anchor="middle">'+v+"</text>";
+  }
+  r.items.forEach(function(i, n){
+    var y = top + rowH*n + 6, h = 18;
+    var w = (i.score==null) ? 0 : W*i.score/10;
+    s += '<text x="'+(L-10)+'" y="'+(y+h-4)+'" font-size="13" fill="#1a1d23" text-anchor="end" font-family="Shippori Mincho,serif" font-weight="700">'+esc(i.label)+"</text>"
+       + '<rect x="'+L+'" y="'+y+'" width="'+W+'" height="'+h+'" fill="#f6f7f9"/>'
+       + (w ? '<rect x="'+L+'" y="'+y+'" width="'+w.toFixed(1)+'" height="'+h+'" fill="#22406e"/>' : "")
+       + '<text x="'+(L+(w||0)+8)+'" y="'+(y+h-4)+'" font-size="12" fill="#4a5160">'+(i.score==null?"未入力":i.score+"点")+"</text>";
+  });
+  var svg = $("bars");
+  svg.setAttribute("viewBox", "0 0 720 " + (top + rowH*r.items.length + 10));
+  svg.innerHTML = s;
+}
+/* 図2: 合計点と全国平均 */
+function drawTotal(r){
+  var svg = $("totalBar"), L = 150, R = 690, W = R - L;
+  if(!r.totalCmp){
+    svg.setAttribute("viewBox","0 0 720 70");
+    svg.innerHTML = '<text x="20" y="40" font-size="13" fill="#7c8496">この年齢は全国平均の調査（小学5年・中学2年）の対象ではないため、比べていません。</text>';
+    return;
+  }
+  var max = r.maxTotal;
+  function bar(label, value, y, color){
+    var w = W*Math.min(value,max)/max;
+    return '<text x="'+(L-10)+'" y="'+(y+18)+'" font-size="13" fill="#1a1d23" text-anchor="end" font-family="Shippori Mincho,serif" font-weight="700">'+label+"</text>"
+      + '<rect x="'+L+'" y="'+y+'" width="'+W+'" height="24" fill="#f6f7f9"/>'
+      + '<rect x="'+L+'" y="'+y+'" width="'+w.toFixed(1)+'" height="24" fill="'+color+'"/>'
+      + '<text x="'+(L+w+8)+'" y="'+(y+17)+'" font-size="12.5" fill="#4a5160">'+value.toFixed(1).replace(/\.0$/,"")+" 点</text>";
+  }
+  var s = bar("あなた", r.total, 20, "#22406e")
+        + bar(GRADE_LABEL[r.surveyGrade]+"の平均", r.totalCmp.stat.mean, 70, "#b0442c")
+        + '<text x="'+L+'" y="140" font-size="12.5" fill="#7c8496">上位およそ '+Math.round(r.totalCmp.topPercent)+"％（平均と標準偏差からの目安）</text>"
+        + '<text x="'+L+'" y="160" font-size="12.5" fill="#7c8496">満点 '+max+" 点</text>";
+  svg.setAttribute("viewBox","0 0 720 180");
+  svg.innerHTML = s;
+}
+
+/* ===== AIに渡す「事実」（アプリ本体と同じ形。名前は入れない） ===== */
+function buildFacts(r){
+  var items = r.items.map(function(i){
+    var o = { 項目: i.label, 記録: i.record==null ? "未入力" : formatRecord(i.key,i.record), 得点: i.score };
+    if(i.cmp){
+      /* 「平均くらい」のときは平均の数字を渡さない（AIが自分で判定し直して画面と食い違うため） */
+      if(i.cmp.band==="around"){ o["平均と比べて"] = BAND_TEXT[i.cmp.band]; }
+      else { o["全国平均"] = formatRecord(i.key, round1(i.cmp.stat.mean)); o["平均と比べて"] = BAND_TEXT[i.cmp.band]; }
+    }
+    return o;
+  });
+  var body = {
+    検査: "文部科学省 新体力テスト（" + r.bandLabel + "）",
+    年齢: r.age,
+    性別: r.sex==="male" ? "男子" : "女子",
+    合計点: r.total,
+    満点: r.maxTotal,
+    総合評価: r.grade || "未確定（未入力の項目があるため）",
+    総合評価の意味: "A〜Eの5段階で、Aがいちばん高い",
+    体力年齢: r.fitnessAge,
+    項目: items,
+    未入力の項目: r.missing.length ? r.missing : null
+  };
+  body["全国平均との比較"] = r.totalCmp ? {
+    学年: GRADE_LABEL[r.surveyGrade],
+    全国平均の合計点: round1(r.totalCmp.stat.mean),
+    比べて: BAND_TEXT[r.totalCmp.band],
+    およその上位パーセント: Math.round(r.totalCmp.topPercent),
+    出典: "スポーツ庁 " + DATA.SURVEY_NAME
+  } : "この年齢は調査の対象（小学5年・中学2年）ではないので比較しない";
+  return { 心: "未入力（心理的競技能力診断検査の結果なし）", 技: "未入力（骨格分析の点数なし）", 体: body };
+}
+
+/* ===== 送る ===== */
+function say(msg, ok){
+  var el = $("sendMsg");
+  el.textContent = msg;
+  el.className = "send-msg " + (ok ? "ok" : "ng");
+}
+function onSend(){
+  var name = $("name").value.trim();
+  var r = compute();
+  if(!name){ say("名前を入れてください。", false); $("name").focus(); return; }
+  if(!r){ say("年齢が要項の対象（6〜64歳）ではありません。", false); return; }
+  if(!r.complete){ say("まだ入っていない項目があります：" + r.missing.join("・"), false); return; }
+  // 身長は任意。入れたときだけ、ありえる範囲か確かめる（小数第1位まで）
+  var hText = $("height").value.trim();
+  var height = hText === "" ? null : Math.round(Number(hText) * 10) / 10;
+  if(height != null && !(height >= 80 && height <= 220)){
+    say("身長は 80〜220 cm の数字で入れてください（入れなくても送れます）。", false); $("height").focus(); return;
+  }
+
+  var rec = {
+    method: "shintairyoku",
+    name: name,
+    sex: r.sex, age: r.age, height: height, band: r.band, cardio: r.cardio,
+    total: r.total, maxTotal: r.maxTotal, grade: r.grade, fitnessAge: r.fitnessAge, score100: r.score100,
+    items: r.items.map(function(i){
+      return { key:i.key, label:i.label, record:i.record,
+               recordText: i.record==null ? "" : formatRecord(i.key,i.record), score:i.score };
+    }),
+    note: $("memo").value.trim(),
+    at: new Date().toISOString()
+  };
+  // ここから GAS 版。結果を送り、受検コードとAIコメントを受け取って表示する
+  var btn = document.getElementById("btnSend");
+  btn.disabled = true;
+  say("送っています…（AIのコメントを作るので10〜20秒かかります）", true);
+
+  google.script.run
+    .withSuccessHandler(function(res){
+      btn.disabled = false;
+      if(!res || !res.ok){
+        say((res && res.error) ? res.error : "送れませんでした。もう一度お試しください。", false);
+        return;
+      }
+      say("送りました（" + name + "・合計 " + r.total + " 点／" + (r.grade||"—") + "）。", true);
+      showResult(res);
+    })
+    .withFailureHandler(function(err){
+      btn.disabled = false;
+      say("送れませんでした（" + err + "）。通信の状態をご確認ください。", false);
+    })
+    .submit(rec, buildFacts(r));
+}
+
+/* ===== 起動 ===== */
+function reset(){
+  var band = currentBand();
+  if(!band) return;
+  itemsFor(band, currentCardio()).forEach(function(k){
+    FIELDS[k].forEach(function(f){
+      var el = document.getElementById("f_"+k+"_"+f[0]);
+      if(el) el.value = "";
+    });
+  });
+  renderAll();
+}
+function fillSample(){
+  var band = currentBand();
+  if(!band) return;
+  itemsFor(band, currentCardio()).forEach(function(k){
+    FIELDS[k].forEach(function(f){
+      var el = document.getElementById("f_"+k+"_"+f[0]);
+      if(el && SAMPLE[k] && SAMPLE[k][f[0]]!=null) el.value = SAMPLE[k][f[0]];
+    });
+  });
+  renderAll();
+}
+function rebuild(){ buildForm(); renderAll(); }
+
+$("age").addEventListener("input", rebuild);
+$("sex").addEventListener("change", renderAll);
+$("cardio").addEventListener("change", rebuild);
+$("btnSample").addEventListener("click", fillSample);
+$("btnClear").addEventListener("click", reset);
+$("btnSend").addEventListener("click", onSend);
+
+rebuild();
+
+/* ---------- GAS 版: 受検コードとAIコメントを出す ---------- */
+window.showResult = function(res){
+  var box = document.getElementById("gasResult");
+  document.getElementById("gasCode").textContent = res.code || "";
+  var labels = {fitness:"体（体力）", mental:"心（メンタル）", technique:"技（骨格）", overall:"総合"};
+  var order = ["fitness", "technique", "mental", "overall"];
+  var html = "";
+  for(var i=0;i<order.length;i++){
+    var k = order[i], t = res.comments && res.comments[k];
+    if(!t) continue;
+    html += '<div style="background:#eef2f8;border:1px solid #d3dbe8;border-radius:10px;padding:10px 12px;margin-bottom:8px">'
+          + '<p style="margin:0 0 4px;font-weight:700;color:#22406e">AIコーチ（' + labels[k] + '）</p>'
+          + '<p style="margin:0;line-height:1.7">' + esc(t) + '</p></div>';
+  }
+  if(html){
+    html += '<p style="margin:4px 0 0;font-size:.8em;color:#777">'
+          + '※ この文章はAIが書いています。点数は上の採点表のとおりで、それ以外の数字や事実が入っていた場合は表示しない仕組みです。</p>';
+  }else{
+    html = '<p style="color:#777">AIのコメントは今回作れませんでした（時間をおくと出ることがあります）。採点表・図1・図2はそのままご覧いただけます。</p>';
+  }
+  document.getElementById("gasComments").innerHTML = html;
+  box.style.display = "block";
+  box.scrollIntoView({behavior:"smooth", block:"start"});
+};
+
+})();
+</script>
+</body>
+</html>
