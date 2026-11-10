@@ -311,6 +311,7 @@ export interface FitnessInput {
   /** 要項の決まりで1つにした記録（gripRecord などを通した値） */
   records: Partial<Record<ItemKey, number | null>>;
   measuredOn?: string;       // 測定日（任意）
+  heightCm?: number | null;  // 身長 cm（任意。採点には使わない）
 }
 
 export interface FitnessItemResult {
@@ -337,7 +338,15 @@ export interface FitnessResult {
   fitnessAge: string | null;
   /** 体の点数（0〜100）。合計 ÷ 満点。全項目がそろったときだけ */
   score100: number | null;
+  /** 身長 cm（任意。採点には使わず、表示だけ） */
+  heightCm: number | null;
   sourceUrl: string;
+}
+
+/** 身長として使える値か（80〜220 cm）。それ以外は無いものとする。小数第1位まで */
+export function validHeight(v: unknown): number | null {
+  const n = typeof v === 'string' ? (v.trim() === '' ? NaN : Number(v)) : typeof v === 'number' ? v : NaN;
+  return Number.isFinite(n) && n >= 80 && n <= 220 ? Math.round(n * 10) / 10 : null;
 }
 
 export function evaluateFitness(input: FitnessInput): FitnessResult | null {
@@ -366,6 +375,7 @@ export function evaluateFitness(input: FitnessInput): FitnessResult | null {
     grade: complete ? gradeFor(band, age, total) : null,
     fitnessAge: complete ? fitnessAgeFor(band, total) : null,
     score100: complete ? Math.round((total / maxTotal) * 100) : null,
+    heightCm: validHeight(input.heightCm),
     sourceUrl: SOURCE_URL[band],
   };
 }

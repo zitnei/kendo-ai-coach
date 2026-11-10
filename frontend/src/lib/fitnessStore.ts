@@ -4,7 +4,7 @@
 // 要項の決まり（よい方・平均・切り捨て・切り上げ）で1つの記録にしてから採点する。
 // 決まりをアプリ側でそろえるので、入力する人が計算を間違えても点数はずれない。
 import {
-  bandForAge, bestOfTwo, gripRecord, itemsFor, sprintRecord, timeRecord, evaluateFitness,
+  bandForAge, bestOfTwo, gripRecord, itemsFor, sprintRecord, timeRecord, evaluateFitness, validHeight,
   type CardioChoice, type FitnessInput, type FitnessResult, type ItemKey, type Sex,
 } from './fitnessTest';
 
@@ -35,6 +35,7 @@ export interface FitnessEntry {
   age: number;
   cardio: CardioChoice;
   measuredOn?: string;
+  heightCm?: number | null;   // 身長 cm（任意）
   raw: FitnessRaw;
   savedAt: string;
 }
@@ -64,7 +65,7 @@ export function rawToRecords(entry: Pick<FitnessEntry, 'age' | 'cardio' | 'raw'>
 }
 
 export function entryToInput(entry: FitnessEntry): FitnessInput {
-  return { sex: entry.sex, age: entry.age, cardio: entry.cardio, measuredOn: entry.measuredOn, records: rawToRecords(entry) };
+  return { sex: entry.sex, age: entry.age, cardio: entry.cardio, measuredOn: entry.measuredOn, heightCm: entry.heightCm ?? null, records: rawToRecords(entry) };
 }
 
 export function evaluateEntry(entry: FitnessEntry | null): FitnessResult | null {
@@ -108,6 +109,7 @@ interface GasFitnessRec {
   sex?: Sex;
   age?: number;
   cardio?: CardioChoice;
+  height?: number | null;     // 身長 cm（記録シートで任意）
   items?: { key: ItemKey; record: number | null }[];
 }
 
@@ -142,6 +144,7 @@ export function entryFromGas(rec: unknown): FitnessEntry | null {
     sex: r.sex,
     age: Math.floor(r.age),
     cardio: r.cardio ?? 'shuttle',
+    heightCm: validHeight(r.height),
     raw,
     savedAt: new Date().toISOString(),
   };

@@ -225,6 +225,8 @@ tfoot td{background:var(--ink); color:#fff; font-weight:700; letter-spacing:.08e
 .who label{font-family:var(--serif); font-weight:700; font-size:14px; letter-spacing:.06em}
 .req{font-family:var(--sans); font-size:11px; color:var(--shu); border:1px solid var(--shu);
   border-radius:2px; padding:0 4px; margin-left:4px; letter-spacing:0; vertical-align:1px}
+.opt{font-family:var(--sans); font-size:11px; color:var(--ink-3); border:1px solid var(--rule);
+  border-radius:2px; padding:0 4px; margin-left:4px; letter-spacing:0; vertical-align:1px; font-weight:400}
 .who input, .send-body textarea{
   font:inherit; font-size:15px; border:1px solid var(--rule); border-radius:2px;
   padding:7px 10px; background:var(--paper); color:var(--ink)}
@@ -323,6 +325,8 @@ td.band-below{color:var(--shu); font-weight:700}
     </select>
     <label for="age">年齢</label>
     <input id="age" type="number" min="6" max="64" step="1" value="14">
+    <label for="height">身長<span class="opt">任意</span></label>
+    <input id="height" type="number" min="80" max="220" step="0.1" inputmode="decimal" placeholder="例）152.5（cm）">
     <span id="bandMsg" class="ipt"></span>
   </div>
 
@@ -780,11 +784,17 @@ function onSend(){
   if(!name){ say("名前を入れてください。", false); $("name").focus(); return; }
   if(!r){ say("年齢が要項の対象（6〜64歳）ではありません。", false); return; }
   if(!r.complete){ say("まだ入っていない項目があります：" + r.missing.join("・"), false); return; }
+  // 身長は任意。入れたときだけ、ありえる範囲か確かめる（小数第1位まで）
+  var hText = $("height").value.trim();
+  var height = hText === "" ? null : Math.round(Number(hText) * 10) / 10;
+  if(height != null && !(height >= 80 && height <= 220)){
+    say("身長は 80〜220 cm の数字で入れてください（入れなくても送れます）。", false); $("height").focus(); return;
+  }
 
   var rec = {
     method: "shintairyoku",
     name: name,
-    sex: r.sex, age: r.age, band: r.band, cardio: r.cardio,
+    sex: r.sex, age: r.age, height: height, band: r.band, cardio: r.cardio,
     total: r.total, maxTotal: r.maxTotal, grade: r.grade, fitnessAge: r.fitnessAge, score100: r.score100,
     items: r.items.map(function(i){
       return { key:i.key, label:i.label, record:i.record,
