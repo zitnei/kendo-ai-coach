@@ -22,6 +22,8 @@ def label(**kw):
 class PeopleLabelTest(unittest.TestCase):
     def test_ok(self):
         self.assertEqual(ground_truth._validate(label())["sha256"], "a" * 64)
+        other = label(items={"0.500": {"t": 0.5, "boxes": [{"role": "other", "box": {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.6}}]}})
+        self.assertEqual(ground_truth._validate(other)["sha256"], "a" * 64)
 
     def test_bad(self):
         bad = [

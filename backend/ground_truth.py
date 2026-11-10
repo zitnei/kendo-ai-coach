@@ -198,7 +198,8 @@ def _validate(data):
                 raise HTTPException(400, "審判・観客の印が正しくありません")
             for b in item["boxes"]:
                 box = (b or {}).get("box") if isinstance(b, dict) else None
-                if not isinstance(b, dict) or b.get("role") not in ("referee", "audience") or not isinstance(box, dict) \
+                # other＝選手以外（今の画面）。referee/audience は前の版の印
+                if not isinstance(b, dict) or b.get("role") not in ("other", "referee", "audience") or not isinstance(box, dict) \
                         or not all(num(box.get(k)) for k in ("x", "y", "w", "h")) \
                         or box["x"] < 0 or box["y"] < 0 or box["w"] <= 0 or box["h"] <= 0 \
                         or box["x"] + box["w"] > 1.001 or box["y"] + box["h"] > 1.001:

@@ -1,7 +1,8 @@
 // 審判・観客の印付け（/label/people）。骨格が審判や観客に乗り移らないよう、
 // 「この人は選手ではない」とAIに教えるための正解データを作る。
-// 動画全体から散らした30コマで、審判と、選手の近くにいる観客をドラッグで囲む。誰もいなければ囲まずに次へ。
-// 骨格の線（AIがいま選手だと思っている人）を薄く出すので、線が乗っている審判・観客は特に囲む。
+// 動画全体から散らした30コマで、選手以外の人（審判・選手の近くの観客）をドラッグで囲む。誰もいなければ囲まずに次へ。
+// 審判か観客かは見分けにくく、AIに教えるのは「選手ではない」だけなので、分けずに1つのボタンにしている。
+// 骨格の線（AIがいま選手だと思っている人）を薄く出すので、線が乗っている人は特に囲む。
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Upload, Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -15,16 +16,15 @@ import {
 } from '@/lib/peopleLabels';
 
 const draftKey = (s: LabelSource) => `people:${s.videoName}:${s.labeler}`;
-const ROLE_COLOR: Record<PeopleRole, string> = { referee: '#ea580c', audience: '#64748b' };
+const ROLE_COLOR: Record<PeopleRole, string> = { other: '#ea580c', referee: '#ea580c', audience: '#64748b' };
+const role: PeopleRole = 'other';
 
 export default function LabelPeople() {
   const [src, setSrc] = useState<LabelSource | null>(null);
   const [data, setData] = useState<PeopleLabels | null>(null);
   const [index, setIndex] = useState(0);
   // いまのコマで囲んだ枠（「このコマは終わり」で印に入る）
-  const [boxes, setBoxes] = useState<PeopleBox[]>([]);
-  const [role, setRole] = useState<PeopleRole>('referee');
-  const [message, setMessage] = useState('');
+  const [boxes, setBoxes] = useState<PeopleBox[]>([]);  const [message, setMessage] = useState('');
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -80,7 +80,7 @@ export default function LabelPeople() {
       ctx.strokeStyle = ROLE_COLOR[role]; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
       ctx.strokeRect(rubber.x * w, rubber.y * h, rubber.w * w, rubber.h * h); ctx.setLineDash([]);
     }
-  }, [videoEl, src, boxes, rubber, role, playing]);
+  }, [videoEl, src, boxes, rubber, playing]);
   useEffect(() => { draw(); }, [draw, ready]);
   useEffect(() => {
     const on = () => draw();
@@ -88,7 +88,7 @@ export default function LabelPeople() {
     return () => window.removeEventListener('resize', on);
   }, [draw]);
 
-  /** 前後1秒を再生して、誰が審判か動きで確かめる。終わったらコマに戻る */
+  /** 前後1秒を再生して、誰が選手か動きで確かめる。終わったらコマに戻る */
   const playAround = () => {
     const v = videoEl; if (!v) return;
     v.currentTime = Math.max(0, t - 1); setPlaying(true); void v.play();
@@ -139,9 +139,7 @@ export default function LabelPeople() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!data || e.target instanceof HTMLInputElement) return;
-      if (e.key === '3' || e.key === 'r') { setRole('referee'); e.preventDefault(); }
-      else if (e.key === '4' || e.key === 'a') { setRole('audience'); e.preventDefault(); }
-      else if (e.key === 'z') { undo(); e.preventDefault(); }
+      if (e.key === 'z') { undo(); e.preventDefault(); }
       else if (e.key === 'Enter') { finish(); e.preventDefault(); }
       else if (e.key === 'ArrowLeft') go(-1);
       else if (e.key === 'ArrowRight') go(1);
@@ -176,18 +174,15 @@ export default function LabelPeople() {
           <b className="truncate max-w-full">{src.videoName}</b>
           <span>{index + 1}/{data.targets.length}コマ（{t.toFixed(1)}秒）{done && <span className="ml-1 text-emerald-700">済み</span>}</span>
         </div>
-        <canvas ref={canvas} className="w-full aspect-video bg-black rounded-md touch-none cursor-crosshair" aria-label="審判・観客を囲む画面"
+        <canvas ref={canvas} className="w-full aspect-video bg-black rounded-md touch-none cursor-crosshair" aria-label="選手以外の人を囲む画面"
           onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { drag.current = null; setRubber(null); }} />
-        <p className="text-xs text-muted-foreground">色の線は、AIがいま選手だと思っている人です。線が審判や観客に乗っていたら、その人は必ず囲んでください。</p>
+        <p className="text-xs text-muted-foreground">色の線は、AIがいま選手だと思っている人です。線が選手以外の人に乗っていたら、その人は必ず囲んでください。</p>
         {message && <p role="status" className="text-sm text-amber-700">{message}</p>}
       </main>
       <aside className="border rounded-lg p-3 space-y-3 text-sm lg:sticky lg:top-3">
-        <div className="grid grid-cols-2 gap-1.5">
-          <Button className={btn} variant={role === 'referee' ? 'default' : 'outline'} onClick={() => setRole('referee')}>3　審判を囲む</Button>
-          <Button className={btn} variant={role === 'audience' ? 'default' : 'outline'} onClick={() => setRole('audience')}>4　観客を囲む</Button>
-        </div>
-        <p className="text-xs text-muted-foreground">選んだ人を、頭から足までドラッグで囲みます。1コマに何人でも囲めます。</p>
-        <p className="text-xs">このコマ: 審判 {boxes.filter((b) => b.role === 'referee').length}・観客 {boxes.filter((b) => b.role === 'audience').length}</p>
+        <p className="font-semibold">選手以外の人を囲む</p>
+        <p className="text-xs text-muted-foreground">審判・選手の近くの観客など、選手ではない人を頭から足までドラッグで囲みます。審判か観客かは分けなくて大丈夫です。1コマに何人でも囲めます。</p>
+        <p className="text-xs">このコマで囲んだ人: {boxes.length}</p>
         <Button className={`w-full ${btn}`} onClick={finish}><kbd className="mr-2">Enter</kbd>このコマは終わり（次へ）</Button>
         <div className="grid grid-cols-2 gap-1.5">
           <Button className={btn} variant="outline" disabled={!boxes.length} onClick={undo}><kbd className="mr-1">z</kbd>1つ取り消す</Button>
@@ -200,15 +195,15 @@ export default function LabelPeople() {
         {report && <div className="rounded border bg-muted/40 p-2 text-xs space-y-1">
           <p className="font-semibold">確かめたコマ {report.done}/{report.total}</p>
           <div className="h-1.5 rounded bg-muted"><div className="h-1.5 rounded bg-emerald-600" style={{ width: `${Math.round(report.done / Math.max(1, report.total) * 100)}%` }} /></div>
-          <p>これまで: 審判 {report.referee}・観客 {report.audience}</p>
+          <p>これまで囲んだ人: {report.people}</p>
         </div>}
         <details className="text-xs text-muted-foreground">
           <summary className="cursor-pointer font-semibold">付け方</summary>
           <div className="mt-1 space-y-1">
             <p>審判は必ず囲みます（選手と同じ黒い袴のことが多く、AIが間違えやすい）。</p>
-            <p>観客は、選手のすぐ近く・後ろにいる人や、面をつけて立っている人を囲みます。遠くに座っている観客は囲まなくても大丈夫です。</p>
+            <p>選手のすぐ近く・後ろにいる人や、面をつけて立っている人も囲みます。遠くに座っている観客は囲まなくても大丈夫です。</p>
             <p>半分しか写っていない人も、見えている所を囲みます。誰もいなければ、囲まずに「このコマは終わり」。</p>
-            <p>キー: 3 審判 / 4 観客 / z 取り消し / Enter 終わり / space 前後を見る / ←→ コマ</p>
+            <p>キー: z 取り消し / Enter 終わり / space 前後を見る / ←→ コマ</p>
           </div>
         </details>
         <LabelSubmitAction data={data} />

@@ -4,7 +4,8 @@
 // 座標は動画の幅・高さを1とした割合。
 import type { VideoManifest } from '@/lib/labeling';
 
-export type PeopleRole = 'referee' | 'audience';
+/** other … 選手以外の人（審判か観客か分けない。画面ではこれだけを使う）。referee/audience は前の版の印 */
+export type PeopleRole = 'other' | 'referee' | 'audience';
 export type PeopleBox = { role: PeopleRole; box: { x: number; y: number; w: number; h: number } };
 /** 1コマ分。items にあれば「確かめ終わった」（boxes が空なら、囲む人はいなかった） */
 export type PeopleItem = { t: number; boxes: PeopleBox[] };
@@ -20,7 +21,7 @@ export type PeopleLabels = {
 
 export const PEOPLE_N = 30;                 // 1本の動画で見るコマの数
 export const peopleKey = (t: number) => t.toFixed(3);
-export const ROLE_TEXT: Record<PeopleRole, string> = { referee: '審判', audience: '観客' };
+export const ROLE_TEXT: Record<PeopleRole, string> = { other: '選手以外', referee: '審判', audience: '観客' };
 
 /** 動画全体から、端を避けて等間隔にコマを選ぶ */
 export function buildPeopleTargets(duration: number, n = PEOPLE_N): number[] {
@@ -44,14 +45,13 @@ export function parsePeopleLabels(text: string): PeopleLabels {
   if (d.targets.some((t: unknown) => !finite(t))) throw new Error('印を付けるコマの時刻が正しくありません');
   for (const [k, it] of Object.entries<any>(d.items)) {
     if (!it || !finite(it.t) || peopleKey(it.t) !== k || !Array.isArray(it.boxes)) throw new Error(`${k}秒の印が正しくありません`);
-    if (it.boxes.some((b: any) => (b?.role !== 'referee' && b?.role !== 'audience') || !validPeopleBox(b.box))) throw new Error(`${k}秒の枠が正しくありません`);
+    if (it.boxes.some((b: any) => !['other', 'referee', 'audience'].includes(b?.role) || !validPeopleBox(b.box))) throw new Error(`${k}秒の枠が正しくありません`);
   }
   return { ...d, schema_version: 1 } as PeopleLabels;
 }
 
-/** 集計: 確かめたコマ・審判と観客の枠の数 */
+/** 集計: 確かめたコマ・囲んだ人の数 */
 export function peopleReport(d: PeopleLabels) {
-  let referee = 0, audience = 0;
-  for (const it of Object.values(d.items)) for (const b of it.boxes) { if (b.role === 'referee') referee++; else audience++; }
-  return { total: d.targets.length, done: d.targets.filter((t) => peopleKey(t) in d.items).length, referee, audience };
+  const people = Object.values(d.items).reduce((n, it) => n + it.boxes.length, 0);
+  return { total: d.targets.length, done: d.targets.filter((t) => peopleKey(t) in d.items).length, people };
 }
