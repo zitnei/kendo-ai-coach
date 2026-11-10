@@ -741,6 +741,13 @@ export function checkComplete(label: PositionLabels | StrikeLabels | any): Compl
     if (!targets.length) missing.push('印を付けるコマがありません');
     if (left) missing.push(`竹刀の先が未入力 ${left}件`);
     if (label.partial) missing.push('途中データの印が付いています');
+  } else if (label?.kind === 'people') {
+    // 審判・観客: 選んだコマを全部確かめたか（囲む人がいなくても「確かめた」になる。backend/gt_completeness.py と同じ）
+    const targets = Array.isArray(label.targets) ? label.targets : [];
+    const left = targets.filter((t: number) => !label.items?.[Number(t).toFixed(3)]).length;
+    if (!targets.length) missing.push('印を付けるコマがありません');
+    if (left) missing.push(`審判・観客が未確認 ${left}コマ`);
+    if (label.partial) missing.push('途中データの印が付いています');
   }
   return { complete: missing.length === 0, missing, notes };
 }

@@ -41,6 +41,7 @@ const LabelFix = lazy(() => import('@/pages/LabelFix'));
 const LabelMerge = lazy(() => import('@/pages/LabelMerge'));
 const LabelPositions = lazy(() => import('@/pages/LabelPositions'));
 const LabelShinai = lazy(() => import('@/pages/LabelShinai'));
+const LabelPeople = lazy(() => import('@/pages/LabelPeople'));
 const LabelGuide = lazy(() => import('@/pages/LabelGuide'));
 const LabelTutorial = lazy(() => import('@/pages/LabelTutorial'));
 const GroundTruth = lazy(() => import('@/pages/GroundTruth'));
@@ -141,6 +142,7 @@ const AuthenticatedApp = () => {
           <Route path="/label/merge" element={<LabelMerge />} />
           <Route path="/label/positions" element={<LabelPositions />} />
           <Route path="/label/shinai" element={<LabelShinai />} />
+          <Route path="/label/people" element={<LabelPeople />} />
           <Route path="/label/guide" element={<LabelGuide />} />
           <Route path="/label/tutorial" element={<LabelTutorial />} />
         </Route>

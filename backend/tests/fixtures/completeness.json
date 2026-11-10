@@ -53,5 +53,20 @@
     "name": "shinai_no_targets",
     "label": {"kind":"shinai","targets":[],"items":{}},
     "expected": {"complete":false,"missing":["印を付けるコマがありません"],"notes":[]}
+  },
+  {
+    "name": "people_complete_with_empty_frame",
+    "label": {"kind":"people","targets":[1.5,4.5],"items":{"1.500":{"t":1.5,"boxes":[{"role":"referee","box":{"x":0.1,"y":0.1,"w":0.1,"h":0.5}}]},"4.500":{"t":4.5,"boxes":[]}}},
+    "expected": {"complete":true,"missing":[],"notes":[]}
+  },
+  {
+    "name": "people_missing_one",
+    "label": {"kind":"people","targets":[1.5,4.5,7.5],"items":{"1.500":{"t":1.5,"boxes":[]}}},
+    "expected": {"complete":false,"missing":["審判・観客が未確認 2コマ"],"notes":[]}
+  },
+  {
+    "name": "people_no_targets",
+    "label": {"kind":"people","targets":[],"items":{}},
+    "expected": {"complete":false,"missing":["印を付けるコマがありません"],"notes":[]}
   }
 ]

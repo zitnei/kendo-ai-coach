@@ -1,0 +1,40 @@
+"""審判・観客の印（kind=people）の形の確かめ。"""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from fastapi import HTTPException  # noqa: E402
+import ground_truth  # noqa: E402
+
+MANIFEST = {"sha256": "a" * 64, "bytes": 10, "duration": 30, "width": 640, "height": 360,
+            "avg_fps": None, "fps_source": "unknown", "time_base": "browser_currentTime_sec"}
+
+
+def label(**kw):
+    d = {"kind": "people", "version": 1, "schema_version": 1, "manifest": MANIFEST, "targets": [0.5, 1.5],
+         "items": {"0.500": {"t": 0.5, "boxes": [{"role": "referee", "box": {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.6}}]},
+                   "1.500": {"t": 1.5, "boxes": []}}}
+    d.update(kw)
+    return d
+
+
+class PeopleLabelTest(unittest.TestCase):
+    def test_ok(self):
+        self.assertEqual(ground_truth._validate(label())["sha256"], "a" * 64)
+
+    def test_bad(self):
+        bad = [
+            label(items={"0.500": {"t": 0.5, "boxes": [{"role": "player", "box": {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.6}}]}}),
+            label(items={"0.500": {"t": 0.5, "boxes": [{"role": "referee", "box": {"x": 0.9, "y": 0.1, "w": 0.2, "h": 0.6}}]}}),
+            label(items={"0.400": {"t": 0.5, "boxes": []}}),
+            label(targets=["x"]),
+            label(items=[]),
+        ]
+        for d in bad:
+            with self.assertRaises(HTTPException):
+                ground_truth._validate(d)
+
+
+if __name__ == "__main__":
+    unittest.main()

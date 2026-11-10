@@ -19,7 +19,7 @@ from gt_completeness import check_complete
 
 router = APIRouter(prefix="/api/gt")
 MAX_LABEL_BYTES = 5 * 1024 * 1024
-KINDS = {"positions", "strikes", "tracking", "shinai"}
+KINDS = {"positions", "strikes", "tracking", "shinai", "people"}
 EVAL_DIR = Path(os.environ.get("KENDO_EVAL_DIR", "/root/kendo-eval"))
 MAX_VIDEO_BYTES = 2 * 1024 ** 3
 TOTAL_QUOTA_BYTES = int(float(os.environ.get("KENDO_EVAL_QUOTA_GB", "100")) * 1024 ** 3)
@@ -186,6 +186,23 @@ def _validate(data):
                 raise HTTPException(400, "竹刀の先の印の左右が正しくありません")
             if not item["visible"] and item.get("reason") not in (None, "not_visible", "crossed", "not_player"):
                 raise HTTPException(400, "竹刀が見えない理由が正しくありません")
+    if data["kind"] == "people":
+        # 審判・観客の枠（選手ではない人）。コマごとに囲んだ人の役割と四角
+        if data.get("version") != 1 or not isinstance(data.get("targets"), list) or not isinstance(data.get("items"), dict):
+            raise HTTPException(400, "審判・観客の印の形が正しくありません")
+        num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+        if any(not num(t) for t in data["targets"]):
+            raise HTTPException(400, "審判・観客の印のコマが正しくありません")
+        for key, item in data["items"].items():
+            if not isinstance(item, dict) or not num(item.get("t")) or key != f"{float(item['t']):.3f}" or not isinstance(item.get("boxes"), list):
+                raise HTTPException(400, "審判・観客の印が正しくありません")
+            for b in item["boxes"]:
+                box = (b or {}).get("box") if isinstance(b, dict) else None
+                if not isinstance(b, dict) or b.get("role") not in ("referee", "audience") or not isinstance(box, dict) \
+                        or not all(num(box.get(k)) for k in ("x", "y", "w", "h")) \
+                        or box["x"] < 0 or box["y"] < 0 or box["w"] <= 0 or box["h"] <= 0 \
+                        or box["x"] + box["w"] > 1.001 or box["y"] + box["h"] > 1.001:
+                    raise HTTPException(400, "審判・観客の枠が正しくありません")
     return manifest
 
 
@@ -213,7 +230,7 @@ async def add_label(request: Request, user: dict = Depends(accounts.require_admi
                   data["kind"], labeler, json.dumps(data, ensure_ascii=False), user["id"], now, attempt,
                   int(completeness["complete"]), json.dumps(completeness["missing"], ensure_ascii=False)))
         has_video = c.execute("SELECT 1 FROM gt_videos WHERE sha256=?", (manifest["sha256"].lower(),)).fetchone()
-    if has_video and completeness["complete"] and data["kind"] != "shinai":
+    if has_video and completeness["complete"] and data["kind"] not in ("shinai", "people"):
         import gt_worker
         gt_worker.enqueue(manifest["sha256"].lower())
     return {"id": iid, "ok": True, "attempt": attempt, **completeness}
