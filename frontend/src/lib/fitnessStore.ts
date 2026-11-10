@@ -99,7 +99,7 @@ export function clearFitness(): void {
  * 「新体力テスト 記録シート」。GAS と同じページをアプリの場所に置いたもの（frontend/public/karada.html）。
  * GAS のURLは Google に2つ以上ログインしていると開けないため、こちらを使う。
  * 送ると剣道AIコーチのサーバーに残り（選手管理に名前で出る）、記録用スプレッドシートにも1行書かれる。
- * 元のGAS: https://script.google.com/macros/s/AKfycbxlWQI11ix7f-RrPbLP0GsF2arTxUzBR9eoYjSFRz5oOmB2-NSrwfJoWcCue2mXSMAi/exec
+ * 元のGAS: https://script.google.com/a/macros/be-colorful.school/s/AKfycbyotvCxd3SoRdHtJCN6ANgerm4WKF3VqVrla2_U4NoyW85YH3Ae7DTca1NBDCoGGXTTtA/exec
  */
 export const FITNESS_GAS_URL = '/karada.html';
 
