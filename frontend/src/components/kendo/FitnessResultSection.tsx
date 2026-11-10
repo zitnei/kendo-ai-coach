@@ -52,6 +52,7 @@ export default function FitnessResultSection(
           <h3 className="text-sm font-medium opacity-90">体力（新体力テスト）</h3>
           <p className="text-xs opacity-75">
             文部科学省 新体力テスト実施要項（{fitness.bandLabel}）・{fitness.age}歳・{fitness.sex === 'male' ? '男子' : '女子'}
+            {fitness.heightCm != null ? `・身長 ${fitness.heightCm}cm` : ''}
             {measuredOn ? `・${measuredOn} 測定` : ''}
           </p>
         </div>

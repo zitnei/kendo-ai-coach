@@ -8,7 +8,7 @@ import { Activity, Check, ChevronDown, ChevronUp, ExternalLink, Loader2, X } fro
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
-  BAND_LABEL, ITEM_DEFS, bandForAge, cardioChoices, formatRecord, itemsFor,
+  BAND_LABEL, ITEM_DEFS, bandForAge, cardioChoices, formatRecord, itemsFor, validHeight,
   type CardioChoice, type ItemKey, type Sex,
 } from '@/lib/fitnessTest';
 import {
@@ -61,6 +61,7 @@ export default function FitnessTestCard({ onChange, playerName }: {
   const [age, setAge] = useState<string>(saved ? String(saved.age) : pre?.age ? String(pre.age) : '');
   const [cardio, setCardio] = useState<CardioChoice>(saved?.cardio ?? 'shuttle');
   const [measuredOn, setMeasuredOn] = useState(saved?.measuredOn ?? '');
+  const [height, setHeight] = useState(saved?.heightCm != null ? String(saved.heightCm) : '');
   const [name, setName] = useState(saved?.name ?? pre?.name ?? '');
   const [raw, setRaw] = useState<FitnessRaw>(saved?.raw ?? EMPTY_RAW);
   const [current, setCurrent] = useState<FitnessEntry | null>(saved);
@@ -74,7 +75,7 @@ export default function FitnessTestCard({ onChange, playerName }: {
   const cardioNow: CardioChoice = choices.includes(cardio) ? cardio : (choices[0] ?? 'shuttle');
 
   const draft: FitnessEntry | null = band
-    ? { name: name.trim() || undefined, sex, age: Math.floor(ageNum), cardio: cardioNow, measuredOn: measuredOn || undefined, raw, savedAt: '' }
+    ? { name: name.trim() || undefined, sex, age: Math.floor(ageNum), cardio: cardioNow, measuredOn: measuredOn || undefined, heightCm: validHeight(height), raw, savedAt: '' }
     : null;
   const result = evaluateEntry(draft);
   const savedResult = evaluateEntry(current);
@@ -104,6 +105,7 @@ export default function FitnessTestCard({ onChange, playerName }: {
       setSex(e.sex);
       setAge(String(e.age));
       setCardio(e.cardio);
+      setHeight(e.heightCm != null ? String(e.heightCm) : '');
       setRaw(e.raw);
       onChange?.(e);
       setCode('');
@@ -197,6 +199,10 @@ export default function FitnessTestCard({ onChange, playerName }: {
             </div>
             <label className="text-xs text-stone-600">測定日
               <Input type="date" value={measuredOn} onChange={(e) => setMeasuredOn(e.target.value)} className="h-9 mt-0.5 text-sm" />
+            </label>
+            <label className="text-xs text-stone-600">身長（cm）
+              <Input type="number" inputMode="decimal" min={80} max={220} step={0.1} value={height}
+                     onChange={(e) => setHeight(e.target.value)} className="h-9 mt-0.5 text-sm" placeholder="任意 例 152.5" />
             </label>
           </div>
 
