@@ -53,15 +53,23 @@ export default function LabelStrikes() {
     try { localStorage.setItem('label-strikes:quick-questions', String(quickEnabled)); } catch { /* 保存できない環境では既定値を使う */ }
   }, [quickEnabled]);
 
+  // 印のあとに聞く質問の数。ふだんは「技だけ」（1打突1問で速い）。くわしく付けたい人だけ「全部」（11問）
+  const [questionSet, setQuestionSet] = useState<'tech' | 'all'>(() => {
+    try { return localStorage.getItem('label-strikes:question-set') === 'all' ? 'all' : 'tech'; } catch { return 'tech'; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('label-strikes:question-set', questionSet); } catch { /* 保存できない環境では既定値を使う */ }
+  }, [questionSet]);
   const openQuickQuestions = useCallback((m: StrikeMark) => {
     if (!quickEnabled) return;
     setQuickFields([
       ...(!m.attacker ? ['attacker' as const] : []),
-      'tech', 'part_side', 'waza', 'cat', 'center', 'chance', 'contact', 'ippon', 'timing', 'defense', 'zanshin',
+      ...(questionSet === 'tech' ? ['tech' as const]
+        : ['tech', 'part_side', 'waza', 'cat', 'center', 'chance', 'contact', 'ippon', 'timing', 'defense', 'zanshin'] as DetailField[]),
     ]);
     setQuickIndex(0);
     setQuickCollapsed(false);
-  }, [quickEnabled]);
+  }, [quickEnabled, questionSet]);
 
   const closeQuickQuestions = useCallback((resume = false) => {
     setQuickIndex(quickFields.length);
@@ -164,7 +172,7 @@ export default function LabelStrikes() {
     setData({ ...data, marks });
     added.current = added.current.map((x) => (x === sel ? nm : x));
     setSel(nm);
-    const empty = REVIEW_FIELDS.filter((f) => nm[f] == null);
+    const empty = REVIEW_FIELDS.filter((f) => nm[f] == null && (questionSet === 'all' || f === 'tech'));
     if (quickEnabled && empty.length) {
       setQuickFields(empty); setQuickIndex(0); setQuickCollapsed(false);
       pendingReview.current = nm.t;
@@ -555,7 +563,14 @@ export default function LabelStrikes() {
         </main>
 
         <aside className="space-y-2 text-sm lg:sticky lg:top-3 lg:max-h-[calc(100vh-1.5rem)] lg:overflow-y-auto lg:pr-1">
-          <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={quickEnabled} onChange={(e) => { setQuickEnabled(e.target.checked); if (!e.target.checked && quickOpen) closeQuickQuestions(); }} />印のあとに質問を出す</label>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={quickEnabled} onChange={(e) => { setQuickEnabled(e.target.checked); if (!e.target.checked && quickOpen) closeQuickQuestions(); }} />印のあとに質問を出す</label>
+            {quickEnabled && <label className="flex items-center gap-1">聞くこと
+              <select className="rounded border bg-background px-1 py-0.5" value={questionSet} onChange={(e) => setQuestionSet(e.target.value === 'all' ? 'all' : 'tech')}>
+                <option value="tech">技だけ（1問・おすすめ）</option>
+                <option value="all">全部（11問・くわしく）</option>
+              </select></label>}
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <Button disabled={quickOpen} className="h-12 text-base font-semibold" style={{ background: '#9a6700' }} onClick={() => positions ? choosePerson('p1') : mark('L')}>
               {strikeLabel('p1')}
