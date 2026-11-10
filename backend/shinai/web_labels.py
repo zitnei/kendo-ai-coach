@@ -96,6 +96,8 @@ def do_import(args):
         for it in (d.get('items') or {}).values():
             x = {'video': video, 'labeler': d.get('labeler'), 'time': float(it['t']), 'player': int(it['player']),
                  'visible': bool(it.get('visible'))}
+            if it.get('side') in ('L', 'R'):
+                x['side'] = it['side']          # 押したときに画面の左の選手か右の選手か
             if x['visible']:
                 x['tip'] = [it['tip']['x'] * W, it['tip']['y'] * H]
                 x['hand'] = [it['hand']['x'] * W, it['hand']['y'] * H]
