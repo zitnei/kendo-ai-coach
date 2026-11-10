@@ -22,7 +22,7 @@ import {
 import type { Mental12Answer } from '@/lib/mental12';
 
 import {
-  loadKokoro52, clearKokoro52, saveKokoro52, onKokoro52Saved,
+  loadKokoro52, clearKokoro52, saveKokoro52, onKokoro52Saved, mental12FromKokoro,
   KOKORO_CHECK_PAGE, KOKORO_GAS_URL, fetchByCode, onIntakeCode,
   type Kokoro52Answer,
 } from '@/lib/kokoro52';
@@ -83,6 +83,8 @@ export default function MentalCheckCard({ onChange, onKokoro, playerName, flow }
   // 心の自己チェック（52問）で「送る」が押されたら、ここで受け取る
   useEffect(() => onKokoro52Saved((a) => {
     setKokoro(a);
+    const m12 = mental12FromKokoro(a);
+    if (m12) { setAnswer(m12); saveMental12(m12); onChangeRef.current?.(m12); }
     toast({
       title: `${a.name} の回答を受け取りました`,
       description: `52問・合計 ${a.total} 点（0〜100に直すと ${a.pct}）`,
@@ -99,6 +101,8 @@ export default function MentalCheckCard({ onChange, onKokoro, playerName, flow }
       saveKokoro52(r.mental);
       setKokoro(r.mental);
       onKokoro?.(r.mental);
+      const m12 = mental12FromKokoro(r.mental);
+      if (m12) apply(m12);
       setCode('');
       toast({
         title: `${r.mental.name} の回答を取り込みました`,

@@ -366,7 +366,7 @@ footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color
 <!-- ============ 5. 送る ============ -->
 <section id="send">
   <div class="sec-head"><span class="sec-num">5</span><h2>送る</h2></div>
-  <p class="sec-sub">52問すべてに答えて名前を入れると送れます。</p>
+  <p class="sec-sub">52問すべてに答えて名前を入れ、送るを押すと12項目の自己評価が出ます。それにも答えると送れます。</p>
   <div class="cta">
     <div class="send-body">
       <strong>剣道AIコーチに送る</strong>
@@ -374,11 +374,20 @@ footer{border-top:1px solid var(--rule); padding-top:18px; font-size:12px; color
       <label class="note-label" for="memo">いま気になっていること（任意）
         <textarea id="memo" rows="2" placeholder="例）試合の前に体がかたくなります"></textarea>
       </label>
+      <div id="self12" style="display:none">
+        <p class="fig-cap" style="margin:18px 0 6px">12項目の自己評価</p>
+        <p style="margin:0 0 10px;font-size:13px;line-height:1.7">
+          52問とは別に、いまの自分にどれくらいあてはまるかを
+          <b>1（あてはまらない）〜5（とてもあてはまる）</b>で選んでください。12項目すべてに答えると送れます。
+        </p>
+        <div class="qsheet" id="self12Sheet"></div>
+        <p id="self12Count" style="margin:8px 0 0;font-size:13px">選んだ数 0 / 12</p>
+      </div>
       <p id="sendMsg" class="send-msg" role="status" aria-live="polite"></p>
       <div id="gasResult" style="display:none;margin-top:12px">
         <p style="margin:0 0 6px">受検コード：<b id="gasCode" style="font-size:1.4em;letter-spacing:.08em"></b></p>
         <p style="margin:0 0 10px;font-size:.9em;color:#555">
-          この結果は、剣道AIコーチの「選手管理」に名前で自動的に出ます（コードは控えです）。<br>アップロード画面を別のタブで開いていれば、そちらにも自動で取り込まれます。
+          この結果は、剣道AIコーチの「選手管理」に名前で自動的に出ます（コードは控えです）。
         </p>
         <div id="gasComments"></div>
       </div>
@@ -686,7 +695,10 @@ function buildFacts(r){
       いちばん高い領域: r.high ? { 領域: r.high.name, 点: r.high.score, 満点: r.high.max, 百分率: r.high.pct } : null,
       いちばん低い領域: r.low ? { 領域: r.low.name, 点: r.low.score, 満点: r.low.max, 百分率: r.low.pct } : null,
       いちばん低い質問: r.lowQ ? { 質問: r.lowQ.text, 領域: r.lowQ.area, 点: r.lowQ.v, 満点: 5 } : null,
-      注意: "全国平均や合格の基準はない。点はこのシートの中だけの目安（1問1〜5点、合計52〜260点、百分率は0〜100）"
+      注意: "全国平均や合格の基準はない。点はこのシートの中だけの目安（1問1〜5点、合計52〜260点、百分率は0〜100）",
+      本人の12項目の自己評価: SELF12.filter(function(it){ return self12[it.key]; }).map(function(it){
+        return { 項目: it.name, 点: self12[it.key], 満点: 5 };
+      })
     },
     技: "未入力（骨格分析の点数なし）",
     体: "未入力（新体力テストの記録なし）"
@@ -699,6 +711,49 @@ function say(msg, ok){
   el.textContent = msg;
   el.className = "send-msg " + (ok ? "ok" : "ng");
 }
+/* ===== 12項目の自己評価（送るを押すと出る） =====
+   key はアプリの「メンタル12要素」と同じ。1〜5で答え、アプリでは0〜100に直して使う */
+var SELF12 = [
+  { key:"nintai",   name:"忍耐力",           mean:"苦しい場面でも粘り強く取り組む力" },
+  { key:"toso",     name:"闘争心",           mean:"相手に立ち向かい、積極的に戦おうとする気持ち" },
+  { key:"jitsugen", name:"自己実現意欲",     mean:"自分の目標に向けて成長したい気持ち" },
+  { key:"shori",    name:"勝利意欲",         mean:"試合に勝ちたいという気持ち" },
+  { key:"control",  name:"自己コントロール力", mean:"感情や行動を調整する力" },
+  { key:"relax",    name:"リラックス力",     mean:"緊張をやわらげ、落ち着く力" },
+  { key:"shuchu",   name:"集中力",           mean:"必要なことに注意を向け続ける力" },
+  { key:"jishin",   name:"自信",             mean:"自分の力や稽古の成果を信じる気持ち" },
+  { key:"ketsudan", name:"決断力",           mean:"迷いすぎず、行動を決める力" },
+  { key:"yosoku",   name:"予測力",           mean:"相手の動きや次の展開を予想する力" },
+  { key:"handan",   name:"判断力",           mean:"状況を見て、適切な行動を選ぶ力" },
+  { key:"kyocho",   name:"協調性",           mean:"仲間や指導者と協力する力" }
+];
+var self12 = {};
+var self12Shown = false;
+
+function buildSelf12(){
+  var h = "";
+  SELF12.forEach(function(it, i){
+    h += '<div class="qrow" id="s'+i+'">'
+       +   '<div class="qno">'+(i+1)+"</div>"
+       +   '<div class="qtext"><b>'+esc(it.name)+'</b><br><span style="font-size:13px;color:#7c8496">'+esc(it.mean)+"</span></div>"
+       +   '<div class="opts">'
+       +     [1,2,3,4,5].map(function(v){
+               return '<label><input type="radio" name="s_'+it.key+'" value="'+v+'"><span>'+v+"</span></label>";
+             }).join("")
+       +   "</div></div>";
+  });
+  $("self12Sheet").innerHTML = h;
+  SELF12.forEach(function(it, i){
+    Array.prototype.forEach.call(document.getElementsByName("s_"+it.key), function(el){
+      el.addEventListener("change", function(){
+        self12[it.key] = Number(el.value);
+        $("s"+i).className = "qrow answered";
+        $("self12Count").textContent = "選んだ数 " + Object.keys(self12).length + " / 12";
+      });
+    });
+  });
+}
+
 function onSend(){
   var name = $("name").value.trim();
   var r = compute();
@@ -709,6 +764,22 @@ function onSend(){
     say("まだ答えていない質問があります：" + miss.slice(0,8).join("・") + (miss.length>8 ? " ほか" : "") + " 番", false);
     return;
   }
+  // 1回目は12項目を出すだけ。全部選んでからもう一度押すと送る
+  if(!self12Shown){
+    buildSelf12();
+    $("self12").style.display = "block";
+    self12Shown = true;
+    $("btnSend").textContent = "この内容で送る";
+    say("あと12項目です。1〜5で選んでから、もう一度ボタンを押してください。", true);
+    $("self12").scrollIntoView({behavior:"smooth", block:"start"});
+    return;
+  }
+  var notYet = SELF12.filter(function(it){ return !self12[it.key]; });
+  if(notYet.length){
+    say("12項目のうち、まだ選んでいないものがあります：" + notYet.map(function(it){ return it.name; }).join("・"), false);
+    $("self12").scrollIntoView({behavior:"smooth", block:"start"});
+    return;
+  }
   var rec = {
     method: "kokoro52",
     name: name,
@@ -717,6 +788,7 @@ function onSend(){
       return { key:a.key, name:a.name, score:a.score, max:a.max, pct:a.pct, level:levelOf(a.pct) };
     }),
     answers: answers.slice(),
+    self12: JSON.parse(JSON.stringify(self12)),
     note: $("memo").value.trim(),
     at: new Date().toISOString()
   };
@@ -800,10 +872,6 @@ window.showResult = function(res, name){
           var res = (b && b.ok && b.code)
             ? {ok:true, code:b.code, comments:b.comments || {}}
             : {ok:false, error:(b && b.error) || "本体に保存できませんでした。"};
-          if(res.ok){
-            // 開いているアップロード画面へ受検コードを知らせる（同じサイトの別タブなら自動で取り込まれる）
-            try{ localStorage.setItem("kendo_intake_code", JSON.stringify({code: res.code, kind: KIND, at: Date.now()})); }catch(e){}
-          }
           if(res.ok && SHEET){
             // 記録用スプレッドシートへは受検コードだけ知らせる（GAS がサーバーから本物の結果を取り出して書く）
             try{
@@ -821,21 +889,6 @@ window.showResult = function(res, name){
   window.google = {script: {run: runner(null, null)}};
 })();
 
-})();
-</script>
-<script>
-/* アプリの手順の最初に入れた選手名・年齢・性別を、空いている欄に先に入れる */
-(function(){
-  try{
-    var p = JSON.parse(localStorage.getItem('kendo_intake_prefill') || 'null');
-    if(!p || !p.name) return;
-    var n = document.getElementById('name');
-    if(n && !n.value){ n.value = p.name; n.dispatchEvent(new Event('input', {bubbles:true})); }
-    var s = document.getElementById('sex');
-    if(s && p.sex){ s.value = p.sex; s.dispatchEvent(new Event('change', {bubbles:true})); }
-    var a = document.getElementById('age');
-    if(a && p.age){ a.value = p.age; a.dispatchEvent(new Event('input', {bubbles:true})); }
-  }catch(e){}
 })();
 </script>
 </body>

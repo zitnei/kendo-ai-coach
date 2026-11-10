@@ -10,9 +10,9 @@ import type { Player } from './types';
 import { authorizationHeaders, handleAuthExpired } from './api';
 import { savePlayer, listPlayers } from './store';
 import { isDemoId } from './demoSeed';
-import { saveKokoro52, clearKokoro52, type Kokoro52Answer } from './kokoro52';
+import { saveKokoro52, clearKokoro52, mental12FromKokoro, type Kokoro52Answer } from './kokoro52';
 import { entryFromGas, saveFitness, clearFitness } from './fitnessStore';
-import { clearMental12 } from './mental12';
+import { clearMental12, saveMental12 } from './mental12';
 
 const BACKEND: string =
   (import.meta as any).env?.VITE_COMMENT_BACKEND
@@ -133,6 +133,9 @@ export function prepareUploadFor(name: string, ip: IntakePlayer | null, playerId
   clearMental12();
   const m = ip?.mental?.data;
   if (isKokoro(m)) saveKokoro52(m); else clearKokoro52();
+  // 52問のシートで12項目にも答えていれば、メンタル12要素として使う
+  const m12 = isKokoro(m) ? mental12FromKokoro(m) : null;
+  if (m12) saveMental12(m12);
   const f = ip?.fitness?.data ? entryFromGas(ip.fitness.data) : null;
   if (f) saveFitness(f); else clearFitness();
   try { sessionStorage.setItem(CURRENT_KEY, JSON.stringify({ id: playerId || undefined, name })); } catch { /* 名前の表示が出ないだけ */ }

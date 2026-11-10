@@ -9,6 +9,7 @@
 //   合計の百分率を、心技体の「心」の点（0〜100）として使う。
 
 import { authorizationHeaders, handleAuthExpired } from './api';
+import { MENTAL12_DEF, type Mental12Answer } from './mental12';
 
 const KEY = 'kendo_kokoro52';
 
@@ -87,8 +88,32 @@ export interface Kokoro52Answer {
   pct: number;        // 0〜100
   areas: Kokoro52Area[];
   answers?: number[]; // 52問の答え（1〜5）
+  /** 送る前に答える12項目の自己評価（key → 1〜5）。key はメンタル12要素と同じ */
+  self12?: Record<string, number>;
   note?: string;
   at?: string;
+}
+
+/**
+ * 52問のシートで答えた12項目（1〜5）を、メンタル12要素の答え（0〜100）に直す。
+ * 5→100・4→75・3→50・2→25・1→0（Googleフォームの取り込みと同じ）。無ければ null。
+ */
+export function mental12FromKokoro(a: Kokoro52Answer | null | undefined): Mental12Answer | null {
+  const s = a?.self12;
+  if (!a || !s || typeof s !== 'object') return null;
+  const values: Record<string, number> = {};
+  for (const d of MENTAL12_DEF) {
+    const v = Number(s[d.key]);
+    if (v >= 1 && v <= 5) values[d.key] = Math.round((v - 1) * 25);
+  }
+  if (!Object.keys(values).length) return null;
+  return {
+    name: a.name,
+    values,
+    note: a.note || undefined,
+    savedAt: a.at || new Date().toISOString(),
+    method: 'simple12',
+  };
 }
 
 function isAnswer(x: unknown): x is Kokoro52Answer {
