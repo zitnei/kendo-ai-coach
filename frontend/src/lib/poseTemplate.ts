@@ -177,7 +177,11 @@ export function compareToTemplate(frames, t) {
     `（あなた ${Math.round(s)}° / お手本 ${Math.round(tv)}°）`
   );
 
-  return { overall, poses, tips, source: { technique: t.technique || '', master: t.master || '' } };
+  // diffs: 違いが大きい順の上位3つ（pose=構え/振りかぶり/打突, j=関節, d=あなた−お手本 の角度）
+  return {
+    overall, poses, tips, diffs: diffs.slice(0, 3),
+    source: { technique: t.technique || '', master: t.master || '' },
+  };
 }
 
 // テンプレが8段（八段・範士）お手本由来か（buildTemplate の master に grade を入れている）
