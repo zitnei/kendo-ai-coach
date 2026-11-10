@@ -166,3 +166,57 @@ export function findKengoByTeaching(teaching: { text?: string; source?: string }
   if (hit) return KENGO.find((k) => k.id === hit[1]) || null;
   return null;
 }
+
+// ---- 教えが「何の古文書か」を分かるようにする -------------------------------------
+// 出典の書き方（'五輪書・水之巻'・'柳生宗矩『兵法家伝書』' など）から、書名・巻・読み方・説明を出す。
+// 説明は史実を自分たちの言葉でまとめたもの（本文の転載ではない）。
+const BOOK_INFO: { key: string; book: string; reading: string; about: string; kind: '書物' | '流派の教え' }[] = [
+  { key: '五輪書', book: '五輪書', reading: 'ごりんのしょ', kind: '書物',
+    about: '宮本武蔵が晩年（1645年ごろ）に書いた兵法の書。地・水・火・風・空の5つの巻でできている。' },
+  { key: '独行道', book: '独行道', reading: 'どっこうどう', kind: '書物',
+    about: '宮本武蔵が亡くなる直前（1645年）に書いた、自分をいましめる21か条。' },
+  { key: '兵法家伝書', book: '兵法家伝書', reading: 'へいほうかでんしょ', kind: '書物',
+    about: '柳生宗矩が1632年に書いた、柳生新陰流の教えの書。' },
+  { key: '卜伝百首', book: '卜伝百首', reading: 'ぼくでんひゃくしゅ', kind: '書物',
+    about: '塚原卜伝の教えとして伝わる、剣の心得を詠んだ和歌の集まり。' },
+  { key: '新陰流', book: '新陰流', reading: 'しんかげりゅう', kind: '流派の教え',
+    about: '上泉信綱が始めた剣の流派。その流派の教えとして伝わる言葉。' },
+  { key: '一刀流', book: '一刀流', reading: 'いっとうりゅう', kind: '流派の教え',
+    about: '伊東一刀斎が始めた剣の流派。その流派の教えとして伝わる言葉。' },
+];
+
+export interface TeachingSourceInfo {
+  book: string;          // 書名（または流派名）
+  reading: string;       // 読み方
+  part: string | null;   // 巻（五輪書の「水之巻」など）
+  kind: '書物' | '流派の教え';
+  about: string;
+  author: string | null; // 書いた人（伝わる人）
+  years: string | null;
+  link: { label: string; url: string } | null;  // 原文または解説へのリンク
+}
+
+export function teachingSource(teaching: { text?: string; source?: string } | null | undefined): TeachingSourceInfo | null {
+  if (!teaching?.source) return null;
+  const src = teaching.source;
+  const info = BOOK_INFO.find((b) => src.includes(b.key));
+  const kengo = findKengoByTeaching(teaching);
+  const part = /・(.+之巻)/.exec(src)?.[1] ?? null;
+  const links = (kengo?.links || []) as { label: string; url: string; kind?: string }[];
+  const name = info?.book ?? src;
+  const link = links.find((l) => l.kind === 'aozora' && l.label.includes(name))
+    || links.find((l) => l.label.includes(name))
+    // 書名に合うリンクが無ければ、作者のページ（別の本の全文などは出さない）
+    || (kengo ? links.find((l) => l.label.includes(kengo.name)) : undefined)
+    || null;
+  return {
+    book: name,
+    reading: info?.reading ?? '',
+    part,
+    kind: info?.kind ?? '書物',
+    about: info?.about ?? '',
+    author: kengo?.name ?? null,
+    years: kengo?.years ?? null,
+    link: link ? { label: link.label, url: link.url } : null,
+  };
+}

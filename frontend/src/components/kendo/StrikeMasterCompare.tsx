@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Award, ExternalLink, Loader2, ScrollText, Sparkles } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import VideoThumbnail from '@/components/kendo/VideoThumbnail';
+import TeachingSource from '@/components/kendo/TeachingSource';
 import { EIGHTDAN_FALLBACK } from '@/lib/referenceLinks';
 import { fetchAiCommentsCached } from '@/lib/aiComment';
 import {
@@ -15,6 +16,13 @@ import type { StrikeEvent } from '@/lib/matchEvents';
 import type { Frame } from '@/lib/types';
 
 const POSE_JP = { kamae: '構え', furikaburi: '振りかぶり', uchi: '打突' } as const;
+// 古文書を選んだ理由（いちばん違いが大きかったところ）
+const REASON: Record<string, string> = {
+  構え: '打つ前の構えが、お手本といちばん違ったため',
+  足さばき: '足（膝）の使い方が、お手本といちばん違ったため',
+  可動域: '振りかぶりが、お手本といちばん違ったため',
+  打突: '打った瞬間の形が、お手本といちばん違ったため',
+};
 
 // お手本の一覧は画面を開いている間に1回だけ取る（打突を開くたびに取らない）
 let refsPromise: Promise<ReferenceVideoRow[]> | null = null;
@@ -38,7 +46,7 @@ export default function StrikeMasterCompare({ analysisId, event, frames, fps }: 
 
   const ref = useMemo(() => (refs ? pickReference(refs, event.tech) : null), [refs, event.tech]);
   const cmp = useMemo(() => compareStrike(frames, event, fps, templateForReference(ref)), [frames, event, fps, ref]);
-  const { teaching } = useMemo(() => pickTeachingForStrike(cmp, `${analysisId}:${event.id}`), [cmp, analysisId, event.id]);
+  const { teaching, focus } = useMemo(() => pickTeachingForStrike(cmp, `${analysisId}:${event.id}`), [cmp, analysisId, event.id]);
 
   const askAi = async () => {
     setAi({ state: 'loading' });
@@ -89,10 +97,10 @@ export default function StrikeMasterCompare({ analysisId, event, frames, fps }: 
       {/* 古文書 */}
       {teaching && (
         <div className="rounded-md bg-[#14233b] p-2 text-[#ece3d0]">
-          <p className="flex items-center gap-1 text-[10px] tracking-wider text-[#e9c87a]"><ScrollText className="h-3 w-3" />古文書の教え</p>
-          <p className="font-heading text-sm text-white">「{teaching.text}」</p>
+          <p className="mb-1 flex items-center gap-1 text-[10px] tracking-wider text-[#e9c87a]"><ScrollText className="h-3 w-3" />古文書の教え</p>
+          <TeachingSource teaching={teaching} reason={cmp ? REASON[focus] : '打突についての教えとして（骨格では比べられなかったため）'} />
+          <p className="mt-1.5 font-heading text-sm text-white">「{teaching.text}」</p>
           <p className="text-[#c2cad8]">{teaching.modern}</p>
-          <p className="text-[10px] text-stone-400">出典: {teaching.source}</p>
         </div>
       )}
 

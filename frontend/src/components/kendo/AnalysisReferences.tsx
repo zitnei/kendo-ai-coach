@@ -4,6 +4,7 @@ import { base44 } from '@/api/base44Client';
 import VideoThumbnail from '@/components/kendo/VideoThumbnail';
 import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
 import SlideDeckViewer from '@/components/kendo/SlideDeckViewer';
+import TeachingSource from '@/components/kendo/TeachingSource';
 import { findKengoByTeaching } from '@/lib/kengoData';
 import { EIGHTDAN_FALLBACK, AJKF_CHANNEL } from '@/lib/referenceLinks';
 import type { Analysis, Teaching, Frame } from '@/lib/types';
@@ -133,12 +134,8 @@ export default function AnalysisReferences({ analysis, teaching, scienceRef, vid
           </div>
           {teaching ? (
             <>
-              {kengo && (
-                <p className="text-sm text-white font-medium">
-                  {kengo.name}
-                  <span className="ml-1.5 text-[10px] text-stone-400">{kengo.epithet}</span>
-                </p>
-              )}
+              <TeachingSource teaching={teaching} />
+              {kengo && <p className="text-[10px] text-stone-400">{kengo.name}: {kengo.epithet}</p>}
               <p className="font-heading text-base leading-relaxed text-white">「{teaching.text}」</p>
               <p className="text-[11px] leading-relaxed text-[#c2cad8]">{teaching.modern}</p>
               <div className="pt-1 text-[10px] text-stone-400">
