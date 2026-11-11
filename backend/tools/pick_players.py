@@ -12,6 +12,7 @@
 
 操作:
     左クリック  選手①→選手② の順に、体の中心あたりを1回ずつ
+                （自分だけを追うときは、選手①だけクリックして Enter）
     space       再生 / 一時停止（二人が見やすいコマを探す）
     , / .       1コマ戻る / 進む      j / l  1秒 戻る / 進む（J / L で5秒）
     u           クリックをやり直す
@@ -111,7 +112,7 @@ def main():
 
         head = '%6.2fs   %s   %s' % (
             vf / vfps,
-            'click PLAYER 1' if not clicks else ('click PLAYER 2' if len(clicks) == 1
+            'click PLAYER 1 (you)' if not clicks else ('click PLAYER 2, or Enter = only you' if len(clicks) == 1
                                                  else 'press Enter to save'),
             'PLAY' if playing else 'PAUSE')
         cv2.putText(view, head, (14, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (0, 0, 0), 5, cv2.LINE_AA)
@@ -125,9 +126,9 @@ def main():
             cap.release(); cv2.destroyAllWindows()
             return
         elif key in (13, 10):                       # Enter
-            if len(clicks) == 2:
+            if len(clicks) in (1, 2):               # 1人だけ＝自分だけを追う（試し用）
                 break
-            print('選手を2人クリックしてから Enter を押してください')
+            print('選手を1人（自分だけ）か2人クリックしてから Enter を押してください')
         elif key == ord('u'):
             clicks.clear()
         elif key == ord(' '):
