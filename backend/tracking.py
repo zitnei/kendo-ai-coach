@@ -1215,6 +1215,7 @@ MEN_SKIN_MAX = 0.15      # 実測: 面をつけた選手は0.00〜0.07、素顔�
 # 面での絞り込みが使えるのは、絞った後も2人そろうフレームが十分あるときだけ。
 # 面をつけない稽古（素振り・形）の動画では絞らずに従来どおり扱う。
 MEN_FILTER_MIN_RATIO = 0.20
+MEN_REL_H_MIN = 0.45       # そのコマの最大の面の人物に対して、これより小さい人物は候補にしない
 PAIR_DIST_MAX = 0.42       # 対戦している2人の画面上の距離の上限（実測95%点 0.371）
 PAIR_SIZE_MIN = 0.5        # 同じ試合の2人なら、大きさ（＝カメラからの距離）がそろう
 GLOBAL_SKIP_PENALTY = 0.05
@@ -1276,6 +1277,12 @@ def _men_candidates(assignments):
     for frame in assignments:
         m = [(tid, det) for tid, det in frame.items() if _is_men(det)]
         m.sort(key=lambda t: -t[1]["h"])
+        # そのコマでいちばん大きく写る面の人物に比べて、ずっと小さい人物（客席の観客など）は外す。
+        # 客席の観客はじっと座っているので軌跡がきれいに続き、踏み込みで大きく動く選手より
+        # 「自然な2人」として選ばれてしまう（実測: 2005年の団体戦の中継映像で、①②とも客席に乗っていた）
+        if m:
+            hmax = m[0][1]["h"]
+            m = [t for t in m if t[1]["h"] >= MEN_REL_H_MIN * hmax]
         men.append(m[:5])              # 手前の5人まで見れば足りる
     pairs = sum(1 for m in men if len(m) >= 2)
     if pairs >= len(assignments) * MEN_FILTER_MIN_RATIO:
