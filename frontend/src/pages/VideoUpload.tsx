@@ -22,7 +22,7 @@ import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
 import SkeletonCoverageLine from '@/components/kendo/SkeletonCoverageLine';
 import { extractPose } from '@/lib/poseBackend';
 import { analyzeBothPlayers } from '@/lib/skeletonAnalysis';
-import { applyPick, opponentModeFor, opponentPositionOnly, type PickMode, type PickPoint } from '@/lib/playerPick';
+import { applyPick, opponentModeFor, opponentPositionOnly, orderByTap, type PickMode, type PickPoint } from '@/lib/playerPick';
 import PlayerPickPanel from '@/components/kendo/PlayerPickPanel';
 import { loadMental12 } from '@/lib/mental12';
 import type { Mental12Answer } from '@/lib/mental12';
@@ -256,7 +256,7 @@ export default function VideoUpload() {
             onProgress: (p) => setAnalyzeStatus(`(${i + 1}/${videos.length}) 骨格抽出中... ${p}%`),
           });
           // 自分だけのときは、相手を位置（腰）だけにする（ブラウザで骨格を出したときも同じにする）
-          if (opponentModeFor(tg || [], pickMode, pickConsent) === 'position') opponentPositionOnly(frames);
+          if (opponentModeFor(tg || [], pickMode, pickConsent) === 'position') opponentPositionOnly(orderByTap(frames, (tg || [])[0]));
           setSkeletonData((prev) => ({ ...prev, [video.id]: frames }));
           if ((frames as any).truncated) {
             toast({

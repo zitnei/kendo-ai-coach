@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Loader2, CheckCircle, AlertCircle } from 'lucide-react';
 import { extractPose } from '@/lib/poseBackend';
-import { opponentPositionOnly } from '@/lib/playerPick';
+import { opponentPositionOnly, orderByTap } from '@/lib/playerPick';
 
 // 経過時間と進捗から残り時間を見積もる。
 // 序盤は1コマあたりの時間が安定せず、当てにならない見積もりを出すと不安にさせるので
@@ -45,7 +45,7 @@ export default function PoseExtractor({ videoUrl, file, onComplete, buttonLabel 
         onProgress: setProgress,
       });
       // 自分だけのときは、相手を位置（腰）だけにする
-      if (opponent === 'position') opponentPositionOnly(frames);
+      if (opponent === 'position') opponentPositionOnly(orderByTap(frames, (targets || [])[0]));
       setStatus('done');
       setProgress(100);
       if (onComplete) onComplete(frames);

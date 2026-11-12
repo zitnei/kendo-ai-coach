@@ -59,3 +59,47 @@ export function opponentPositionOnly<T>(frames: T[]): T[] {
 export function isPositionOnly(pose: any): boolean {
   return !!(pose && pose.position_only);
 }
+
+function poseBox(pose: any): [number, number, number, number] | null {
+  if (!pose || pose.position_only) return null;
+  const pts = Object.values(pose).filter((j: any) => j && typeof j.x === 'number' && (j.visibility == null || j.visibility >= 0.3)) as any[];
+  if (pts.length < 4) return null;
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+function tapHits(pose: any, tap: PickPoint): boolean {
+  const b = poseBox(pose);
+  if (!b) return false;
+  const mx = (b[2] - b[0]) * 0.25 + 0.01, my = (b[3] - b[1]) * 0.15 + 0.01;
+  return tap.x >= b[0] - mx && tap.x <= b[2] + mx && tap.y >= b[1] - my && tap.y <= b[3] + my;
+}
+
+/**
+ * poses[0] がタップした人になるように並べ替える（サーバーが古く、自動で2人を出したとき用）。
+ * タップした時刻の前後0.5秒で、タップした点が poses[1] の外枠にだけ入るコマが多ければ入れ替える。
+ */
+export function orderByTap<T>(frames: T[], tap: PickPoint | undefined, fps = 10): T[] {
+  if (!tap || !Array.isArray(frames) || !frames.length) return frames;
+  const t = typeof tap.t === 'number' ? tap.t : 0;
+  let keep = 0, swap = 0;
+  frames.forEach((fr: any, i) => {
+    const ft = typeof fr?.source_time_sec === 'number' ? fr.source_time_sec : i / fps;
+    if (Math.abs(ft - t) > 0.5) return;
+    const ps = fr?.poses;
+    if (!Array.isArray(ps) || ps.length < 2) return;
+    const h0 = tapHits(ps[0], tap), h1 = tapHits(ps[1], tap);
+    if (h0 && !h1) keep++;
+    if (h1 && !h0) swap++;
+  });
+  if (swap <= keep) return frames;
+  for (const fr of frames as any[]) {
+    const ps = fr?.poses;
+    if (!Array.isArray(ps) || ps.length < 2) continue;
+    fr.poses = [ps[1], ps[0], ...ps.slice(2)];
+    if (Array.isArray(fr.status) && fr.status.length >= 2) fr.status = [fr.status[1], fr.status[0], ...fr.status.slice(2)];
+    const first = fr.poses[0];
+    if (first) Object.assign(fr, first);
+  }
+  return frames;
+}

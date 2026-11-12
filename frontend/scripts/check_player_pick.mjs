@@ -50,5 +50,13 @@ const sPos = m.analyzeMatch(posOnly, 10, 0).strikes.length;
 console.log('  自分の打突の数: 相手が全身', sFull, '／相手が位置だけ', sPos);
 ok(sPos > 0 && sPos === sFull, '相手が位置だけでも、自分の打突は同じ数だけ数えられる');
 
+// 5. 古いサーバー（自動で2人）のとき、タップした人を poses[0] に並べ替える
+const sw = JSON.parse(JSON.stringify(frames)).map((f, i) => ({ ...f, source_time_sec: i / 10 }));
+m.orderByTap(sw, { x: 0.58, y: 0.5, t: 10 });
+ok(Math.abs(sw[0].poses[0].left_hip.x - 0.56) < 1e-6 && sw[0].left_hip.x === sw[0].poses[0].left_hip.x, '右の人をタップしたら、右の人が poses[0] になる');
+const keep = JSON.parse(JSON.stringify(frames));
+m.orderByTap(keep, { x: 0.42, y: 0.5, t: 10 });
+ok(Math.abs(keep[0].poses[0].left_hip.x - 0.40) < 1e-6, '左の人をタップしたら、そのまま');
+
 if (fails) { console.error(`${fails} 件 NG`); process.exit(1); }
 console.log('すべて ok');
