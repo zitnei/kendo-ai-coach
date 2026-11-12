@@ -81,6 +81,14 @@ while True:
         col = COLORS[pi]
         if not p:
             continue
+        if p.get('position_only'):
+            # 自分だけ選んだときの相手: 間合いを測る腰の位置だけ（骨格は持っていない）
+            hs = [p[k] for k in ('left_hip', 'right_hip') if isinstance(p.get(k), dict)]
+            if hs:
+                c = (int(sum(q['x'] for q in hs) / len(hs) * w), int(sum(q['y'] for q in hs) / len(hs) * h))
+                cv2.circle(img, c, 14, col, 3)
+                cv2.putText(img, 'opponent', (c[0] - 50, c[1] - 24), cv2.FONT_HERSHEY_SIMPLEX, 0.8, col, 2)
+            continue
         for a, b in LINKS:
             pa, pb = p.get(a), p.get(b)
             if not pa or not pb:
