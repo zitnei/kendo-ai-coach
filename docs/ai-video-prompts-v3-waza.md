@@ -1,8 +1,10 @@
-# AIで剣道の動画を作るプロンプト v3（正解データに使える版）
+# AIで剣道の動画を作るプロンプト v3【技】（正解データに使える版）
 
-> 生成: `py docs/tools/gen_ai_video_prompts_v3.py docs`（この md・注文表 `ai-video-orders-v3.csv`・コピー用ページ `ai-video-prompts-v3.html` を同時に作ります。直すときはスクリプトを直して作り直す）
+> 生成: `py docs/tools/gen_ai_video_prompts_v3.py docs`（技と審判の旗の md・注文表・コピー用ページを同時に作ります。直すときはスクリプトを直して作り直す）
 
-動画 45 本（予定の打ち 46 回・打たない動画 12 本・打った人が画面の左 22 回／右 24 回）＋ 審判の旗 13 本。
+審判の旗は別の資料です → [ai-video-prompts-v3-flags.md](ai-video-prompts-v3-flags.md)
+
+動画 45 本（予定の打ち 46 回・打たない動画 12 本・打った人が画面の左 22 回／右 24 回）。注文表は `ai-video-orders-v3-waza.csv`、コピー用ページは `ai-video-prompts-v3-waza.html`。
 
 ## 1. v2 が正解データに使えなかった理由と、v3 で変えたこと
 
@@ -15,11 +17,10 @@
 | 1本に技1つ・必ず当たる | 今の打突検出の問題は**出すぎ**（1分に数十回、本当は数回）。打たない動き・外れた打ちが無いと、出すぎ（precision）が測れない | **打たない動画**（攻め・打つふり・つば競り・上段に構えて戻す・開始線に戻る・回り込む・奥の組だけ打つ）と、**受けられた打ち・外れた打ち**・2回打つ・相面を入れる |
 | 「振り向かない」「入れ替わらない」と禁止 | 本物の試合では、打ってすれ違ったあと**振り向いて左右が入れ替わる**。追跡の「入れ替わり」を測る場面が消える | 一部の動画で「すれ違って振り向き、左右が入れ替わる」を注文する。①②は人で固定、たすきの色で見分ける |
 | 2人とも同じ紺の道着・同じ年代 | 見分けにくさの違いが無い | 服（紺／白）と年代（大人／高校生）も回す |
-| 旗: 主審の立ち位置と赤の画面の側が決まっていない | 「どちらの旗が上がったか」と「どちらの選手か」の対応が決まらない | 主審は**カメラの向かいでこちら向き**、赤の選手は**いつも画面の左**（＝主審の右手の側）と書く |
 
 ## 2. 正解の付け方（ここがいちばん大事）
 
-1. 注文表 `ai-video-orders-v3.csv` の1行を選び、下の「最初の画像」と「動画のプロンプト」で動画を作る。**最後の画像（当たる瞬間）は指定しない**
+1. 注文表 `ai-video-orders-v3-waza.csv` の1行を選び、下の「最初の画像」と「動画のプロンプト」で動画を作る。**最後の画像（当たる瞬間）は指定しない**
 2. できた動画を、ファイル名どおり（例 `gt_ai_001.mp4`）に保存する。**このあと切ったり変換したりしない**（正解は動画の SHA-256 で束ねるため、1バイト変わると別の動画になる）
 3. **捨てるか決める**（30秒）。捨てるのは『見ても正解が分からない』動画だけ:
    - 途中で切れる・場面が飛ぶ・人が溶け合う／増える／消える・たすきの色が別の人に移る・竹刀が2本になる → **捨てる**
@@ -1412,193 +1413,5 @@ Between and after these actions, both stay in chudan and keep moving a little wi
 Movement: real match speed (not slow motion), natural kendo footwork, one short fumikomi on each strike, a short kiai on each strike.
 
 Avoid: cuts, scene change, camera movement, zoom, slow motion, text, subtitles, watermark, a phone or tripod in the frame, people merging or changing clothes, the red and white ribbons changing person, extra shinai, bending shinai, sparks, any strike by the main pair that is not written above.
-```
-
----
-
-## 5. 審判の旗
-
-旗の正解（旗を出した時刻・種類・どの審判か）も、動画を見て注文表に書きます。予定の時刻は照合用です。旗の持ち方・主審の位置は、先生か公式の規則で確かめてください。
-
-### gt_ai_flag_red_ippon　赤の一本（図2）
-
-```
-Realistic smartphone video of a real kendo match, 8 seconds, ONE continuous shot. The phone stays fixed: no pan, no zoom, no cut. Scene: a Japanese school gymnasium, a square kendo court marked with white lines on the wooden floor. Camera: a smartphone fixed on the spectator gallery, about 3 m high, looking at the court from the front. Players: two adult kendo players in full bogu, dark navy keikogi and hakama, each with exactly one bamboo shinai. The RED player (RED tasuki ribbon on the back) is on the LEFT of the frame, the WHITE player (WHITE tasuki ribbon) on the RIGHT, the whole time. Referees: exactly three, in navy blazers, white shirts and grey trousers, each holding one solid bright RED flag and one solid WHITE flag on short sticks. The chief referee (shushin) stands on the far side of the court FACING the camera, between the players; he holds RED in his RIGHT hand (the LEFT of the frame, toward the red player) and WHITE in his LEFT hand. The two side referees (fukushin) stand at the two near corners of the court, seen from the side; each holds WHITE in the RIGHT hand and RED in the LEFT hand. All three referees are fully visible the whole time.
-
-Timeline:
-0-1.5 s: the players move in chudan; the referees hold both flags down at their sides.
-about 2.5 s: The RED player steps in and strikes clearly on the top of the WHITE player's men.
-about 4.0 s, SIGNAL: All three referees raise the RED flag diagonally upward at about 45 degrees and keep the white flag down. The movement is crisp and clearly visible.
-4.0-8 s: the signal is held for about two seconds, then the referees and players continue naturally.
-
-Avoid: cuts, scene change, camera movement, zoom, slow motion, text, subtitles, a phone or tripod in the frame, extra referees, extra flags, flags changing color or hand, the red and white players swapping sides.
-```
-
-### gt_ai_flag_white_ippon　白の一本（図2）
-
-```
-Realistic smartphone video of a real kendo match, 8 seconds, ONE continuous shot. The phone stays fixed: no pan, no zoom, no cut. Scene: a Japanese school gymnasium, a square kendo court marked with white lines on the wooden floor. Camera: a smartphone fixed on the spectator gallery, about 3 m high, looking at the court from the front. Players: two adult kendo players in full bogu, dark navy keikogi and hakama, each with exactly one bamboo shinai. The RED player (RED tasuki ribbon on the back) is on the LEFT of the frame, the WHITE player (WHITE tasuki ribbon) on the RIGHT, the whole time. Referees: exactly three, in navy blazers, white shirts and grey trousers, each holding one solid bright RED flag and one solid WHITE flag on short sticks. The chief referee (shushin) stands on the far side of the court FACING the camera, between the players; he holds RED in his RIGHT hand (the LEFT of the frame, toward the red player) and WHITE in his LEFT hand. The two side referees (fukushin) stand at the two near corners of the court, seen from the side; each holds WHITE in the RIGHT hand and RED in the LEFT hand. All three referees are fully visible the whole time.
-
-Timeline:
-0-1.5 s: the players move in chudan; the referees hold both flags down at their sides.
-about 2.0 s: The WHITE player steps in and strikes clearly on the RED player's right kote.
-about 3.5 s, SIGNAL: All three referees raise the WHITE flag diagonally upward at about 45 degrees and keep the red flag down. The movement is crisp and clearly visible.
-3.5-8 s: the signal is held for about two seconds, then the referees and players continue naturally.
-
-Avoid: cuts, scene change, camera movement, zoom, slow motion, text, subtitles, a phone or tripod in the frame, extra referees, extra flags, flags changing color or hand, the red and white players swapping sides.
-```
-
-### gt_ai_flag_split_decision　2対1（図2）
-
-```
-Realistic smartphone video of a real kendo match, 8 seconds, ONE continuous shot. The phone stays fixed: no pan, no zoom, no cut. Scene: a Japanese school gymnasium, a square kendo court marked with white lines on the wooden floor. Camera: a smartphone fixed on the spectator gallery, about 3 m high, looking at the court from the front. Players: two adult kendo players in full bogu, dark navy keikogi and hakama, each with exactly one bamboo shinai. The RED player (RED tasuki ribbon on the back) is on the LEFT of the frame, the WHITE player (WHITE tasuki ribbon) on the RIGHT, the whole time. Referees: exactly three, in navy blazers, white shirts and grey trousers, each holding one solid bright RED flag and one solid WHITE flag on short sticks. The chief referee (shushin) stands on the far side of the court FACING the camera, between the players; he holds RED in his RIGHT hand (the LEFT of the frame, toward the red player) and WHITE in his LEFT hand. The two side referees (fukushin) stand at the two near corners of the court, seen from the side; each holds WHITE in the RIGHT hand and RED in the LEFT hand. All three referees are fully visible the whole time.
-
-Timeline:
-0-1.5 s: the players move in chudan; the referees hold both flags down at their sides.
-about 3.5 s: The RED player strikes men.
-about 5.0 s, SIGNAL: The chief referee and the LEFT side referee raise the RED flag diagonally upward; the RIGHT side referee waves both flags left and right low in front of the body. The movement is crisp and clearly visible.
-5.0-8 s: the signal is held for about two seconds, then the referees and players continue naturally.
-
-Avoid: cuts, scene change, camera movement, zoom, slow motion, text, subtitles, a phone or tripod in the frame, extra referees, extra flags, flags changing color or hand, the red and white players swapping sides.
-```
-
-### gt_ai_flag_not_accepted　認めない（図3）
-
-```
-Realistic smartphone video of a real kendo match, 8 seconds, ONE continuous shot. The phone stays fixed: no pan, no zoom, no cut. Scene: a Japanese school gymnasium, a square kendo court marked with white lines on the wooden floor. Camera: a smartphone fixed on the spectator gallery, about 3 m high, looking at the court from the front. Players: two adult kendo players in full bogu, dark navy keikogi and hakama, each with exactly one bamboo shinai. The RED player (RED tasuki ribbon on the back) is on the LEFT of the frame, the WHITE player (WHITE tasuki ribbon) on the RIGHT, the whole time. Referees: exactly three, in navy blazers, white shirts and grey trousers, each holding one solid bright RED flag and one solid WHITE flag on short sticks. The chief referee (shushin) stands on the far side of the court FACING the camera, between the players; he holds RED in his RIGHT hand (the LEFT of the frame, toward the red player) and WHITE in his LEFT hand. The two side referees (fukushin) stand at the two near corners of the court, seen from the side; each holds WHITE in the RIGHT hand and RED in the LEFT hand. All three referees are fully visible the whole time.
-
-Timeline:
-0-1.5 s: the players move in chudan; the referees hold both flags down at their sides.
-about 3.0 s: The WHITE player strikes weakly; the shinai only brushes the men.
-about 4.5 s, SIGNAL: The LEFT side referee waves both flags left and right low in front of the body three times. The other two referees keep their flags down. The movement is crisp and clearly visible.
-4.5-8 s: the signal is held for about two seconds, then the referees and players continue naturally.
-
-Avoid: cuts, scene change, camera movement, zoom, slow motion, text, subtitles, a phone or tripod in the frame, extra referees, extra flags, flags changing color or hand, the red and white players swapping sides.
-```
-
-### gt_ai_flag_abstain　棄権（図4）
-
-```
-Realistic smartphone video of a real kendo match, 8 seconds, ONE continuous shot. The phone stays fixed: no pan, no zoom, no cut. Scene: a Japanese school gymnasium, a square kendo court marked with white lines on the wooden floor. Camera: a smartphone fixed on the spectator gallery, about 3 m high, looking at the court from the front. Players: two adult kendo players in full bogu, dark navy keikogi and hakama, each with exactly one bamboo shinai. The RED player (RED tasuki ribbon on the back) is on the LEFT of the frame, the WHITE player (WHITE tasuki ribbon) on the RIGHT, the whole time. Referees: exactly three, in navy blazers, white shirts and grey trousers, each holding one solid bright RED flag and one solid WHITE flag on short sticks. The chief referee (shushin) stands on the far side of the court FACING the camera, between the players; he holds RED in his RIGHT hand (the LEFT of the frame, toward the red player) and WHITE in his LEFT hand. The two side referees (fukushin) stand at the two near corners of the court, seen from the side; each holds WHITE in the RIGHT hand and RED in the LEFT hand. All three referees are fully visible the whole time.
-
-Timeline:
-0-1.5 s: the players move in chudan; the referees hold both flags down at their sides.
-about 1.5 s: The two players strike at the same time.
-about 3.0 s, SIGNAL: The RIGHT side referee crosses both flags low in front of the body into an X and holds them still. The movement is crisp and clearly visible.
-3.0-8 s: the signal is held for about two seconds, then the referees and players continue naturally.
-
-Avoid: cuts, scene change, camera movement, zoom, slow motion, text, subtitles, a phone or tripod in the frame, extra referees, extra flags, flags changing color or hand, the red and white players swapping sides.
-```
-
-### gt_ai_flag_hikiwake　引き分け（図5）
-
-```
-Realistic smartphone video of a real kendo match, 8 seconds, ONE continuous shot. The phone stays fixed: no pan, no zoom, no cut. Scene: a Japanese school gymnasium, a square kendo court marked with white lines on the wooden floor. Camera: a smartphone fixed on the spectator gallery, about 3 m high, looking at the court from the front. Players: two adult kendo players in full bogu, dark navy keikogi and hakama, each with exactly one bamboo shinai. The RED player (RED tasuki ribbon on the back) is on the LEFT of the frame, the WHITE player (WHITE tasuki ribbon) on the RIGHT, the whole time. Referees: exactly three, in navy blazers, white shirts and grey trousers, each holding one solid bright RED flag and one solid WHITE flag on short sticks. The chief referee (shushin) stands on the far side of the court FACING the camera, between the players; he holds RED in his RIGHT hand (the LEFT of the frame, toward the red player) and WHITE in his LEFT hand. The two side referees (fukushin) stand at the two near corners of the court, seen from the side; each holds WHITE in the RIGHT hand and RED in the LEFT hand. All three referees are fully visible the whole time.
-
-Timeline:
-0-1.5 s: the players move in chudan; the referees hold both flags down at their sides.
-about 2.5 s: The players stop and lower their shinai; the match time is over.
-about 4.0 s, SIGNAL: The chief referee crosses both flags HIGH above the head into an X and holds them still. The movement is crisp and clearly visible.
-4.0-8 s: the signal is held for about two seconds, then the referees and players continue naturally.
-
-Avoid: cuts, scene change, camera movement, zoom, slow motion, text, subtitles, a phone or tripod in the frame, extra referees, extra flags, flags changing color or hand, the red and white players swapping sides.
-```
-
-### gt_ai_flag_yame　止め（図6）
-
-```
-Realistic smartphone video of a real kendo match, 8 seconds, ONE continuous shot. The phone stays fixed: no pan, no zoom, no cut. Scene: a Japanese school gymnasium, a square kendo court marked with white lines on the wooden floor. Camera: a smartphone fixed on the spectator gallery, about 3 m high, looking at the court from the front. Players: two adult kendo players in full bogu, dark navy keikogi and hakama, each with exactly one bamboo shinai. The RED player (RED tasuki ribbon on the back) is on the LEFT of the frame, the WHITE player (WHITE tasuki ribbon) on the RIGHT, the whole time. Referees: exactly three, in navy blazers, white shirts and grey trousers, each holding one solid bright RED flag and one solid WHITE flag on short sticks. The chief referee (shushin) stands on the far side of the court FACING the camera, between the players; he holds RED in his RIGHT hand (the LEFT of the frame, toward the red player) and WHITE in his LEFT hand. The two side referees (fukushin) stand at the two near corners of the court, seen from the side; each holds WHITE in the RIGHT hand and RED in the LEFT hand. All three referees are fully visible the whole time.
-
-Timeline:
-0-1.5 s: the players move in chudan; the referees hold both flags down at their sides.
-about 2.0 s: The players are exchanging strikes; one player's men string comes loose.
-about 3.5 s, SIGNAL: The chief referee raises BOTH flags straight up above the head, arms fully extended. The movement is crisp and clearly visible.
-3.5-8 s: the signal is held for about two seconds, then the referees and players continue naturally.
-
-Avoid: cuts, scene change, camera movement, zoom, slow motion, text, subtitles, a phone or tripod in the frame, extra referees, extra flags, flags changing color or hand, the red and white players swapping sides.
-```
-
-### gt_ai_flag_wakare　分かれ（図7）
-
-```
-Realistic smartphone video of a real kendo match, 8 seconds, ONE continuous shot. The phone stays fixed: no pan, no zoom, no cut. Scene: a Japanese school gymnasium, a square kendo court marked with white lines on the wooden floor. Camera: a smartphone fixed on the spectator gallery, about 3 m high, looking at the court from the front. Players: two adult kendo players in full bogu, dark navy keikogi and hakama, each with exactly one bamboo shinai. The RED player (RED tasuki ribbon on the back) is on the LEFT of the frame, the WHITE player (WHITE tasuki ribbon) on the RIGHT, the whole time. Referees: exactly three, in navy blazers, white shirts and grey trousers, each holding one solid bright RED flag and one solid WHITE flag on short sticks. The chief referee (shushin) stands on the far side of the court FACING the camera, between the players; he holds RED in his RIGHT hand (the LEFT of the frame, toward the red player) and WHITE in his LEFT hand. The two side referees (fukushin) stand at the two near corners of the court, seen from the side; each holds WHITE in the RIGHT hand and RED in the LEFT hand. All three referees are fully visible the whole time.
-
-Timeline:
-0-1.5 s: the players move in chudan; the referees hold both flags down at their sides.
-about 3.5 s: The two players stay stuck in tsubazeriai.
-about 5.0 s, SIGNAL: The chief referee extends both flags forward horizontally between the two players; the players step apart. The movement is crisp and clearly visible.
-5.0-8 s: the signal is held for about two seconds, then the referees and players continue naturally.
-
-Avoid: cuts, scene change, camera movement, zoom, slow motion, text, subtitles, a phone or tripod in the frame, extra referees, extra flags, flags changing color or hand, the red and white players swapping sides.
-```
-
-### gt_ai_flag_gogi　合議（図8）
-
-```
-Realistic smartphone video of a real kendo match, 8 seconds, ONE continuous shot. The phone stays fixed: no pan, no zoom, no cut. Scene: a Japanese school gymnasium, a square kendo court marked with white lines on the wooden floor. Camera: a smartphone fixed on the spectator gallery, about 3 m high, looking at the court from the front. Players: two adult kendo players in full bogu, dark navy keikogi and hakama, each with exactly one bamboo shinai. The RED player (RED tasuki ribbon on the back) is on the LEFT of the frame, the WHITE player (WHITE tasuki ribbon) on the RIGHT, the whole time. Referees: exactly three, in navy blazers, white shirts and grey trousers, each holding one solid bright RED flag and one solid WHITE flag on short sticks. The chief referee (shushin) stands on the far side of the court FACING the camera, between the players; he holds RED in his RIGHT hand (the LEFT of the frame, toward the red player) and WHITE in his LEFT hand. The two side referees (fukushin) stand at the two near corners of the court, seen from the side; each holds WHITE in the RIGHT hand and RED in the LEFT hand. All three referees are fully visible the whole time.
-
-Timeline:
-0-1.5 s: the players move in chudan; the referees hold both flags down at their sides.
-about 3.0 s: A strike happens and the referees look at each other.
-about 4.5 s, SIGNAL: The chief referee takes BOTH flags into the RIGHT hand and raises them straight up; the side referees walk to the center. The movement is crisp and clearly visible.
-4.5-8 s: the signal is held for about two seconds, then the referees and players continue naturally.
-
-Avoid: cuts, scene change, camera movement, zoom, slow motion, text, subtitles, a phone or tripod in the frame, extra referees, extra flags, flags changing color or hand, the red and white players swapping sides.
-```
-
-### gt_ai_flag_hansoku_red　赤の反則（図9）
-
-```
-Realistic smartphone video of a real kendo match, 8 seconds, ONE continuous shot. The phone stays fixed: no pan, no zoom, no cut. Scene: a Japanese school gymnasium, a square kendo court marked with white lines on the wooden floor. Camera: a smartphone fixed on the spectator gallery, about 3 m high, looking at the court from the front. Players: two adult kendo players in full bogu, dark navy keikogi and hakama, each with exactly one bamboo shinai. The RED player (RED tasuki ribbon on the back) is on the LEFT of the frame, the WHITE player (WHITE tasuki ribbon) on the RIGHT, the whole time. Referees: exactly three, in navy blazers, white shirts and grey trousers, each holding one solid bright RED flag and one solid WHITE flag on short sticks. The chief referee (shushin) stands on the far side of the court FACING the camera, between the players; he holds RED in his RIGHT hand (the LEFT of the frame, toward the red player) and WHITE in his LEFT hand. The two side referees (fukushin) stand at the two near corners of the court, seen from the side; each holds WHITE in the RIGHT hand and RED in the LEFT hand. All three referees are fully visible the whole time.
-
-Timeline:
-0-1.5 s: the players move in chudan; the referees hold both flags down at their sides.
-about 1.5 s: The RED player's shinai falls out of the hands onto the floor.
-about 3.0 s, SIGNAL: The chief referee points the RED flag diagonally DOWNWARD toward the red player and shows one finger with the other hand. The movement is crisp and clearly visible.
-3.0-8 s: the signal is held for about two seconds, then the referees and players continue naturally.
-
-Avoid: cuts, scene change, camera movement, zoom, slow motion, text, subtitles, a phone or tripod in the frame, extra referees, extra flags, flags changing color or hand, the red and white players swapping sides.
-```
-
-### gt_ai_flag_hansoku_both　同時反則（図10）
-
-```
-Realistic smartphone video of a real kendo match, 8 seconds, ONE continuous shot. The phone stays fixed: no pan, no zoom, no cut. Scene: a Japanese school gymnasium, a square kendo court marked with white lines on the wooden floor. Camera: a smartphone fixed on the spectator gallery, about 3 m high, looking at the court from the front. Players: two adult kendo players in full bogu, dark navy keikogi and hakama, each with exactly one bamboo shinai. The RED player (RED tasuki ribbon on the back) is on the LEFT of the frame, the WHITE player (WHITE tasuki ribbon) on the RIGHT, the whole time. Referees: exactly three, in navy blazers, white shirts and grey trousers, each holding one solid bright RED flag and one solid WHITE flag on short sticks. The chief referee (shushin) stands on the far side of the court FACING the camera, between the players; he holds RED in his RIGHT hand (the LEFT of the frame, toward the red player) and WHITE in his LEFT hand. The two side referees (fukushin) stand at the two near corners of the court, seen from the side; each holds WHITE in the RIGHT hand and RED in the LEFT hand. All three referees are fully visible the whole time.
-
-Timeline:
-0-1.5 s: the players move in chudan; the referees hold both flags down at their sides.
-about 2.5 s: Both players step out over the white boundary line at the same time.
-about 4.0 s, SIGNAL: The chief referee points BOTH flags diagonally DOWNWARD. The movement is crisp and clearly visible.
-4.0-8 s: the signal is held for about two seconds, then the referees and players continue naturally.
-
-Avoid: cuts, scene change, camera movement, zoom, slow motion, text, subtitles, a phone or tripod in the frame, extra referees, extra flags, flags changing color or hand, the red and white players swapping sides.
-```
-
-### gt_ai_flag_lower_flag　旗を下ろす（図2）
-
-```
-Realistic smartphone video of a real kendo match, 8 seconds, ONE continuous shot. The phone stays fixed: no pan, no zoom, no cut. Scene: a Japanese school gymnasium, a square kendo court marked with white lines on the wooden floor. Camera: a smartphone fixed on the spectator gallery, about 3 m high, looking at the court from the front. Players: two adult kendo players in full bogu, dark navy keikogi and hakama, each with exactly one bamboo shinai. The RED player (RED tasuki ribbon on the back) is on the LEFT of the frame, the WHITE player (WHITE tasuki ribbon) on the RIGHT, the whole time. Referees: exactly three, in navy blazers, white shirts and grey trousers, each holding one solid bright RED flag and one solid WHITE flag on short sticks. The chief referee (shushin) stands on the far side of the court FACING the camera, between the players; he holds RED in his RIGHT hand (the LEFT of the frame, toward the red player) and WHITE in his LEFT hand. The two side referees (fukushin) stand at the two near corners of the court, seen from the side; each holds WHITE in the RIGHT hand and RED in the LEFT hand. All three referees are fully visible the whole time.
-
-Timeline:
-0-1.5 s: the players move in chudan; the referees hold both flags down at their sides.
-about 2.0 s: All three referees are holding the RED flag up after a point; the players walk back to the starting lines.
-about 3.5 s, SIGNAL: All three referees lower the red flag to their sides at the same time. The movement is crisp and clearly visible.
-3.5-8 s: the signal is held for about two seconds, then the referees and players continue naturally.
-
-Avoid: cuts, scene change, camera movement, zoom, slow motion, text, subtitles, a phone or tripod in the frame, extra referees, extra flags, flags changing color or hand, the red and white players swapping sides.
-```
-
-### gt_ai_flag_hajime　始め（図1）
-
-```
-Realistic smartphone video of a real kendo match, 8 seconds, ONE continuous shot. The phone stays fixed: no pan, no zoom, no cut. Scene: a Japanese school gymnasium, a square kendo court marked with white lines on the wooden floor. Camera: a smartphone fixed on the spectator gallery, about 3 m high, looking at the court from the front. Players: two adult kendo players in full bogu, dark navy keikogi and hakama, each with exactly one bamboo shinai. The RED player (RED tasuki ribbon on the back) is on the LEFT of the frame, the WHITE player (WHITE tasuki ribbon) on the RIGHT, the whole time. Referees: exactly three, in navy blazers, white shirts and grey trousers, each holding one solid bright RED flag and one solid WHITE flag on short sticks. The chief referee (shushin) stands on the far side of the court FACING the camera, between the players; he holds RED in his RIGHT hand (the LEFT of the frame, toward the red player) and WHITE in his LEFT hand. The two side referees (fukushin) stand at the two near corners of the court, seen from the side; each holds WHITE in the RIGHT hand and RED in the LEFT hand. All three referees are fully visible the whole time.
-
-Timeline:
-0-1.5 s: the players move in chudan; the referees hold both flags down at their sides.
-about 3.5 s: The players rise from sonkyo into chudan at the starting lines.
-about 5.0 s, SIGNAL: The chief referee calls "Hajime!" with both flags still down at the sides, and the players start moving. The movement is crisp and clearly visible.
-5.0-8 s: the signal is held for about two seconds, then the referees and players continue naturally.
-
-Avoid: cuts, scene change, camera movement, zoom, slow motion, text, subtitles, a phone or tripod in the frame, extra referees, extra flags, flags changing color or hand, the red and white players swapping sides.
 ```
 

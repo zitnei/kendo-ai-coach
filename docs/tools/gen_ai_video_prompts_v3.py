@@ -1,6 +1,7 @@
-# AI動画プロンプト v3（正解データ用）を、1つのデータから md・注文表(CSV)・コピー用ページ(HTML) に書き出す
+# AI動画プロンプト v3（正解データ用）を、1つのデータから「技」と「審判の旗」に分けて書き出す
 # 使い方: py docs/tools/gen_ai_video_prompts_v3.py docs
-#   → docs/ai-video-prompts-v3.md, docs/ai-video-orders-v3.csv, docs/ai-video-prompts-v3.html
+#   技:   docs/ai-video-prompts-v3-waza.md,  docs/ai-video-orders-v3-waza.csv,  docs/ai-video-prompts-v3-waza.html
+#   旗:   docs/ai-video-prompts-v3-flags.md, docs/ai-video-orders-v3-flags.csv, docs/ai-video-prompts-v3-flags.html
 #
 # v2 との違い（くわしくは md の最初）:
 # - プロンプトは「注文」。正解は、できた動画を /label/positions と /label/strikes で見て付ける
@@ -217,6 +218,14 @@ FLAGS = [
  ("LOWER_FLAG", "旗を下ろす", "図2", "All three referees are holding the RED flag up after a point; the players walk back to the starting lines.", "All three referees lower the red flag to their sides at the same time."),
  ("HAJIME", "始め", "図1", "The players rise from sonkyo into chudan at the starting lines.", "The chief referee calls \"Hajime!\" with both flags still down at the sides, and the players start moving."),
 ]
+# 予定の表示（日本語・照合用）
+FLAG_WHO = {
+ "RED_IPPON": "主審・副審2人／赤を斜め上", "WHITE_IPPON": "主審・副審2人／白を斜め上",
+ "SPLIT_DECISION": "主審と左の副審／赤を斜め上、右の副審／旗を振る", "NOT_ACCEPTED": "左の副審／旗を振る",
+ "ABSTAIN": "右の副審／旗を下で交差", "HIKIWAKE": "主審／旗を上で交差", "YAME": "主審／両旗を真上",
+ "WAKARE": "主審／両旗を前へ", "GOGI": "主審／右手で両旗を真上", "HANSOKU_RED": "主審／赤を斜め下＋指1本",
+ "HANSOKU_BOTH": "主審／両旗を斜め下", "LOWER_FLAG": "主審・副審2人／赤を下ろす", "HAJIME": "主審／旗は体の横のまま「始め」",
+}
 FLAG_TIMES = [4.0, 3.5, 5.0, 4.5, 3.0]
 flags = []
 for i, (fid, jp, fig, trig, sig) in enumerate(FLAGS):
@@ -225,31 +234,46 @@ for i, (fid, jp, fig, trig, sig) in enumerate(FLAGS):
          f"about {t-1.5:.1f} s: {trig}\nabout {t:.1f} s, SIGNAL: {sig} The movement is crisp and clearly visible.\n"
          f"{t:.1f}-8 s: the signal is held for about two seconds, then the referees and players continue naturally.\n\n"
          "Avoid: cuts, scene change, camera movement, zoom, slow motion, text, subtitles, a phone or tripod in the frame, extra referees, extra flags, flags changing color or hand, the red and white players swapping sides.")
-    flags.append({"id": f"gt_ai_flag_{fid.lower()}", "name": jp, "fig": fig, "t": t, "video": v})
+    flags.append({"id": f"gt_ai_flag_{fid.lower()}", "name": jp, "fig": fig, "t": t, "video": v, "sig_jp": FLAG_WHO[fid]})
 
-# ---------------------------------------------------------------- 書き出し
+# ---------------------------------------------------------------- 書き出し（技と旗は別のファイル）
+GEN = "> 生成: `py docs/tools/gen_ai_video_prompts_v3.py docs`（技と審判の旗の md・注文表・コピー用ページを同時に作ります。直すときはスクリプトを直して作り直す）\n"
+
 def marks_jp(r):
     if not r["marks"]: return "なし（印0）"
     return "／".join(f"{m[0]:.1f}秒 {m[1]}={m[2]} {m[3]}({m[4]}) {m[6]}" for m in r["marks"])
 
-with open(os.path.join(OUT, "ai-video-orders-v3.csv"), "w", encoding="utf-8-sig", newline="") as f:
-    w = csv.writer(f)
-    w.writerow(["ファイル名", "種類", "場面", "撮り方", "赤の最初の位置", "服", "年代", "予定の打ち（時刻 色=画面の側 技 当たり）", "予定の打たない動き", "左右の入れ替わり", "見て付けた印の数", "注文どおりか（○/△/×）", "メモ"])
-    for r in rows:
-        w.writerow([r["id"] + ".mp4", r["kind"], r["scene_jp"], r["cam_jp"], r["red_start"], r["clothes"], r["age"], marks_jp(r), "／".join(r["negs"]) or "", "あり" if r["swap"] else "なし", "", "", ""])
-    for fl in flags:
-        w.writerow([fl["id"] + ".mp4", "審判の旗", "学校の体育館・試合（審判3人）", "観客席から正面", "左", "2人とも紺", "大人", f"{fl['t']:.1f}秒 {fl['name']}（{fl['fig']}）", "", "なし", "", "", ""])
+def write_csv(name, header, body):
+    with open(os.path.join(OUT, name), "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        w.writerows(body)
 
-# json.dump({"clips": rows, "flags": flags}, open(os.path.join(OUT, "ai-video-prompts-v3.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+def write_page(name, title, lead, cards):
+    page = ("<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>" + title + "</title>"
+            "<style>body{font-family:system-ui,sans-serif;max-width:900px;margin:0 auto;padding:16px;background:#fbf8f2;color:#1b2d4f}section{background:#fff;border:1px solid #ddd;border-radius:8px;padding:12px;margin:12px 0}"
+            "pre{white-space:pre-wrap;font-size:12px;background:#f4f1ea;padding:8px;border-radius:6px}small{font-weight:normal;color:#666}button{font-size:12px;margin-left:8px}</style>"
+            "<h1>" + title + "</h1><p>" + lead + "</p>" + "".join(cards) +
+            "<script>document.querySelectorAll('button').forEach(b=>b.onclick=()=>{navigator.clipboard.writeText(b.parentElement.nextElementSibling.textContent);b.textContent='コピーしました';setTimeout(()=>b.textContent='コピー',1500)})</script>")
+    open(os.path.join(OUT, name), "w", encoding="utf-8").write(page)
+
+def write_md(name, lines):
+    open(os.path.join(OUT, name), "w", encoding="utf-8").write("\n".join(lines) + "\n")
+
+# ================================================================ 技
+write_csv("ai-video-orders-v3-waza.csv",
+  ["ファイル名", "種類", "場面", "撮り方", "赤の最初の位置", "服", "年代", "予定の打ち（時刻 色=画面の側 技 当たり）", "予定の打たない動き", "左右の入れ替わり", "見て付けた印の数", "注文どおりか（○/△/×）", "メモ"],
+  [[r["id"] + ".mp4", r["kind"], r["scene_jp"], r["cam_jp"], r["red_start"], r["clothes"], r["age"], marks_jp(r), "／".join(r["negs"]), "あり" if r["swap"] else "なし", "", "", ""] for r in rows])
 
 n_strike = sum(len(r["marks"]) for r in rows)
 n_zero = sum(1 for r in rows if not r["marks"])
 lr = [m[2] for r in rows for m in r["marks"]]
 L = []
 A = L.append
-A("# AIで剣道の動画を作るプロンプト v3（正解データに使える版）\n")
-A("> 生成: `py docs/tools/gen_ai_video_prompts_v3.py docs`（この md・注文表 `ai-video-orders-v3.csv`・コピー用ページ `ai-video-prompts-v3.html` を同時に作ります。直すときはスクリプトを直して作り直す）\n")
-A(f"動画 {len(rows)} 本（予定の打ち {n_strike} 回・打たない動画 {n_zero} 本・打った人が画面の左 {lr.count('L')} 回／右 {lr.count('R')} 回）＋ 審判の旗 {len(flags)} 本。\n")
+A("# AIで剣道の動画を作るプロンプト v3【技】（正解データに使える版）\n")
+A(GEN)
+A("審判の旗は別の資料です → [ai-video-prompts-v3-flags.md](ai-video-prompts-v3-flags.md)\n")
+A(f"動画 {len(rows)} 本（予定の打ち {n_strike} 回・打たない動画 {n_zero} 本・打った人が画面の左 {lr.count('L')} 回／右 {lr.count('R')} 回）。注文表は `ai-video-orders-v3-waza.csv`、コピー用ページは `ai-video-prompts-v3-waza.html`。\n")
 A("## 1. v2 が正解データに使えなかった理由と、v3 で変えたこと\n")
 A("| v2 の問題 | なぜ正解データにならないか | v3 |")
 A("|---|---|---|")
@@ -260,10 +284,9 @@ A("| 当たるのはいつも約4秒、最後の画像＝当たる瞬間 | 時�
 A("| 1本に技1つ・必ず当たる | 今の打突検出の問題は**出すぎ**（1分に数十回、本当は数回）。打たない動き・外れた打ちが無いと、出すぎ（precision）が測れない | **打たない動画**（攻め・打つふり・つば競り・上段に構えて戻す・開始線に戻る・回り込む・奥の組だけ打つ）と、**受けられた打ち・外れた打ち**・2回打つ・相面を入れる |")
 A("| 「振り向かない」「入れ替わらない」と禁止 | 本物の試合では、打ってすれ違ったあと**振り向いて左右が入れ替わる**。追跡の「入れ替わり」を測る場面が消える | 一部の動画で「すれ違って振り向き、左右が入れ替わる」を注文する。①②は人で固定、たすきの色で見分ける |")
 A("| 2人とも同じ紺の道着・同じ年代 | 見分けにくさの違いが無い | 服（紺／白）と年代（大人／高校生）も回す |")
-A("| 旗: 主審の立ち位置と赤の画面の側が決まっていない | 「どちらの旗が上がったか」と「どちらの選手か」の対応が決まらない | 主審は**カメラの向かいでこちら向き**、赤の選手は**いつも画面の左**（＝主審の右手の側）と書く |")
 A("")
 A("## 2. 正解の付け方（ここがいちばん大事）\n")
-A("1. 注文表 `ai-video-orders-v3.csv` の1行を選び、下の「最初の画像」と「動画のプロンプト」で動画を作る。**最後の画像（当たる瞬間）は指定しない**")
+A("1. 注文表 `ai-video-orders-v3-waza.csv` の1行を選び、下の「最初の画像」と「動画のプロンプト」で動画を作る。**最後の画像（当たる瞬間）は指定しない**")
 A("2. できた動画を、ファイル名どおり（例 `gt_ai_001.mp4`）に保存する。**このあと切ったり変換したりしない**（正解は動画の SHA-256 で束ねるため、1バイト変わると別の動画になる）")
 A("3. **捨てるか決める**（30秒）。捨てるのは『見ても正解が分からない』動画だけ:")
 A("   - 途中で切れる・場面が飛ぶ・人が溶け合う／増える／消える・たすきの色が別の人に移る・竹刀が2本になる → **捨てる**")
@@ -287,27 +310,51 @@ for r in rows:
     if r["negs"]: A(f"- 予定の打たない動き: {'／'.join(r['negs'])}")
     A("\n最初の画像:\n\n```\n" + r["start"] + "\n```\n")
     A("動画のプロンプト:\n\n```\n" + r["video"] + "\n```\n")
-A("---\n\n## 5. 審判の旗\n")
-A("旗の正解（旗を出した時刻・種類・どの審判か）も、動画を見て注文表に書きます。予定の時刻は照合用です。旗の持ち方・主審の位置は、先生か公式の規則で確かめてください。\n")
+write_md("ai-video-prompts-v3-waza.md", L)
+
+write_page("ai-video-prompts-v3-waza.html", "AI動画プロンプト v3【技】",
+  "正解は動画を見て付けます。「予定」は照合用です。手順は ai-video-prompts-v3-waza.md の2章。審判の旗は ai-video-prompts-v3-flags.html。",
+  [f"<section><h2>{r['id']} <small>{html.escape(r['kind'])}／{html.escape(r['scene_jp'])}／赤は{r['red_start']}</small></h2>"
+   f"<p>予定: {html.escape(marks_jp(r))}{(' ／ 打たない: ' + html.escape('／'.join(r['negs']))) if r['negs'] else ''}</p>"
+   f"<h3>最初の画像 <button>コピー</button></h3><pre>{html.escape(r['start'])}</pre>"
+   f"<h3>動画 <button>コピー</button></h3><pre>{html.escape(r['video'])}</pre></section>" for r in rows])
+
+# ================================================================ 審判の旗
+write_csv("ai-video-orders-v3-flags.csv",
+  ["ファイル名", "旗の表示", "図", "予定の時刻（秒）", "予定（どの審判・どの旗）", "見た旗の時刻（秒）", "見た旗の表示", "どの審判が出したか", "注文どおりか（○/△/×）", "メモ"],
+  [[fl["id"] + ".mp4", fl["name"], fl["fig"], f"{fl['t']:.1f}", fl["sig_jp"], "", "", "", "", ""] for fl in flags])
+
+L = []
+A = L.append
+A("# AIで剣道の動画を作るプロンプト v3【審判の旗】（正解データに使える版）\n")
+A(GEN)
+A("技（打突・追跡）は別の資料です → [ai-video-prompts-v3-waza.md](ai-video-prompts-v3-waza.md)\n")
+A(f"動画 {len(flags)} 本。注文表は `ai-video-orders-v3-flags.csv`、コピー用ページは `ai-video-prompts-v3-flags.html`。\n")
+A("## 1. v2 からの変更\n")
+A("| v2 の問題 | なぜ正解データにならないか | v3 |")
+A("|---|---|---|")
+A("| 正解をプロンプトから書く | AIは注文どおりに旗を上げない（上げる手・色・人を取り違える） | 予定は照合用。正解は**動画を見て**注文表に書く |")
+A("| 主審の立ち位置と、赤の選手が画面のどちらかが決まっていない | 「どちらの旗が上がったか」と「どちらの選手の一本か」の対応が決まらない | 主審は**コートの向こう側でカメラの方を向く**、赤の選手は**いつも画面の左**（＝主審の右手の側）、副審は手前の左右の角、と書く |")
+A("| 旗を出すのはいつも約4秒 | 時刻のかたよりになる | 旗を出す時刻を 3.0〜5.0 秒でばらす |")
+A("")
+A("## 2. 正解の付け方\n")
+A("1. 注文表 `ai-video-orders-v3-flags.csv` の1行を選び、下のプロンプトで動画を作る")
+A("2. ファイル名どおり（例 `gt_ai_flag_red_ippon.mp4`）に保存し、**切ったり変換したりしない**")
+A("3. **捨てるか決める**: 途中で切れる・審判が増える／消える・旗の色が途中で変わる・旗を持つ手が入れ替わる → **捨てる**。違う旗を上げた・時刻がずれた → **捨てない**（見たとおりに書く）")
+A("4. 注文表に「見た旗の時刻」「見た旗の表示」「どの審判が出したか（主審／左の副審／右の副審）」を書く")
+A("5. 選手の打ちも映っている動画は、技と同じく `/label/positions`・`/label/strikes` でも印を付けてよい（「一本」の欄は旗のとおりに）")
+A("6. **AIの動画は本番テスト用（holdout）に入れない**\n")
+A("> 旗の持ち方・主審の位置・旗の表示（図1〜10）は、先生か公式の規則で確かめてください。\n")
+A("---\n\n## 3. 動画\n")
 for fl in flags:
     A(f"### {fl['id']}　{fl['name']}（{fl['fig']}）\n")
+    A(f"- 予定（照合用）: {fl['t']:.1f}秒 {fl['sig_jp']}\n")
     A("```\n" + fl["video"] + "\n```\n")
-open(os.path.join(OUT, "ai-video-prompts-v3.md"), "w", encoding="utf-8").write("\n".join(L) + "\n")
+write_md("ai-video-prompts-v3-flags.md", L)
 
-# コピー用ページ（ブラウザで開くだけ。外に送らない）
-cards = []
-for r in rows:
-    cards.append(f"<section><h2>{r['id']} <small>{html.escape(r['kind'])}／{html.escape(r['scene_jp'])}／赤は{r['red_start']}</small></h2>"
-                 f"<p>予定: {html.escape(marks_jp(r))}{(' ／ 打たない: ' + html.escape('／'.join(r['negs']))) if r['negs'] else ''}</p>"
-                 f"<h3>最初の画像 <button>コピー</button></h3><pre>{html.escape(r['start'])}</pre>"
-                 f"<h3>動画 <button>コピー</button></h3><pre>{html.escape(r['video'])}</pre></section>")
-for fl in flags:
-    cards.append(f"<section><h2>{fl['id']} <small>{html.escape(fl['name'])}（{fl['fig']}）</small></h2><h3>動画 <button>コピー</button></h3><pre>{html.escape(fl['video'])}</pre></section>")
-page = ("<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>AI動画プロンプト v3</title>"
-        "<style>body{font-family:system-ui,sans-serif;max-width:900px;margin:0 auto;padding:16px;background:#fbf8f2;color:#1b2d4f}section{background:#fff;border:1px solid #ddd;border-radius:8px;padding:12px;margin:12px 0}"
-        "pre{white-space:pre-wrap;font-size:12px;background:#f4f1ea;padding:8px;border-radius:6px}small{font-weight:normal;color:#666}button{font-size:12px;margin-left:8px}</style>"
-        "<h1>AI動画プロンプト v3（正解データ用）</h1><p>正解は動画を見て付けます。「予定」は照合用です。手順は ai-video-prompts-v3.md の2章。</p>"
-        + "".join(cards) +
-        "<script>document.querySelectorAll('button').forEach(b=>b.onclick=()=>{navigator.clipboard.writeText(b.parentElement.nextElementSibling.textContent);b.textContent='コピーしました';setTimeout(()=>b.textContent='コピー',1500)})</script>")
-open(os.path.join(OUT, "ai-video-prompts-v3.html"), "w", encoding="utf-8").write(page)
-print(len(rows), "clips,", n_strike, "marks,", n_zero, "no-strike,", "L/R", lr.count("L"), lr.count("R"), ",", len(flags), "flags")
+write_page("ai-video-prompts-v3-flags.html", "AI動画プロンプト v3【審判の旗】",
+  "正解は動画を見て注文表に書きます。「予定」は照合用です。手順は ai-video-prompts-v3-flags.md の2章。技は ai-video-prompts-v3-waza.html。",
+  [f"<section><h2>{fl['id']} <small>{html.escape(fl['name'])}（{fl['fig']}）</small></h2><p>予定: {fl['t']:.1f}秒 {html.escape(fl['sig_jp'])}</p>"
+   f"<h3>動画 <button>コピー</button></h3><pre>{html.escape(fl['video'])}</pre></section>" for fl in flags])
+
+print("技:", len(rows), "clips,", n_strike, "marks,", n_zero, "no-strike,", "L/R", lr.count("L"), lr.count("R"), "／ 旗:", len(flags), "clips")
