@@ -231,7 +231,8 @@ async def add_label(request: Request, user: dict = Depends(accounts.require_admi
                   data["kind"], labeler, json.dumps(data, ensure_ascii=False), user["id"], now, attempt,
                   int(completeness["complete"]), json.dumps(completeness["missing"], ensure_ascii=False)))
         has_video = c.execute("SELECT 1 FROM gt_videos WHERE sha256=?", (manifest["sha256"].lower(),)).fetchone()
-    if has_video and completeness["complete"] and data["kind"] not in ("shinai", "people"):
+    # people（審判・観客の枠）も評価に回す: 骨格が審判・観客に乗ったコマの割合を測る
+    if has_video and completeness["complete"] and data["kind"] != "shinai":
         import gt_worker
         gt_worker.enqueue(manifest["sha256"].lower())
     return {"id": iid, "ok": True, "attempt": attempt, **completeness}
@@ -447,8 +448,12 @@ def video_skeleton(sha: str, mode: str = "auto", user: dict = Depends(accounts.r
 def summary(user: dict = Depends(accounts.require_admin)):
     videos = _video_rows()
     buckets = {"train": [], "holdout": []}
+    people = {"train": [0, 0, set()], "holdout": [0, 0, set()]}  # 乗った数・見た数・動画（自動で選んだ骨格だけ）
     for video in videos:
         bucket = "holdout" if video["holdout"] else "train"
+        p = (video["runs"].get("auto") or {}).get("metrics", {}).get("people")
+        if p and p.get("checked"):
+            people[bucket][0] += p["on_other"]; people[bucket][1] += p["checked"]; people[bucket][2].add(video["sha256"])
         for mode, run in video["runs"].items():
             tracking = run["metrics"].get("tracking")
             if tracking:
@@ -466,7 +471,9 @@ def summary(user: dict = Depends(accounts.require_admin)):
         result[name] = {"tracking": correct / total if total else None,
                         "strike_precision": hits / detected if detected else (1 if strike_values and not truth else None),
                         "strike_recall": hits / truth if truth else (1 if strike_values else None),
-                        "videos": len({v["sha256"] for v in values}), "samples": total}
+                        "videos": len({v["sha256"] for v in values}), "samples": total,
+                        "on_other": people[name][0] / people[name][1] if people[name][1] else None,
+                        "on_other_samples": people[name][1], "on_other_videos": len(people[name][2])}
     return result
 
 
