@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Loader2, CheckCircle, AlertCircle } from 'lucide-react';
 import { extractPose } from '@/lib/poseBackend';
+import { opponentPositionOnly } from '@/lib/playerPick';
 
 // 経過時間と進捗から残り時間を見積もる。
 // 序盤は1コマあたりの時間が安定せず、当てにならない見積もりを出すと不安にさせるので
@@ -17,7 +18,7 @@ function etaText(progress: number, startedAt: number): string {
   return s ? `残り約${m}分${s}秒` : `残り約${m}分`;
 }
 
-export default function PoseExtractor({ videoUrl, file, onComplete, buttonLabel = '骨格抽出', targets = null }: any) {
+export default function PoseExtractor({ videoUrl, file, onComplete, buttonLabel = '骨格抽出', targets = null, opponent = '' }: any) {
   const [status, setStatus] = useState('idle'); // idle, model, loading, server, done, error
   const [progress, setProgress] = useState(0);
   const [startedAt, setStartedAt] = useState(0);
@@ -39,9 +40,12 @@ export default function PoseExtractor({ videoUrl, file, onComplete, buttonLabel 
         file,
         url: videoUrl,
         targets: targets && targets.length ? targets : null,
+        opponent,
         onStage: (stage) => setStatus(stage === 'server' ? 'server' : stage === 'extract' ? 'loading' : 'model'),
         onProgress: setProgress,
       });
+      // 自分だけのときは、相手を位置（腰）だけにする
+      if (opponent === 'position') opponentPositionOnly(frames);
       setStatus('done');
       setProgress(100);
       if (onComplete) onComplete(frames);

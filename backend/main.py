@@ -10,6 +10,7 @@ GPUが使えない場合は自動的にCPUで動作する。
 起動:  py -m uvicorn main:app --host 127.0.0.1 --port 8000
 """
 import os
+import copy
 import json
 import re
 import tempfile
@@ -895,7 +896,133 @@ def recover_missing(video_path, per_frame, assignments, pose_model, fps, max_sec
     return out
 
 
+def _opponent_mode(v):
+    """相手の扱い。"position" = 自分だけ選んだ（相手は間合いの位置だけ）。それ以外は従来どおり。"""
+    return "position" if str(v or "").strip().lower() == "position" else ""
+
+
+def _nearest_sample(sampled_times, t):
+    """タップした時刻にいちばん近いサンプルの番号。時刻が無ければ最初のコマ。"""
+    if t is None or not sampled_times:
+        return 0
+    try:
+        t = float(t)
+    except (TypeError, ValueError):
+        return 0
+    return min(range(len(sampled_times)), key=lambda i: abs(sampled_times[i] - t))
+
+
+def _guess_opponent(det, me):
+    """自分だけ選んだときの相手の位置。タップしたコマで、自分を除いて
+    自分にいちばん近く、見た目の大きさが近い（0.6〜1.6倍）人物。"""
+    if not det:
+        return None
+    mine = min(det, key=lambda p: (p["cx"] - me["x"]) ** 2 + (p["cy"] - me["y"]) ** 2)
+    best, best_d = None, None
+    for p in det:
+        if p is mine:
+            continue
+        if mine["h"] > 0 and not (0.6 <= p["h"] / mine["h"] <= 1.6):
+            continue
+        d = ((p["cx"] - mine["cx"]) ** 2 + (p["cy"] - mine["cy"]) ** 2) ** 0.5
+        if d > max(0.5, mine["h"] * 4):   # 遠すぎる人（審判・客席）は相手にしない
+            continue
+        if best_d is None or d < best_d:
+            best, best_d = p, d
+    return {"x": best["cx"], "y": best["cy"]} if best else None
+
+
+def _track_taps(per_frame, tgts, start=0):
+    """タップした各選手を、start のコマから前後両方向に追う。
+    戻り値: (frames_out, 見た目で弾いた回数)。poses[i] は i 番目にタップした人。"""
+    def new_state():
+        return [{"pos": (tg["x"], tg["y"]), "size": None, "last": None, "miss": 0, "appear": None}
+                for tg in tgts]
+
+    rejects = [0]
+
+    def step(state, det):
+        # 各選手×各検出の候補ペアを作り、「近さ＋見た目の一致度」で重複なく割り当てる。
+        # これにより2つの骨格が同じ人物に重ならず、競合時は良い方が取り、もう一方は保持で待つ。
+        pairs = []
+        for ti, st in enumerate(state):
+            # 探索範囲は選手の体格（画面上の高さ）に比例させる。固定値だと、会場全体を映す
+            # 引きの画角で選手が小さく写る場合、隣で別の試合をしている人を誤って掴みやすい。
+            radius = TAP_INITIAL_RADIUS if st["size"] is None else max(TAP_RADIUS_MIN, min(TAP_RADIUS_MAX, st["size"] * TAP_RADIUS_SCALE))
+            # 見失っている間は少しずつ探索を広げる（本人が動いた先で拾い直せるように）
+            if st["miss"] > 0:
+                radius = min(0.25, radius * (1.0 + 0.15 * st["miss"]))
+            for di, info in enumerate(det):
+                if st["size"] and st["size"] > 0:
+                    ratio = info["h"] / st["size"]
+                    if ratio < TAP_SIZE_RATIO[0] or ratio > TAP_SIZE_RATIO[1]:  # 極端に大きさが違う人物のみ除外
+                        continue
+                d = ((info["cx"] - st["pos"][0]) ** 2 + (info["cy"] - st["pos"][1]) ** 2) ** 0.5
+                if d >= radius:
+                    continue
+                # 見た目（服装の色分布）の一致度で「明らかな別人」を弾く。
+                sim = appearance_similarity(st["appear"], info.get("appearance"))
+                if sim is not None and sim < APPEARANCE_MIN_SIM:
+                    rejects[0] += 1
+                    continue
+                cost = d - (sim if sim is not None else 0.0) * APPEARANCE_WEIGHT
+                pairs.append((cost, ti, di))
+        pairs.sort()
+        assigned, used_det = {}, set()
+        for cost, ti, di in pairs:
+            if ti in assigned or di in used_det:
+                continue
+            assigned[ti] = di
+            used_det.add(di)
+        # poses[0]=選手① / poses[1]=選手② と位置を固定する（見失った方は None）。
+        poses = [None] * len(state)
+        for ti, st in enumerate(state):
+            if ti in assigned:
+                di = assigned[ti]
+                st["pos"] = (det[di]["cx"], det[di]["cy"])
+                st["size"] = det[di]["h"]
+                st["last"] = det[di]["joints"]
+                st["miss"] = 0
+                # 見た目は少しずつ更新（照明や向きの変化に追随しつつ、急な乗り移りは防ぐ）
+                st["appear"] = blend_appearance(st["appear"], det[di].get("appearance"))
+                poses[ti] = det[di]["joints"]
+            else:
+                # 見失い中は骨格を出さない。抜けは後で stabilize が前後からつないで埋める
+                st["miss"] += 1
+        status = ["tracked" if p else "undetected" for p in poses]
+        first = next((p for p in poses if p), None)
+        return {**first, "poses": poses, "status": status} if first else {"poses": poses, "status": status}
+
+    n = len(per_frame)
+    out = [None] * n
+    if n == 0:
+        return [], 0
+    start = max(0, min(n - 1, int(start)))
+    fwd = new_state()
+    out[start] = step(fwd, per_frame[start])
+    snap = copy.deepcopy(fwd)          # タップしたコマで掴んだ姿（位置・大きさ・見た目）から後ろへも追う
+    for i in range(start + 1, n):
+        out[i] = step(fwd, per_frame[i])
+    for i in range(start - 1, -1, -1):
+        out[i] = step(snap, per_frame[i])
+    return out, rejects[0]
+
+
+def _opponent_position_only(frames_out):
+    """相手（poses[1]）は間合いを測るための腰の位置だけを残し、ほかの関節は返さない。
+    自分だけ選んだときに、同意のない相手の骨格を外へ出さないため。"""
+    keep = ("left_hip", "right_hip")
+    for fr in frames_out:
+        ps = fr.get("poses")
+        if not ps or len(ps) < 2 or not ps[1]:
+            continue
+        ps[1] = {k: v for k, v in ps[1].items() if k in keep}
+        ps[1]["position_only"] = True
+    return frames_out
+
+
 def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progress_cb=None, roi=None,
+                   opponent_mode="",
                    court_corners=None, court_w=COURT_SIZE_DEFAULT, court_h=COURT_SIZE_DEFAULT):
     """動画1本を解析して結果dictを返す（処理の本体・同期）。
 
@@ -1030,69 +1157,25 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         frames_out = []
         tracking_info = {"mode": "tap_targets"}  # 追跡・選手選定の結果（診断用）
         if tgts:
-            state = [
-                {"pos": (tg["x"], tg["y"]), "size": None, "last": None, "miss": 0, "appear": None}
-                for tg in tgts
-            ]
-            appear_rejects = 0   # 見た目が違うとして弾いた回数（診断用）
-            for det in per_frame:
-                # 各選手(①②)×各検出の候補ペアを作り、「近さ＋見た目の一致度」で重複なく割り当てる。
-                # これにより2つの骨格が同じ人物に重ならず、競合時は良い方が取り、もう一方は保持で待つ。
-                pairs = []
-                for ti, st in enumerate(state):
-                    # 探索範囲は選手の体格（画面上の高さ）に比例させる。固定値だと、会場全体を映す
-                    # 引きの画角で選手が小さく写る場合、その人の身長ほどの範囲を毎フレーム探すことになり、
-                    # 隣で別の試合をしている人を誤って掴みやすい。
-                    radius = TAP_INITIAL_RADIUS if st["size"] is None else max(TAP_RADIUS_MIN, min(TAP_RADIUS_MAX, st["size"] * TAP_RADIUS_SCALE))
-                    # 見失っている間は少しずつ探索を広げる（本人が動いた先で拾い直せるように）
-                    if st["miss"] > 0:
-                        radius = min(0.25, radius * (1.0 + 0.15 * st["miss"]))
-                    for di, info in enumerate(det):
-                        if st["size"] and st["size"] > 0:
-                            ratio = info["h"] / st["size"]
-                            if ratio < TAP_SIZE_RATIO[0] or ratio > TAP_SIZE_RATIO[1]:  # 極端に大きさが違う人物のみ除外
-                                continue
-                        d = ((info["cx"] - st["pos"][0]) ** 2 + (info["cy"] - st["pos"][1]) ** 2) ** 0.5
-                        if d >= radius:
-                            continue
-                        # 見た目（服装の色分布）の一致度で「明らかな別人」を弾く。
-                        # 混雑した映像では、近いだけの別人を掴むのが誤追跡の主因。
-                        sim = appearance_similarity(st["appear"], info.get("appearance"))
-                        if sim is not None and sim < APPEARANCE_MIN_SIM:
-                            appear_rejects += 1
-                            continue
-                        # 距離が近いほど、見た目が似ているほど良い割当（小さいほど良いコスト）
-                        cost = d - (sim if sim is not None else 0.0) * APPEARANCE_WEIGHT
-                        pairs.append((cost, ti, di))
-                pairs.sort()
-                assigned = {}
-                used_det = set()
-                for cost, ti, di in pairs:
-                    if ti in assigned or di in used_det:
-                        continue
-                    assigned[ti] = di
-                    used_det.add(di)
-                # poses[0]=選手① / poses[1]=選手② と位置を固定する（見失った方は None）。
-                # 以前は見つかった分だけ詰めて並べていたため、選手①を見失ったコマで
-                # 選手②の骨格が①として読まれ、①②が入れ替わっていた（2026-10-16 修正）
-                poses = [None] * len(state)
-                for ti, st in enumerate(state):
-                    if ti in assigned:
-                        di = assigned[ti]
-                        st["pos"] = (det[di]["cx"], det[di]["cy"])
-                        st["size"] = det[di]["h"]
-                        st["last"] = det[di]["joints"]
-                        st["miss"] = 0
-                        # 見た目は少しずつ更新（照明や向きの変化に追随しつつ、急な乗り移りは防ぐ）
-                        st["appear"] = blend_appearance(st["appear"], det[di].get("appearance"))
-                        poses[ti] = det[di]["joints"]
-                    else:
-                        # 見失い中は骨格を出さない。直前の骨格をその場に残すと、選手が動いた後も
-                        # 古い位置に取り残される。抜けは後で stabilize が前後からつないで埋める
-                        st["miss"] += 1
-                status = ["tracked" if p else "undetected" for p in poses]
-                first = next((p for p in poses if p), None)
-                frames_out.append({**first, "poses": poses, "status": status} if first else {"poses": poses, "status": status})
+            # タップした時刻（t, 秒）のコマから追い始め、後ろへ・前へと両方向に追う。
+            # 動画の最初は蹲踞・入場などで選手が審判と重なりやすく、そこから追うと
+            # 審判を掴んだまま離れない（正解データの動画6で 4% まで落ちた）。
+            start_t = tgts[0].get("t") if isinstance(tgts[0], dict) else None
+            k = _nearest_sample(sampled_times, start_t)
+            tg_pts = [{"x": float(tg["x"]), "y": float(tg["y"])} for tg in tgts]
+            opp_auto = False
+            if len(tg_pts) == 1 and opponent_mode == "position":
+                # 自分だけ選んだとき: 相手は「打てる距離か（間合い）」を測るためだけに追う。
+                # タップしたコマで自分にいちばん近く、大きさが近い人を相手とみなす。
+                opp = _guess_opponent(per_frame[k] if per_frame else [], tg_pts[0])
+                if opp is not None:
+                    tg_pts.append(opp)
+                    opp_auto = True
+            frames_out, appear_rejects = _track_taps(per_frame, tg_pts, k)
+            tracking_info["start_index"] = k
+            tracking_info["start_time_sec"] = (float(sampled_times[k]) if sampled_times else 0.0)
+            tracking_info["players_selected"] = len(tgts)
+            tracking_info["opponent"] = "position_only" if opp_auto else ("full" if len(tg_pts) >= 2 else "none")
             tracking_info["appearance_rejects"] = appear_rejects
         else:
             # 指定なし：全員にIDを付けて追跡し、履歴から「対戦しているペア」を選んで固定する。
@@ -1177,6 +1260,10 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
             diagnostics["stabilize"] = stab_info
         except Exception as e:
             diagnostics["stabilize"] = {"error": str(e)}
+
+        # 自分だけ選んだときは、相手を腰の位置だけにする（重なり判定・補間は全身で済ませた後）
+        if tracking_info.get("opponent") == "position_only":
+            frames_out = _opponent_position_only(frames_out)
 
         # 骨格が出せなかった理由の内訳（選手ごと）。UIで「なぜ見えないか」を示すために使う。
         try:
@@ -1302,6 +1389,7 @@ async def extract(
     roi: str = Form(""),
     court: str = Form(""),
     court_size: float = Form(COURT_SIZE_DEFAULT),
+    opponent: str = Form(""),
 ):
     """同期版。接続したまま処理するので、長い動画は /jobs を使うこと。"""
     want_debug = str(debug).strip().lower() in ("1", "true", "yes", "on")
@@ -1312,7 +1400,7 @@ async def extract(
     try:
         return _process_video(
             path, fps, max_seconds, tgts, tier, want_debug,
-            roi=parse_roi(roi), court_corners=parse_court(court),
+            roi=parse_roi(roi), opponent_mode=_opponent_mode(opponent), court_corners=parse_court(court),
             court_w=court_size, court_h=court_size,
         )
     finally:
@@ -1334,7 +1422,7 @@ _jobs: dict = {}          # job_id -> 状態
 JOB_KEEP_SECONDS = 3600   # 完了したジョブを保持する時間（メモリ解放のため）
 
 
-def _run_job(job_id: str, path: str, fps, max_seconds, tgts, tier, want_debug, roi=None):
+def _run_job(job_id: str, path: str, fps, max_seconds, tgts, tier, want_debug, roi=None, opponent_mode=""):
     job = _jobs.get(job_id)
     if job is None:
         _cleanup(path)
@@ -1349,7 +1437,8 @@ def _run_job(job_id: str, path: str, fps, max_seconds, tgts, tier, want_debug, r
         job["progress"] = round(done / total * 100) if total else 0
 
     try:
-        job["result"] = _process_video(path, fps, max_seconds, tgts, tier, want_debug, on_progress, roi=roi)
+        job["result"] = _process_video(path, fps, max_seconds, tgts, tier, want_debug, on_progress, roi=roi,
+                                       opponent_mode=opponent_mode)
         job["status"] = "done"
         job["progress"] = 100
     except Exception as e:  # 失敗も状態として残す（クライアントが理由を出せるように）
@@ -1380,6 +1469,7 @@ async def create_job(
     model: str = Form(""),
     debug: str = Form(""),
     roi: str = Form(""),
+    opponent: str = Form(""),
 ):
     """動画を受け取り、解析ジョブを開始して jobId を返す（すぐ返る）。"""
     want_debug = str(debug).strip().lower() in ("1", "true", "yes", "on")
@@ -1397,7 +1487,8 @@ async def create_job(
         "total": 0,
         "created_at": time.time(),
     }
-    background_tasks.add_task(_run_job, job_id, path, fps, max_seconds, tgts, tier, want_debug, roi_t)
+    background_tasks.add_task(_run_job, job_id, path, fps, max_seconds, tgts, tier, want_debug, roi_t,
+                              _opponent_mode(opponent))
     return {"jobId": job_id, "status": "queued"}
 
 

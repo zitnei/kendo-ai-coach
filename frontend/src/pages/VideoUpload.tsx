@@ -22,6 +22,8 @@ import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
 import SkeletonCoverageLine from '@/components/kendo/SkeletonCoverageLine';
 import { extractPose } from '@/lib/poseBackend';
 import { analyzeBothPlayers } from '@/lib/skeletonAnalysis';
+import { applyPick, opponentModeFor, opponentPositionOnly, type PickMode, type PickPoint } from '@/lib/playerPick';
+import PlayerPickPanel from '@/components/kendo/PlayerPickPanel';
 import { loadMental12 } from '@/lib/mental12';
 import type { Mental12Answer } from '@/lib/mental12';
 import { compareToTemplate, pickTemplateForTechnique } from '@/lib/poseTemplate';
@@ -34,7 +36,7 @@ import kendokaKids from '@/assets/kendoka-kids.webp';
 import ShootingTipsSheet from '@/components/kendo/ShootingTipsSheet';
 
 interface UploadVideo { id: string; title: string; url: string; file: File }
-type Point = { x: number; y: number };
+type Point = PickPoint;
 
 export default function VideoUpload() {
   const navigate = useNavigate();
@@ -56,7 +58,10 @@ export default function VideoUpload() {
   }, []);
   const [videos, setVideos] = useState<UploadVideo[]>([]); // { id, title, url, file }
   const [skeletonData, setSkeletonData] = useState<Record<string, Frame[]>>({}); // id -> frames
-  const [targets, setTargets] = useState<Record<string, Point[]>>({}); // id -> [{x,y}...] タップで選んだ選手
+  const [targets, setTargets] = useState<Record<string, Point[]>>({}); // id -> [{x,y,t}...] タップで選んだ選手
+  // 分析する選手の選び方: 自分だけ（基本）／二人とも（相手の同意を押したときだけ）
+  const [pickMode, setPickMode] = useState<PickMode>('self');
+  const [pickConsent, setPickConsent] = useState(false);
   const [technique, setTechnique] = useState('none');
   const [ageCategory, setAgeCategory] = useState('adult');
   const [analyzing, setAnalyzing] = useState(false);
@@ -190,17 +195,23 @@ export default function VideoUpload() {
     });
   };
 
-  // 動画上のタップで選手を選択（最大2人）。既存マーカー付近をタップで解除
+  // 動画上のタップで選手を選択（自分だけ=1人、二人とも+同意=2人）。既存マーカー付近をタップで解除
   const handlePick = (id, point) => {
-    setTargets((prev) => {
-      const cur = prev[id] || [];
-      const near = cur.findIndex((m) => Math.hypot(m.x - point.x, m.y - point.y) < 0.06);
-      let next;
-      if (near >= 0) next = cur.filter((_, i) => i !== near);
-      else if (cur.length < 2) next = [...cur, point];
-      else next = cur;
-      return { ...prev, [id]: next };
-    });
+    const r = applyPick(targets[id] || [], point, pickMode, pickConsent);
+    if (r.message) toast({ title: r.message });
+    setTargets((prev) => ({ ...prev, [id]: r.next }));
+    // 選び直したら、前の選び方で出した骨格は使わない
+    setSkeletonData((prev) => { if (!prev[id]) return prev; const n = { ...prev }; delete n[id]; return n; });
+  };
+
+  // 「二人とも」をやめた・同意を取り消したときは、2人目の印を外す
+  const changePickMode = (m: PickMode) => {
+    setPickMode(m);
+    if (m === 'self') setTargets((prev) => Object.fromEntries(Object.entries(prev).map(([k, v]) => [k, v.slice(0, 1)])));
+  };
+  const changeConsent = (v: boolean) => {
+    setPickConsent(v);
+    if (!v) setTargets((prev) => Object.fromEntries(Object.entries(prev).map(([k, v2]) => [k, v2.slice(0, 1)])));
   };
 
   const clearTargets = (id) => setTargets((prev) => ({ ...prev, [id]: [] }));
@@ -219,6 +230,12 @@ export default function VideoUpload() {
       toast({ title: '動画を追加してください', variant: 'destructive' });
       return;
     }
+    // 自分を選んでいない動画があれば止める（自動で選ぶと、審判や観客を選手と取り違えやすい）
+    const unpicked = videos.find((v) => !(targets[v.id] || []).length);
+    if (unpicked) {
+      toast({ title: `「${unpicked.title}」で自分をタップしてください`, description: '動画を止めて、2人が立って構えている場面で、自分をタップします。', variant: 'destructive' });
+      return;
+    }
     setAnalyzing(true);
     try {
       let lastId: string | null = null;
@@ -234,9 +251,12 @@ export default function VideoUpload() {
             file: video.file,
             url: video.url,
             targets: tg && tg.length ? tg : null,
+            opponent: opponentModeFor(tg || [], pickMode, pickConsent),
             onStage: (s) => setAnalyzeStatus(`(${i + 1}/${videos.length}) ${s === 'server' ? 'サーバーで解析中' : s === 'model' ? 'モデル読込中' : '骨格抽出中'}...`),
             onProgress: (p) => setAnalyzeStatus(`(${i + 1}/${videos.length}) 骨格抽出中... ${p}%`),
           });
+          // 自分だけのときは、相手を位置（腰）だけにする（ブラウザで骨格を出したときも同じにする）
+          if (opponentModeFor(tg || [], pickMode, pickConsent) === 'position') opponentPositionOnly(frames);
           setSkeletonData((prev) => ({ ...prev, [video.id]: frames }));
           if ((frames as any).truncated) {
             toast({
@@ -487,7 +507,7 @@ export default function VideoUpload() {
         {analyzing && <div className="rounded-xl border border-[#d9c38d] bg-[#fffaf0] p-4 text-center"><Loader2 className="mx-auto h-7 w-7 animate-spin text-[#1b2d4f]" /><p className="mt-2 text-sm font-bold text-[#1b2d4f]">{analyzeStatus || '分析を準備しています…'}</p></div>}
         {playerName && <div className="rounded-lg border border-[#ded3c1] bg-white p-3 text-sm text-stone-700">選手：<b>{playerName}</b>さん <button type="button" onClick={unselectPlayer} disabled={analyzing} className="ml-2 min-h-11 text-[#76591f] underline">選択を外す</button></div>}
         <section className="space-y-4 rounded-xl border border-[#ded3c1] bg-white p-4 shadow-sm">
-          {videos.map((video) => { const picked = targets[video.id] || []; return <div key={video.id} className="space-y-3 border-b border-stone-100 pb-4 last:border-0 last:pb-0"><Input value={video.title} onChange={(e) => setVideoTitle(video.id, e.target.value)} placeholder="名前・タイトル" className="h-11 bg-white" /><SkeletonVideoPlayer videoUrl={video.url} label={video.title} skeletonData={skeletonData[video.id]} selectable markers={picked} onPick={(point) => handlePick(video.id, point)} /><SkeletonCoverageLine frames={skeletonData[video.id]} /><p className="text-sm leading-relaxed text-stone-600">動画をタップして分析する選手を選択（最大2人）。未選択なら自動判定します。</p><div className="flex justify-end"><button type="button" onClick={() => removeVideo(video.id)} disabled={analyzing} className="flex min-h-11 items-center gap-1 text-sm text-red-600"><X className="h-4 w-4" />この動画を外す</button></div></div>; })}
+          {videos.map((video) => { const picked = targets[video.id] || []; return <div key={video.id} className="space-y-3 border-b border-stone-100 pb-4 last:border-0 last:pb-0"><Input value={video.title} onChange={(e) => setVideoTitle(video.id, e.target.value)} placeholder="名前・タイトル" className="h-11 bg-white" /><SkeletonVideoPlayer videoUrl={video.url} label={video.title} skeletonData={skeletonData[video.id]} selectable markers={picked} onPick={(point) => handlePick(video.id, point)} /><SkeletonCoverageLine frames={skeletonData[video.id]} /><PlayerPickPanel mode={pickMode} consent={pickConsent} picked={picked.length} onMode={changePickMode} onConsent={changeConsent} onClear={() => clearTargets(video.id)} disabled={analyzing} /><div className="flex justify-end"><button type="button" onClick={() => removeVideo(video.id)} disabled={analyzing} className="flex min-h-11 items-center gap-1 text-sm text-red-600"><X className="h-4 w-4" />この動画を外す</button></div></div>; })}
         </section>
         <section className="grid grid-cols-2 gap-3 rounded-xl border border-[#ded3c1] bg-white p-4"><div><label className="mb-1 block text-sm font-semibold text-stone-700">年齢区分</label><Select value={ageCategory} onValueChange={setAgeCategory}><SelectTrigger className="h-11"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="adult">大人</SelectItem><SelectItem value="child">子供</SelectItem></SelectContent></Select></div><div><label className="mb-1 block text-sm font-semibold text-stone-700">技</label><Select value={technique} onValueChange={setTechnique}><SelectTrigger className="h-11"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">選択しない</SelectItem><SelectItem value="men">面</SelectItem><SelectItem value="kote">小手</SelectItem><SelectItem value="do">胴</SelectItem><SelectItem value="tsuki">突き</SelectItem></SelectContent></Select></div></section>
         <details className="rounded-xl border border-[#ded3c1] bg-white" open={advancedOpen} onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-sm font-bold text-[#1b2d4f] [&::-webkit-details-marker]:hidden">くわしい設定（任意）<span>⌄</span></summary><div className="space-y-3 border-t border-stone-100 p-4"><PoseModelSelector /><MentalCheckCard key={`mobile-m${cardsKey}`} onChange={handleMentalChange} onKokoro={setKokoro} /><FitnessTestCard key={`mobile-f${cardsKey}`} onChange={setFitness} /></div></details>
@@ -562,7 +582,7 @@ export default function VideoUpload() {
             ※ 動画はサーバーに送信されず、この端末（ブラウザ）内だけで処理・保存されます。<br />
             ※ ログインすると分析結果（スコアや選手情報）がアカウントに保存され、ご家族と、管理者・担当のスタッフが見られます。<br />
             ※ ログインしていないときは、この端末内にだけ保存されます（後でログインすると引き継がれます）。<br />
-            ※ 骨格は最大2人まで検出します（選手二人の動画も可）。<br />
+            ※ 分析するのは、タップした自分だけです。相手も分析するときは「二人とも」を選び、相手の同意をもらってください。<br />
             ※ 参考資料：文部科学省「<a href="https://www.mext.go.jp/a_menu/sports/stamina/03040901.htm" target="_blank" rel="noreferrer" className="text-brand-600 hover:underline">新体力テスト実施要項</a>」
           </div>
 
@@ -608,20 +628,13 @@ export default function VideoUpload() {
                     markers={picked}
                     onPick={(pt) => handlePick(video.id, pt)} />
                   <SkeletonCoverageLine frames={skeletonData[video.id]} />
-                  <p className="text-sm text-stone-500 px-1 leading-relaxed md:text-[11px]">
-                    👆 動画をタップして分析したい選手を選択（最大2人）。
-                    {picked.length === 0
-                      ? '未選択の場合は自動で選手を判定します。'
-                      : <span className="text-brand-700 font-medium">{picked.length}人選択中</span>}
-                    {picked.length > 0 && (
-                      <button onClick={() => clearTargets(video.id)} className="min-h-11 text-brand-600 hover:underline ml-1">選択解除</button>
-                    )}
-                  </p>
+                  <PlayerPickPanel mode={pickMode} consent={pickConsent} picked={picked.length} onMode={changePickMode} onConsent={changeConsent} onClear={() => clearTargets(video.id)} disabled={analyzing} />
                   <div className="flex items-center justify-between gap-2 px-1">
                     <PoseExtractor
                       videoUrl={video.url}
                       file={video.file}
                       targets={picked}
+                      opponent={opponentModeFor(picked, pickMode, pickConsent)}
                       onComplete={(data) => handleSkeletonExtracted(video.id, data)}
                       buttonLabel={skeletonData[video.id] ? '骨格を再抽出' : '骨格を抽出'} />
                     <button onClick={() => removeVideo(video.id)} aria-label={`${video.title}を削除`} className="grid h-11 w-11 place-items-center text-stone-400 hover:text-red-500">
@@ -651,7 +664,7 @@ export default function VideoUpload() {
               ※ 動画はサーバーに送信されず、この端末（ブラウザ）内だけで処理・保存されます。<br />
               ※ ログインすると分析結果（スコアや選手情報）がアカウントに保存され、ご家族と、管理者・担当のスタッフが見られます。<br />
               ※ ログインしていないときは、この端末内にだけ保存されます（後でログインすると引き継がれます）。<br />
-              ※ 骨格は最大2人まで検出します（選手二人の動画も可）。<br />
+              ※ 分析するのは、タップした自分だけです。相手も分析するときは「二人とも」を選び、相手の同意をもらってください。<br />
               ※ 参考資料：文部科学省「<a href="https://www.mext.go.jp/a_menu/sports/stamina/03040901.htm" target="_blank" rel="noreferrer" className="text-brand-600 hover:underline">新体力テスト実施要項</a>」
             </div>
           </div>

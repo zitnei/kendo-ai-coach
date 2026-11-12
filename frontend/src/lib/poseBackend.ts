@@ -74,12 +74,14 @@ function probeDuration(url): Promise<number> {
   });
 }
 
-function buildForm(file, { fps, maxSeconds, targets, model }) {
+function buildForm(file, { fps, maxSeconds, targets, model, opponent = '' }: any) {
   const form = new FormData();
   form.append('file', file);
   form.append('fps', String(fps));
   form.append('max_seconds', String(maxSeconds));
   form.append('targets', targets && targets.length ? JSON.stringify(targets) : '');
+  // 'position' = 自分だけ選んだ。相手は間合いを測る位置（腰）だけ返してもらう
+  form.append('opponent', opponent || '');
   // 選択中のモデルティア(t/s/m/l/x)。未指定なら保存済みの選択を使う。
   // 常時起動のサーバー（VPS）はCPUしか無く、l/x だと1分の動画に数十分かかるので m に固定する
   // （実測: 10秒の動画で m=約57秒。今までの精度は m で測ってきた）。
@@ -98,8 +100,8 @@ function toFrames(json) {
 }
 
 // 動画ファイルをバックエンドに送って骨格フレーム配列を得る（同期・短い動画向け）
-export async function extractPoseFramesRemote(file, { fps = 10, maxSeconds = DEFAULT_MAX_SECONDS, targets = null, model = null }: any = {}) {
-  const form = buildForm(file, { fps, maxSeconds, targets, model });
+export async function extractPoseFramesRemote(file, { fps = 10, maxSeconds = DEFAULT_MAX_SECONDS, targets = null, model = null, opponent = '' }: any = {}) {
+  const form = buildForm(file, { fps, maxSeconds, targets, model, opponent });
   const res = await fetch(`${BACKEND}/extract`, { method: 'POST', body: form });
   if (!res.ok) throw new Error(`骨格サーバーエラー: ${res.status}`);
   return toFrames(await res.json());
@@ -107,8 +109,8 @@ export async function extractPoseFramesRemote(file, { fps = 10, maxSeconds = DEF
 
 // 長い動画向け：ジョブを作って進捗をポーリングし、完了後に結果を取得する。
 // 接続を掴んだままにしないので、数分の動画でもタイムアウトせず進捗も出せる。
-export async function extractPoseFramesJob(file, { fps = 10, maxSeconds = DEFAULT_MAX_SECONDS, targets = null, model = null, onProgress }: any = {}) {
-  const form = buildForm(file, { fps, maxSeconds, targets, model });
+export async function extractPoseFramesJob(file, { fps = 10, maxSeconds = DEFAULT_MAX_SECONDS, targets = null, model = null, opponent = '', onProgress }: any = {}) {
+  const form = buildForm(file, { fps, maxSeconds, targets, model, opponent });
   const created = await fetch(`${BACKEND}/jobs`, { method: 'POST', body: form });
   if (!created.ok) throw new Error(`骨格サーバーエラー: ${created.status}`);
   const { jobId } = await created.json();
@@ -133,7 +135,7 @@ export async function extractPoseFramesJob(file, { fps = 10, maxSeconds = DEFAUL
 }
 
 // バックエンドが使えればそちら、無ければブラウザ処理で骨格抽出する統合関数
-export async function extractPose({ file, url, fps = 10, maxSeconds = DEFAULT_MAX_SECONDS, targets = null, model = null, onStage, onProgress, durationSec = 0 }: any = {}) {
+export async function extractPose({ file, url, fps = 10, maxSeconds = DEFAULT_MAX_SECONDS, targets = null, model = null, opponent = '', onStage, onProgress, durationSec = 0 }: any = {}) {
   if (file && (await backendAvailable())) {
     try {
       if (onStage) onStage('server');
@@ -142,8 +144,8 @@ export async function extractPose({ file, url, fps = 10, maxSeconds = DEFAULT_MA
       const span = Math.min(dur || maxSeconds, maxSeconds);
       const useJob = span > JOB_THRESHOLD_SECONDS;
       return useJob
-        ? await extractPoseFramesJob(file, { fps, maxSeconds, targets, model, onProgress })
-        : await extractPoseFramesRemote(file, { fps, maxSeconds, targets, model });
+        ? await extractPoseFramesJob(file, { fps, maxSeconds, targets, model, opponent, onProgress })
+        : await extractPoseFramesRemote(file, { fps, maxSeconds, targets, model, opponent });
     } catch (err) {
       console.error('骨格サーバー失敗。ブラウザ処理にフォールバック:', err);
     }
