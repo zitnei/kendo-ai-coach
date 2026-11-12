@@ -462,6 +462,10 @@ def health():
         "default": DEFAULT_TIER,
         "loaded": list(_pose.keys()),
         "llm": llm_comment.status(),
+        # 画面が「この機能があるサーバーか」を見分けるため。
+        #   pick_time: タップの時刻（t）から前後に追う
+        #   opponent_position: opponent=position で相手を腰の位置だけにして返す
+        "features": ["pick_time", "opponent_position"],
     }
 
 
@@ -932,6 +936,76 @@ def _guess_opponent(det, me):
     return {"x": best["cx"], "y": best["cy"]} if best else None
 
 
+def _pose_box(pose):
+    """骨格の関節から外枠 (x1, y1, x2, y2)。信頼度の低い関節は使わない。"""
+    pts = [(j["x"], j["y"]) for j in (pose or {}).values()
+           if isinstance(j, dict) and "x" in j and j.get("visibility", 1.0) >= 0.3]
+    if len(pts) < 4:
+        return None
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _tap_cost(pose, tap):
+    """タップした点が、その人の外枠（少し広げる）に入るなら、中心からの距離。入らなければ None。"""
+    b = _pose_box(pose)
+    if b is None:
+        return None
+    x1, y1, x2, y2 = b
+    mx, my = (x2 - x1) * 0.25 + 0.01, (y2 - y1) * 0.15 + 0.01
+    if not (x1 - mx <= tap["x"] <= x2 + mx and y1 - my <= tap["y"] <= y2 + my):
+        return None
+    return ((tap["x"] - (x1 + x2) / 2) ** 2 + (tap["y"] - (y1 + y2) / 2) ** 2) ** 0.5
+
+
+def _match_taps_to_auto(frames_out, taps, k, window=5):
+    """自動で出した2人（poses[0], poses[1]）のうち、タップした人はどちらか。
+    タップした場面の前後 window コマで、タップした点がその人の外枠に入るかで決める。
+    戻り値: 新しい並び（[自分の元の番号, 相手の元の番号]）。合わなければ None。"""
+    if not frames_out or not taps:
+        return None
+    votes = {}
+    for i in range(max(0, k - window), min(len(frames_out), k + window + 1)):
+        ps = frames_out[i].get("poses") or []
+        if len(ps) < 2:
+            continue
+        for order in ([0, 1], [1, 0]):
+            costs = [_tap_cost(ps[order[j]], taps[j]) for j in range(len(taps))]
+            if all(c is not None for c in costs):
+                votes[tuple(order)] = votes.get(tuple(order), 0) + 1
+    if not votes:
+        return None
+    best = max(votes.items(), key=lambda kv: kv[1])
+    # 2人とも同じくらい合う（重なっている）ときは決めない
+    if len(votes) == 2 and abs(votes[(0, 1)] - votes[(1, 0)]) <= 1:
+        return None
+    return list(best[0])
+
+
+def _reorder_poses(frames_out, order):
+    """poses と status を order の並びにし、先頭の骨格（従来形式の値）も付け直す。"""
+    if order == [0, 1]:
+        return frames_out
+    out = []
+    for fr in frames_out:
+        ps = list(fr.get("poses") or [])
+        st = list(fr.get("status") or [])
+        if len(ps) < 2:
+            out.append(fr)
+            continue
+        ps = [ps[order[0]], ps[order[1]]] + ps[2:]
+        if len(st) >= 2:
+            st = [st[order[0]], st[order[1]]] + st[2:]
+        joint_keys = set()
+        for p in fr.get("poses") or []:
+            if p:
+                joint_keys |= set(p.keys())
+        base = {kk: v for kk, v in fr.items() if kk not in joint_keys and kk not in ("poses", "status")}
+        first = next((p for p in ps if p), None)
+        out.append({**(first or {}), **base, "poses": ps, "status": st})
+    return out
+
+
 def _track_taps(per_frame, tgts, start=0):
     """タップした各選手を、start のコマから前後両方向に追う。
     戻り値: (frames_out, 見た目で弾いた回数)。poses[i] は i 番目にタップした人。"""
@@ -1156,28 +1230,9 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         # 近すぎない人物（審判等）を拾わないよう、再取得は radius 以内のみ。
         frames_out = []
         tracking_info = {"mode": "tap_targets"}  # 追跡・選手選定の結果（診断用）
-        if tgts:
-            # タップした時刻（t, 秒）のコマから追い始め、後ろへ・前へと両方向に追う。
-            # 動画の最初は蹲踞・入場などで選手が審判と重なりやすく、そこから追うと
-            # 審判を掴んだまま離れない（正解データの動画6で 4% まで落ちた）。
-            start_t = tgts[0].get("t") if isinstance(tgts[0], dict) else None
-            k = _nearest_sample(sampled_times, start_t)
-            tg_pts = [{"x": float(tg["x"]), "y": float(tg["y"])} for tg in tgts]
-            opp_auto = False
-            if len(tg_pts) == 1 and opponent_mode == "position":
-                # 自分だけ選んだとき: 相手は「打てる距離か（間合い）」を測るためだけに追う。
-                # タップしたコマで自分にいちばん近く、大きさが近い人を相手とみなす。
-                opp = _guess_opponent(per_frame[k] if per_frame else [], tg_pts[0])
-                if opp is not None:
-                    tg_pts.append(opp)
-                    opp_auto = True
-            frames_out, appear_rejects = _track_taps(per_frame, tg_pts, k)
-            tracking_info["start_index"] = k
-            tracking_info["start_time_sec"] = (float(sampled_times[k]) if sampled_times else 0.0)
-            tracking_info["players_selected"] = len(tgts)
-            tracking_info["opponent"] = "position_only" if opp_auto else ("full" if len(tg_pts) >= 2 else "none")
-            tracking_info["appearance_rejects"] = appear_rejects
-        else:
+        def _auto_track():
+            """指定なし：全員にIDを付けて追跡し、履歴から「対戦しているペア」を選んで固定する。"""
+            frames_out, tracking_info = [], {}
             # 指定なし：全員にIDを付けて追跡し、履歴から「対戦しているペア」を選んで固定する。
             # フレームごとに選び直さないので、選手が途中で入れ替わらない。
             # 四隅が指定されていれば、1フレームで人が動ける実寸の上限で足切りする
@@ -1222,6 +1277,44 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                     "tracks_merged": merged,
                     **pair_debug,
                 }
+            return frames_out, tracking_info
+
+        if tgts:
+            # タップした時刻（t, 秒）のコマから追い始め、後ろへ・前へと両方向に追う。
+            # 動画の最初は蹲踞・入場などで選手が審判と重なりやすく、そこから追うと
+            # 審判を掴んだまま離れない（正解データの動画6で 4% まで落ちた）。
+            start_t = tgts[0].get("t") if isinstance(tgts[0], dict) else None
+            k = _nearest_sample(sampled_times, start_t)
+            tg_pts = [{"x": float(tg["x"]), "y": float(tg["y"])} for tg in tgts]
+            opp_auto = False
+            if len(tg_pts) == 1 and opponent_mode == "position":
+                # 自分だけ選んだとき: 相手は「打てる距離か（間合い）」を測るためだけに追う。
+                # タップしたコマで自分にいちばん近く、大きさが近い人を相手とみなす。
+                opp = _guess_opponent(per_frame[k] if per_frame else [], tg_pts[0])
+                if opp is not None:
+                    tg_pts.append(opp)
+                    opp_auto = True
+            # まず自動の追跡（動画全体を見て2人を決める。途中で乗り移りにくい）で2人を出し、
+            # タップした場面でその2人のどちらかが「タップした人」なら、それを使って並べ替える。
+            # 自動の2人にタップした人がいない（観客・審判を選んでいた）ときだけ、タップから追う。
+            auto_out, auto_info = _auto_track()
+            n_user = len(tgts)
+            order = _match_taps_to_auto(auto_out, tg_pts[:n_user], k)
+            appear_rejects = 0
+            if order is not None:
+                frames_out = _reorder_poses(auto_out, order)
+                tracking_info = {**auto_info, "mode": "tap_on_auto", "auto_mode": auto_info.get("mode")}
+                opp_auto = (n_user == 1 and opponent_mode == "position")
+            else:
+                frames_out, appear_rejects = _track_taps(per_frame, tg_pts, k)
+                tracking_info = {"mode": "tap_targets", "auto_rejected": True}
+            tracking_info["start_index"] = k
+            tracking_info["start_time_sec"] = (float(sampled_times[k]) if sampled_times else 0.0)
+            tracking_info["players_selected"] = len(tgts)
+            tracking_info["opponent"] = "position_only" if opp_auto else ("full" if len(tg_pts) >= 2 else "none")
+            tracking_info["appearance_rejects"] = appear_rejects
+        else:
+            frames_out, tracking_info = _auto_track()
 
         # --- 診断サマリ（第1段階の合格条件「検出0のフレームが無い」を確認するため常に返す） ---
         counts = [len(d) for d in per_frame]

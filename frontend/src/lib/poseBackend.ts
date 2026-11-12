@@ -22,6 +22,8 @@ const REMOTE_TIMEOUT_MS = 8000;
 
 let BACKEND = LOCAL_BACKEND;
 let cachedAvailable: boolean | null = null;
+// 使うサーバーが対応している機能（/health の features）。古いサーバーは空
+let serverFeatures: string[] = [];
 
 async function ping(base: string, timeoutMs: number): Promise<boolean> {
   try {
@@ -29,7 +31,12 @@ async function ping(base: string, timeoutMs: number): Promise<boolean> {
     const t = setTimeout(() => ctrl.abort(), timeoutMs);
     const res = await fetch(`${base}/health`, { signal: ctrl.signal });
     clearTimeout(t);
-    return res.ok;
+    if (!res.ok) return false;
+    try {
+      const j = await res.json();
+      serverFeatures = Array.isArray(j?.features) ? j.features : [];
+    } catch { serverFeatures = []; }
+    return true;
   } catch {
     return false;
   }
@@ -137,6 +144,13 @@ export async function extractPoseFramesJob(file, { fps = 10, maxSeconds = DEFAUL
 // バックエンドが使えればそちら、無ければブラウザ処理で骨格抽出する統合関数
 export async function extractPose({ file, url, fps = 10, maxSeconds = DEFAULT_MAX_SECONDS, targets = null, model = null, opponent = '', onStage, onProgress, durationSec = 0 }: any = {}) {
   if (file && (await backendAvailable())) {
+    // 自分だけ（相手は位置だけ）に対応していない古いサーバーでは、1人だけ渡すと相手が
+    // 出ず間合いが測れない（打突が数えられない）。その場合は今までどおり自動で2人を出し、
+    // 相手は呼び出し側で位置だけにする。
+    if (opponent === 'position' && !serverFeatures.includes('opponent_position')) {
+      targets = null;
+      opponent = '';
+    }
     try {
       if (onStage) onStage('server');
       // 長い動画は非同期ジョブ（進捗が出る）、短い動画は同期（往復が少なく速い）
@@ -150,5 +164,7 @@ export async function extractPose({ file, url, fps = 10, maxSeconds = DEFAULT_MA
       console.error('骨格サーバー失敗。ブラウザ処理にフォールバック:', err);
     }
   }
-  return extractPoseFrames(url, { fps, maxSeconds, targets, onStage, onProgress });
+  // ブラウザ処理は「相手は位置だけ」を知らないので、自分だけのときは自動で2人を出す
+  // （相手は呼び出し側で位置だけにする）
+  return extractPoseFrames(url, { fps, maxSeconds, targets: opponent === 'position' ? null : targets, onStage, onProgress });
 }
