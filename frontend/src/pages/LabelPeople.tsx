@@ -137,12 +137,14 @@ export default function LabelPeople() {
     const box = rectOf(a, b);
     // ほとんど動かさずに押した＝旗を押した
     if (box.w < 0.012 && box.h < 0.012) {
+      dirty.current = true;
       setFlags((old) => [...old, { x: b.x, y: b.y }]);
       order.current.push('flag');
       setMessage('旗を押しました。もう1本の旗や、ほかの審判の旗も押せます');
       return;
     }
     if (box.w < 0.01 || box.h < 0.02) { setMessage('人を頭から足までドラッグして囲んでください'); return; }
+    dirty.current = true;
     setBoxes((old) => [...old, { role, box }]);
     order.current.push('box');
     setMessage(`${ROLE_TEXT[role]}を囲みました。ほかにもいれば続けて囲み、終わったら「このコマは終わり」`);
@@ -150,9 +152,17 @@ export default function LabelPeople() {
 
   const undo = useCallback(() => {
     const last = order.current.pop();
+    if (last) dirty.current = true;
     if (last === 'flag') setFlags((old) => old.slice(0, -1));
     else if (last === 'box') setBoxes((old) => old.slice(0, -1));
   }, []);
+  // 囲み・旗を付けたら（取り消したら）すぐ印に入れる。「このコマは終わり」を押し忘れて送っても消えないように
+  const dirty = useRef(false);
+  useEffect(() => {
+    if (!dirty.current) return;
+    dirty.current = false;
+    setData((d) => d ? { ...d, items: { ...d.items, [peopleKey(t)]: { t, boxes, ...(flags.length ? { flags } : {}) } } } : d);
+  }, [boxes, flags, t]);
   /** いまのコマを確かめ終わりにして、次のまだのコマへ */
   const finish = useCallback(() => {
     if (!data) return;
