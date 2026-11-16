@@ -926,6 +926,7 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         # 選手の見た目を覚えて追う仕組み（player_reid.py）。タップ指定が無く、部品がそろっているときだけ使う
         reid_on = (not tgts) and player_reid.available() and os.environ.get("KENDO_REID", "1") != "0"
         reid_error = None
+        reid_time = {"features": 0.0, "track": 0.0, "cache": 0.0}   # 段階ごとの時間（秒。診断用）
         reid_frames = None
         reid_seed = None
         reid_info = None
@@ -1006,6 +1007,7 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                         })
                 if reid_on and det:
                     # 体の見た目（全員）と面の確率（3コマに1コマ）。動画を読み直さないよう、ここで計算する
+                    _t0 = time.monotonic()
                     try:
                         for d_, f_ in zip(det, player_reid.body_features(frame, det)):
                             d_["feat"] = f_
@@ -1015,6 +1017,7 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                     except Exception as e:  # 失敗したら今までの追跡に戻す
                         reid_on = False
                         reid_error = f"{type(e).__name__}: {e}"
+                    reid_time["features"] += time.monotonic() - _t0
                 per_frame.append(det)
                 if progress_cb is not None:
                     progress_cb(len(per_frame), total_samples)
@@ -1126,6 +1129,7 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                     pickle.dump({"per_frame": per_frame, "max_move": max_move}, f)
             if reid_on:
                 # まず選手の見た目を覚えて追う仕組み。出発点が見つからない・失敗したときは今までの追跡
+                _t0 = time.monotonic()
                 try:
                     seed = player_reid.propose_seed(per_frame)
                     if seed is not None:
@@ -1135,6 +1139,7 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                 except Exception as e:
                     reid_frames = None
                     reid_error = f"{type(e).__name__}: {e}"
+                reid_time["track"] = time.monotonic() - _t0
             if reid_frames is not None:
                 # 新しい追跡がうまくいったときは、今までの追跡（動画を読み直して姿勢を取り直す重い処理を含む）は動かさない
                 frames_out = reid_frames
@@ -1240,11 +1245,14 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         result = {"frames": frames_out, "pose_fps": fps, "truncated": truncated, "diagnostics": diagnostics}
         if reid_error:
             diagnostics["reid_error"] = reid_error
+        diagnostics["timing"] = {"total": round(time.monotonic() - t_start, 1),
+                                 **{k: round(v, 1) for k, v in reid_time.items()}}
         # 画面で「この2人で合っていますか？」と確かめ、違えば /retrack で選び直せるようにする
         if reid_on and not tgts and per_frame:
             try:
                 seed_f, chosen = reid_seed if reid_frames is not None else _fallback_seed(per_frame, frames_out)
                 if seed_f is not None:
+                    _t0 = time.monotonic()
                     result["reid"] = {
                         "token": player_reid.save_cache(per_frame, fps, sampled_times),
                         "seed_frame": int(seed_f),
@@ -1252,6 +1260,7 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                         "chosen": [int(c) for c in chosen],
                         "candidates": player_reid.candidates(per_frame[seed_f]),
                     }
+                    diagnostics["timing"]["cache"] = round(time.monotonic() - _t0, 1)
             except Exception as e:
                 diagnostics["reid_cache_error"] = f"{type(e).__name__}: {e}"
 

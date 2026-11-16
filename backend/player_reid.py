@@ -62,6 +62,10 @@ def _session():
         import onnxruntime as ort
         so = ort.SessionOptions()
         so.intra_op_num_threads = int(os.environ.get("KENDO_REID_THREADS", "4"))
+        # 計算が終わったあとに CPU を空回りして待たない。空回りすると、すぐ後の人物検出・姿勢推定が遅くなる
+        # （VPS 実測: 30秒の動画で全体 151秒 → 292秒。この画像AIの計算そのものは21秒）
+        so.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        so.add_session_config_entry("session.inter_op.allow_spinning", "0")
         _sess = ort.InferenceSession(ONNX_PATH, so, providers=["CPUExecutionProvider"])
     return _sess
 
