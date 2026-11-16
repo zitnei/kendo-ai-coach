@@ -24,6 +24,13 @@ class PeopleLabelTest(unittest.TestCase):
         self.assertEqual(ground_truth._validate(label())["sha256"], "a" * 64)
         other = label(items={"0.500": {"t": 0.5, "boxes": [{"role": "other", "box": {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.6}}]}})
         self.assertEqual(ground_truth._validate(other)["sha256"], "a" * 64)
+        flag = label(items={"0.500": {"t": 0.5, "boxes": [], "flags": [{"x": 0.3, "y": 0.4}]}})
+        self.assertEqual(ground_truth._validate(flag)["sha256"], "a" * 64)
+
+    def test_bad_flag(self):
+        for flags in ([{"x": 1.5, "y": 0.4}], [{"x": "a", "y": 0.1}], {"x": 0.1}):
+            with self.assertRaises(HTTPException):
+                ground_truth._validate(label(items={"0.500": {"t": 0.5, "boxes": [], "flags": flags}}))
 
     def test_bad(self):
         bad = [

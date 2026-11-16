@@ -8,7 +8,9 @@ import type { VideoManifest } from '@/lib/labeling';
 export type PeopleRole = 'other' | 'referee' | 'audience';
 export type PeopleBox = { role: PeopleRole; box: { x: number; y: number; w: number; h: number } };
 /** 1コマ分。items にあれば「確かめ終わった」（boxes が空なら、囲む人はいなかった） */
-export type PeopleItem = { t: number; boxes: PeopleBox[] };
+/** 審判の旗を押した所（動画の幅・高さを1とした割合）。旗を持つ人＝審判とAIに教え、旗そのものを見つけるAIの材料にもする */
+export type PeopleFlag = { x: number; y: number };
+export type PeopleItem = { t: number; boxes: PeopleBox[]; flags?: PeopleFlag[] };
 export type PeopleLabels = {
   kind: 'people'; version: 1; schema_version: 1;
   labeler: string; video_name: string; frames_file: string; created_at: string;
@@ -46,6 +48,9 @@ export function parsePeopleLabels(text: string): PeopleLabels {
   for (const [k, it] of Object.entries<any>(d.items)) {
     if (!it || !finite(it.t) || peopleKey(it.t) !== k || !Array.isArray(it.boxes)) throw new Error(`${k}秒の印が正しくありません`);
     if (it.boxes.some((b: any) => !['other', 'referee', 'audience'].includes(b?.role) || !validPeopleBox(b.box))) throw new Error(`${k}秒の枠が正しくありません`);
+    if (it.flags != null && (!Array.isArray(it.flags) || it.flags.some((p: any) => !finite(p?.x) || !finite(p?.y) || p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1))) {
+      throw new Error(`${k}秒の旗が正しくありません`);
+    }
   }
   return { ...d, schema_version: 1 } as PeopleLabels;
 }
@@ -53,5 +58,6 @@ export function parsePeopleLabels(text: string): PeopleLabels {
 /** 集計: 確かめたコマ・囲んだ人の数 */
 export function peopleReport(d: PeopleLabels) {
   const people = Object.values(d.items).reduce((n, it) => n + it.boxes.length, 0);
-  return { total: d.targets.length, done: d.targets.filter((t) => peopleKey(t) in d.items).length, people };
+  const flags = Object.values(d.items).reduce((n, it) => n + (it.flags?.length || 0), 0);
+  return { total: d.targets.length, done: d.targets.filter((t) => peopleKey(t) in d.items).length, people, flags };
 }

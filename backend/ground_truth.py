@@ -204,6 +204,12 @@ def _validate(data):
                         or box["x"] < 0 or box["y"] < 0 or box["w"] <= 0 or box["h"] <= 0 \
                         or box["x"] + box["w"] > 1.001 or box["y"] + box["h"] > 1.001:
                     raise HTTPException(400, "審判・観客の枠が正しくありません")
+            # 審判の旗を押した所（無くてもよい）
+            flags = item.get("flags")
+            if flags is not None and (not isinstance(flags, list) or any(
+                    not isinstance(p, dict) or not num(p.get("x")) or not num(p.get("y"))
+                    or not 0 <= p["x"] <= 1 or not 0 <= p["y"] <= 1 for p in flags)):
+                raise HTTPException(400, "審判の旗の印が正しくありません")
     return manifest
 
 
