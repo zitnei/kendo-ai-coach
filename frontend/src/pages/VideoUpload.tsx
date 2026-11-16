@@ -29,6 +29,8 @@ import { compareToTemplate, pickTemplateForTechnique } from '@/lib/poseTemplate'
 const TECH_LABELS = { men: '面', kote: '小手', do: '胴', tsuki: '突き' };
 import { createAnalysis, putAnalysisMedia } from '@/lib/store';
 import { useAuth } from '@/lib/AuthContext';
+import PlayerConfirmDialog from '@/components/kendo/PlayerConfirmDialog';
+import type { ReidInfo } from '@/lib/poseBackend';
 import type { Frame } from '@/lib/types';
 import kendokaRight from '@/assets/kendoka-right.webp';
 import kendokaKids from '@/assets/kendoka-kids.webp';
@@ -212,6 +214,19 @@ export default function VideoUpload() {
 
   const clearTargets = (id) => setTargets((prev) => ({ ...prev, [id]: [] }));
 
+  // 「この2人で合っていますか？」の確かめ（サーバーが選手を選んだときだけ出す）
+  const [confirm, setConfirm] = useState<{ url: string; title: string; reid: ReidInfo; resolve: (f: any[] | null) => void } | null>(null);
+  /** 骨格に AI が選んだ2人の情報があれば確かめてもらい、選び直したら新しい骨格を返す */
+  const confirmPlayers = async (video, frames) => {
+    const reid = (frames as any)?.reid as ReidInfo | undefined;
+    if (!reid || (frames as any).reidConfirmed || !reid.candidates?.length) return frames;
+    const picked = await new Promise<any[] | null>((resolve) => setConfirm({ url: video.url, title: video.title, reid, resolve }));
+    setConfirm(null);
+    const out = picked || frames;
+    (out as any).reidConfirmed = true;
+    return out;
+  };
+
   const handleSkeletonExtracted = (id, frames) => {
     setSkeletonData((prev) => ({ ...prev, [id]: frames }));
   };
@@ -252,6 +267,13 @@ export default function VideoUpload() {
               variant: 'destructive',
             });
           }
+        }
+
+        // AI が選んだ2人を確かめてもらう（違えば選び直して追い直す）
+        if ((frames as any)?.reid && !(frames as any).reidConfirmed) {
+          setAnalyzeStatus(`(${i + 1}/${videos.length}) 選手の確認を待っています…`);
+          frames = await confirmPlayers(video, frames);
+          setSkeletonData((prev) => ({ ...prev, [video.id]: frames }));
         }
 
         // 選手①(左)・選手②(右)をそれぞれ採点する。保存の主体は選手①、
@@ -474,6 +496,7 @@ export default function VideoUpload() {
   }
 
   return (<>
+    {confirm && <PlayerConfirmDialog videoUrl={confirm.url} title={confirm.title} reid={confirm.reid} onDone={confirm.resolve} />}
     {usePhoneLayout && <div className="phone-mobile-only mx-auto max-w-md space-y-5 md:hidden">
       <div>{stepper}{shinTaiStatus}</div>
       <div className="flex items-start justify-between px-1">

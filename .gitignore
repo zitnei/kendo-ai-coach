@@ -46,3 +46,6 @@ base44/.app.jsonc
 backend/shinai/try_frames.json
 backend/shinai/try_frames_shinai.json
 backend/shinai/try_frames_*.json
+
+# 選手の見た目を覚えて追う仕組みの部品（大きいので git に入れず update_vps.ps1 で送る）
+backend/models/reid/

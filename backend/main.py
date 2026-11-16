@@ -51,6 +51,7 @@ from rtmlib.tools.pose_estimation.post_processings import get_simcc_maximum
 from tracking import run_tracking, select_player_pair, emit_frames, score_track, missing_boxes
 from stabilize import stabilize as stabilize_frames
 import shinai_detect
+import player_reid
 import llm_comment
 import chat_ai
 
@@ -922,6 +923,12 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         total_samples = max(1, int(span / step))
 
         per_frame = []  # 各サンプルフレームの検出リスト [{"joints":..., "cx":..., "cy":..., "h":...}]
+        # 選手の見た目を覚えて追う仕組み（player_reid.py）。タップ指定が無く、部品がそろっているときだけ使う
+        reid_on = (not tgts) and player_reid.available() and os.environ.get("KENDO_REID", "1") != "0"
+        reid_error = None
+        reid_frames = None
+        reid_seed = None
+        reid_info = None
         sampled_times = []  # 元動画上の秒。GT は browser currentTime 秒なので必ず保持する。
         idx = 0
         truncated = False
@@ -997,6 +1004,17 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                             "wrist": wrist,                                 # 手首の平均信頼度
                             "center_dist": ((cx - 0.5) ** 2 + (cy - 0.5) ** 2) ** 0.5,
                         })
+                if reid_on and det:
+                    # 体の見た目（全員）と面の確率（3コマに1コマ）。動画を読み直さないよう、ここで計算する
+                    try:
+                        for d_, f_ in zip(det, player_reid.body_features(frame, det)):
+                            d_["feat"] = f_
+                        if len(per_frame) % player_reid.MEN_EVERY == 0:
+                            for d_, m_ in zip(det, player_reid.head_men_prob(frame, det)):
+                                d_["menp"] = m_
+                    except Exception as e:  # 失敗したら今までの追跡に戻す
+                        reid_on = False
+                        reid_error = f"{type(e).__name__}: {e}"
                 per_frame.append(det)
                 if progress_cb is not None:
                     progress_cb(len(per_frame), total_samples)
@@ -1106,13 +1124,27 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                 import pickle
                 with open(dump_path, "wb") as f:
                     pickle.dump({"per_frame": per_frame, "max_move": max_move}, f)
+            if reid_on:
+                # まず選手の見た目を覚えて追う仕組み。出発点が見つからない・失敗したときは今までの追跡
+                try:
+                    seed = player_reid.propose_seed(per_frame)
+                    if seed is not None:
+                        feats = [[d.get("feat") for d in fr] for fr in per_frame]
+                        reid_frames, reid_info = player_reid.track(per_frame, feats, seed[0], seed[1])
+                        reid_seed = seed
+                except Exception as e:
+                    reid_frames = None
+                    reid_error = f"{type(e).__name__}: {e}"
             assignments, summaries, merged = run_tracking(per_frame, max_court_move=max_move)
             id_a, id_b, pair_debug = select_player_pair(summaries, assignments)
             # 見失った区間は「このあたりに居るはず」という枠を予測し、そこへ姿勢推定を
             # かけ直して拾う。鍔迫り合いで2人が1つの枠に融合する場面を埋めるため。
             recovered = recover_missing(video_path, per_frame, assignments, pose_model,
                                         fps, max_seconds, max_move)
-            if id_a is not None:
+            if reid_frames is not None:
+                frames_out = reid_frames
+                tracking_info = {**reid_info, "tracks_total": len(summaries)}
+            elif id_a is not None:
                 frames_out, lock_info = emit_frames(assignments, id_a, id_b,
                                                     max_court_move=max_move,
                                                     recovered=recovered)
@@ -1202,6 +1234,22 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
             diagnostics["shinai"] = {"enabled": False, "error": str(e)}
 
         result = {"frames": frames_out, "pose_fps": fps, "truncated": truncated, "diagnostics": diagnostics}
+        if reid_error:
+            diagnostics["reid_error"] = reid_error
+        # 画面で「この2人で合っていますか？」と確かめ、違えば /retrack で選び直せるようにする
+        if reid_on and not tgts and per_frame:
+            try:
+                seed_f, chosen = reid_seed if reid_frames is not None else _fallback_seed(per_frame, frames_out)
+                if seed_f is not None:
+                    result["reid"] = {
+                        "token": player_reid.save_cache(per_frame, fps, sampled_times),
+                        "seed_frame": int(seed_f),
+                        "seed_time": float(sampled_times[seed_f] if seed_f < len(sampled_times) else seed_f / fps),
+                        "chosen": [int(c) for c in chosen],
+                        "candidates": player_reid.candidates(per_frame[seed_f]),
+                    }
+            except Exception as e:
+                diagnostics["reid_cache_error"] = f"{type(e).__name__}: {e}"
 
         # debug=1 のときだけ、人物ごとの明細を返す（重いので既定は返さない）。
         if want_debug:
@@ -1230,6 +1278,24 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
     finally:
         if cap is not None:
             cap.release()
+
+
+def _fallback_seed(per_frame, frames_out):
+    """新しい追跡の出発点が見つからなかったとき、今までの追跡で2人とも出ていて離れているコマを、確かめる場面にする。
+    出した骨格の関節は検出のものをそのまま使っているので、同じものを指す検出の番号を探す。"""
+    for i, fr in enumerate(frames_out):
+        ps = fr.get("poses") or []
+        if len(ps) < 2 or not ps[0] or not ps[1] or i >= len(per_frame):
+            continue
+        idx = [next((j for j, d in enumerate(per_frame[i]) if d["joints"] is p), None) for p in ps[:2]]
+        if None in idx or idx[0] == idx[1]:
+            continue
+        a, b = per_frame[i][idx[0]], per_frame[i][idx[1]]
+        if a.get("feat") is None or b.get("feat") is None:
+            continue
+        if ((a["cx"] - b["cx"]) ** 2 + (a["cy"] - b["cy"]) ** 2) ** 0.5 >= player_reid.SEP * max(a["h"], b["h"]):
+            return i, idx
+    return None, None
 
 
 async def _save_upload(file: UploadFile) -> str:
@@ -1431,6 +1497,31 @@ def get_job_result(job_id: str):
             status_code=409,
         )
     return job["result"]
+
+
+@app.post("/retrack")
+def retrack(body: dict = Body(...)):
+    """画面で選び直した2人を出発点に、骨格を追い直す（検出は /extract・/jobs のときに保存したものを使う）。"""
+    cached = player_reid.load_cache(str(body.get("token") or ""))
+    if cached is None:
+        return JSONResponse({"error": "選び直しの情報が見つかりません（時間がたって消えた可能性があります）"}, status_code=404)
+    per_frame, feats, fps, sampled_times = cached
+    try:
+        frame = int(body.get("frame"))
+        idx = [int(v) for v in body.get("idx")]
+    except Exception:
+        return JSONResponse({"error": "frame と idx（2人の番号）を指定してください"}, status_code=400)
+    if not (0 <= frame < len(per_frame)) or len(idx) != 2 or idx[0] == idx[1] \
+            or not all(0 <= j < len(per_frame[frame]) for j in idx):
+        return JSONResponse({"error": "選んだ場面か人の番号が正しくありません"}, status_code=400)
+    try:
+        frames_out, info = player_reid.track(per_frame, feats, frame, idx)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    frames_out, stab_info = stabilize_frames(frames_out, fps)
+    for i, fr in enumerate(frames_out):
+        fr["source_time_sec"] = float(sampled_times[i] if i < len(sampled_times) else i / fps)
+    return {"frames": frames_out, "pose_fps": fps, "diagnostics": {"tracking": info, "stabilize": stab_info}}
 
 
 @app.delete("/jobs/{job_id}")

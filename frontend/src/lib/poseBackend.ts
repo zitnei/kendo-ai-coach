@@ -94,7 +94,30 @@ function toFrames(json) {
   // 配列に印だけ付けて呼び出し側（VideoUpload）で利用者に知らせられるようにする。
   if (json.truncated) (frames as any).truncated = true;
   if (json.diagnostics) (frames as any).diagnostics = json.diagnostics;
+  // 選手の見た目を覚えて追う仕組みが選んだ2人（「この2人で合っていますか？」で確かめる）
+  if (json.reid) (frames as any).reid = json.reid;
   return frames;
+}
+
+/** サーバーが選手を選んだときの情報（backend/player_reid.py） */
+export type ReidInfo = {
+  token: string;
+  seed_frame: number;
+  seed_time: number;
+  /** AI が選んだ2人（①, ②）。candidates の idx */
+  chosen: [number, number];
+  candidates: { idx: number; bbox: [number, number, number, number] }[];
+};
+
+/** 選び直した2人で、骨格を追い直す（サーバーに残っている検出を使うので速い） */
+export async function retrackPose(token: string, frame: number, idx: [number, number]) {
+  const res = await fetch(`${BACKEND}/retrack`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, frame, idx }),
+  });
+  if (!res.ok) throw new Error(res.status === 404 ? '時間がたって選び直しの情報が消えました。もう一度アップロードしてください' : `骨格サーバーエラー: ${res.status}`);
+  return toFrames(await res.json());
 }
 
 // 動画ファイルをバックエンドに送って骨格フレーム配列を得る（同期・短い動画向け）
