@@ -28,6 +28,7 @@ import { compareToTemplate, pickTemplateForTechnique } from '@/lib/poseTemplate'
 
 const TECH_LABELS = { men: '面', kote: '小手', do: '胴', tsuki: '突き' };
 import { createAnalysis, putAnalysisMedia } from '@/lib/store';
+import { useAuth } from '@/lib/AuthContext';
 import type { Frame } from '@/lib/types';
 import kendokaRight from '@/assets/kendoka-right.webp';
 import kendokaKids from '@/assets/kendoka-kids.webp';
@@ -84,6 +85,12 @@ export default function VideoUpload() {
     if (!loadFitness()) return 2;
     return 3;
   });
+  // 管理者は、選手・心・体を飛ばして、すぐ動画を入れて骨格分析できる（試しの分析を速く回すため）
+  const { isAdmin } = useAuth();
+  const adminSkipped = useRef(false);
+  useEffect(() => {
+    if (isAdmin && !adminSkipped.current && !fromPlayer && step === 0) { adminSkipped.current = true; setStep(3); }
+  }, [isAdmin, fromPlayer, step]);
   const pre = loadUploadPrefill();
   const preMatch = pre && playerName && nameKey(pre.name) === nameKey(playerName) ? pre : null;
   const [pName, setPName] = useState(playerName);
@@ -338,7 +345,7 @@ export default function VideoUpload() {
   const stepper = (
     <ol className="mb-3 grid grid-cols-4 gap-1">
       {STEPS.map((st, i) => {
-        const can = i === 0 || !!playerName;
+        const can = i === 0 || !!playerName || isAdmin;
         const now = step === i;
         return (
           <li key={st.label}>
@@ -392,6 +399,13 @@ export default function VideoUpload() {
           <p className="text-stone-500 text-sm md:text-xs">選手 → 心 → 体 → 動画 の順に進みます。</p>
         </div>
         {stepper}
+
+        {isAdmin && (
+          <Button variant="outline" onClick={() => setStep(3)}
+                  className="mb-3 min-h-11 w-full gap-1 whitespace-normal border-violet-300 text-violet-800">
+            管理者: 選手・心・体を飛ばして、すぐ骨格分析へ<ChevronRight className="h-4 w-4 shrink-0" />
+          </Button>
+        )}
 
         {playerName && step > 0 && (
           <div className="mb-3 flex items-center gap-2 rounded-lg bg-brand-50 border border-brand-100 px-3 py-2 text-sm">
