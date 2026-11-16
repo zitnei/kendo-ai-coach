@@ -239,13 +239,12 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   const seek = (t: number) => { const v = videoRef.current; if (v) { v.currentTime = Math.max(0, Math.min(t, (v.duration || t) - 0.01)); setTime(v.currentTime); } };
   const step = (d: number) => { videoRef.current?.pause(); seek(time + d); };
   const toggle = () => { const v = videoRef.current; if (!v || editing) return; if (v.paused) void v.play(); else v.pause(); };
+  // 一覧の場面を押したら、その瞬間で止めて見せる（再生は進めない。見たいときは再生ボタンで）
   const jump = (e: MatchEvent) => {
     setOpenId((o) => (o === e.id ? o : e.id));
-    if (loop?.id === e.id) { setLoop(null); return; }
-    const from = Math.max(0, e.t - 0.5), to = e.kind === 'tsuba' ? Math.min(e.end + 0.5, e.t + 6) : e.t + 1.5;
-    setLoop({ from, to, id: e.id });
-    seek(from);
-    if (!editing) void videoRef.current?.play();
+    setLoop(null);
+    videoRef.current?.pause();
+    seek(e.t);
   };
 
   const checkSound = async () => {
