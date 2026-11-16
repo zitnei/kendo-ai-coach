@@ -1135,15 +1135,19 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                 except Exception as e:
                     reid_frames = None
                     reid_error = f"{type(e).__name__}: {e}"
-            assignments, summaries, merged = run_tracking(per_frame, max_court_move=max_move)
-            id_a, id_b, pair_debug = select_player_pair(summaries, assignments)
-            # 見失った区間は「このあたりに居るはず」という枠を予測し、そこへ姿勢推定を
-            # かけ直して拾う。鍔迫り合いで2人が1つの枠に融合する場面を埋めるため。
-            recovered = recover_missing(video_path, per_frame, assignments, pose_model,
-                                        fps, max_seconds, max_move)
             if reid_frames is not None:
+                # 新しい追跡がうまくいったときは、今までの追跡（動画を読み直して姿勢を取り直す重い処理を含む）は動かさない
                 frames_out = reid_frames
-                tracking_info = {**reid_info, "tracks_total": len(summaries)}
+                tracking_info = dict(reid_info)
+            else:
+                assignments, summaries, merged = run_tracking(per_frame, max_court_move=max_move)
+                id_a, id_b, pair_debug = select_player_pair(summaries, assignments)
+                # 見失った区間は「このあたりに居るはず」という枠を予測し、そこへ姿勢推定を
+                # かけ直して拾う。鍔迫り合いで2人が1つの枠に融合する場面を埋めるため。
+                recovered = recover_missing(video_path, per_frame, assignments, pose_model,
+                                            fps, max_seconds, max_move)
+            if reid_frames is not None:
+                pass
             elif id_a is not None:
                 frames_out, lock_info = emit_frames(assignments, id_a, id_b,
                                                     max_court_move=max_move,

@@ -41,6 +41,8 @@ SEP = 0.5           # 出発点の2人は体の高さの0.5倍以上離れてい
 MIN_H = 0.05        # これより小さく写る人は見た目を計算しない（遠くの観客）
 MEN_MIN_H = 0.08    # 面の確率を計算する人の大きさ
 MEN_EVERY = 3       # 面の確率は3コマに1コマだけ計算する（出発点の提案にしか使わない。10コマおきだと出発点を外す動画があった）
+TOP_N = 10          # 見た目を計算するのは1コマで大きく写る上位10人まで（正解6本で選手の99.7%が入る。VPS の時間を減らす）
+MEN_TOP_N = 8       # 面の確率も上位8人まで
 INF = 1e9
 
 _sess = None
@@ -81,6 +83,12 @@ def _fmap(batch):
 
 # ---- 見た目の特徴 ----------------------------------------------------------
 
+def _largest(dets, min_h, top_n):
+    """大きく写る順に top_n 人（min_h より小さい人は除く）の番号"""
+    idx = sorted((i for i, d in enumerate(dets) if d["h"] >= min_h), key=lambda i: -dets[i]["h"])
+    return sorted(idx[:top_n])
+
+
 def _body_crop(frame, bb):
     h, w = frame.shape[:2]
     x1, y1, x2, y2 = int(bb[0] * w), int(bb[1] * h), int(bb[2] * w), int(bb[3] * h)
@@ -93,7 +101,7 @@ def _body_crop(frame, bb):
 def body_features(frame, dets):
     """各人の体の見た目（上半身・下半身それぞれ512を長さ1にして並べた1024）。小さく写る人は None。"""
     out = [None] * len(dets)
-    idx = [i for i, d in enumerate(dets) if d["h"] >= MIN_H]
+    idx = _largest(dets, MIN_H, TOP_N)
     for s in range(0, len(idx), 32):
         part = idx[s:s + 32]
         fm = _fmap(np.stack([_body_crop(frame, dets[i]["bbox"]) for i in part]))
@@ -129,7 +137,7 @@ def head_men_prob(frame, dets):
     """各人が面をかぶっている確率（小さく写る人は None）。"""
     w, b = _men_weights()
     out = [None] * len(dets)
-    idx = [i for i, d in enumerate(dets) if d["h"] >= MEN_MIN_H]
+    idx = _largest(dets, MEN_MIN_H, MEN_TOP_N)
     for s in range(0, len(idx), 32):
         part = idx[s:s + 32]
         f = _fmap(np.stack([_head_crop(frame, dets[i]) for i in part])).mean((2, 3))
@@ -163,12 +171,37 @@ def propose_seed(per_frame):
                     continue
                 others = [p for p, j in hi if j not in (hi[x][1], hi[y][1])]
                 sc = hi[x][0] + hi[y][0] - (max(others) if others else 0.0) + 0.5 * min(a["h"], b["h"]) / max(a["h"], b["h"])
+                # 前後の場面でも、同じあたりに面をかぶった人が続けて2人とも見えているか（たまたまの組を選ばない）
+                sc += SUPPORT_W * _support(per_frame, f, a, b)
                 if best is None or sc > best[0]:
                     best = (sc, f, [hi[x][1], hi[y][1]])
     if best is None:
         return None
     _, f, pair = best
     return f, _left_right(per_frame[f], pair)
+
+
+SUPPORT_SPAN = 30   # 前後3秒
+SUPPORT_W = 1.0     # 前後の続きの重み（0.3 だと1コマだけの組を選ぶ動画があった。1.0 で正解6本すべて出発点が正しい）
+
+
+def _support(per_frame, f, a, b):
+    """前後 SUPPORT_SPAN コマで、a・b それぞれの近く（体の高さの0.3×離れたコマ数/3 以内）に面をかぶった人がいた割合"""
+    hit = n = 0
+    for g in range(max(0, f - SUPPORT_SPAN), min(len(per_frame), f + SUPPORT_SPAN + 1)):
+        if g == f:
+            continue
+        ms = [d for d in per_frame[g] if d.get("menp") is not None]
+        if not ms:
+            continue
+        n += 1
+        ok = 0
+        for p in (a, b):
+            r = max(0.3, 0.1 * abs(g - f)) * p["h"]
+            if any(d["menp"] >= MEN_THR and math.hypot(d["cx"] - p["cx"], d["cy"] - p["cy"]) <= r for d in ms):
+                ok += 1
+        hit += ok == 2
+    return hit / n if n else 0.0
 
 
 def _left_right(dets, pair):
@@ -442,4 +475,4 @@ def load_cache(token):
 
 def candidates(dets):
     """出発点のコマで、画面で選べる人（小さく写る人は除く）"""
-    return [{"idx": j, "bbox": [round(float(v), 4) for v in d["bbox"]]} for j, d in enumerate(dets) if d["h"] >= MIN_H]
+    return [{"idx": j, "bbox": [round(float(v), 4) for v in d["bbox"]]} for j, d in enumerate(dets) if d.get("feat") is not None]
