@@ -45,5 +45,19 @@ class PeopleLabelTest(unittest.TestCase):
                 ground_truth._validate(d)
 
 
+class MenLabelTest(unittest.TestCase):
+    def men(self, items):
+        return {"kind": "men", "version": 1, "schema_version": 1, "manifest": MANIFEST, "targets": [0.5], "items": items}
+
+    def test_ok(self):
+        d = self.men({"0.500": {"t": 0.5, "heads": [{"x": 0.2, "y": 0.3, "men": True}, {"x": 0.6, "y": 0.3, "men": False}]}})
+        self.assertEqual(ground_truth._validate(d)["sha256"], "a" * 64)
+
+    def test_bad(self):
+        for heads in ([{"x": 0.2, "y": 0.3, "men": "yes"}], [{"x": 1.2, "y": 0.3, "men": True}], "x"):
+            with self.assertRaises(HTTPException):
+                ground_truth._validate(self.men({"0.500": {"t": 0.5, "heads": heads}}))
+
+
 if __name__ == "__main__":
     unittest.main()

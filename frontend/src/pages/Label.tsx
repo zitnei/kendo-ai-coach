@@ -2,7 +2,7 @@
 // 社内スタッフがブラウザだけで印付けとチェックを行う。
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Swords, ScanEye, ClipboardCheck, ShieldCheck, Youtube, GraduationCap, Wrench, MapPin, BookOpen, Columns2, Crosshair, UserX } from 'lucide-react';
+import { Swords, ScanEye, ClipboardCheck, ShieldCheck, Youtube, GraduationCap, Wrench, MapPin, BookOpen, Columns2, Crosshair, UserX, HardHat } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import CompletenessChecklist from '@/components/labeling/CompletenessChecklist';
 import AssignedVideos from '@/components/labeling/AssignedVideos';
@@ -70,6 +70,9 @@ export default function Label() {
           </Card>
           <Card to="/label/people" icon={UserX} title="⑦ 審判・観客（骨格の乗り移りを減らす）">
             動画から選んだ30コマで、審判や選手の近くの観客など、選手以外の人をドラッグで囲みます（審判か観客かは分けません）。AIが「この人は選手ではない」と覚えます。1本10分ほど。
+          </Card>
+          <Card to="/label/men" icon={HardHat} title="⑧ 面（面をかぶっているか）">
+            動画から選んだ30コマで、人の頭を押して「面あり」「面なし」を付けます。AIが選手（面をかぶった人）を見分ける力を育てます。1本10分ほど。
           </Card>
           <Card to="/label/tracking" icon={ScanEye} title="補助: 既存の骨格を判定">
             骨格の線が、試合をしている選手に乗っているかを1コマずつ答えます。80コマで5分ほどです。

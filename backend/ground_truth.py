@@ -19,7 +19,7 @@ from gt_completeness import check_complete
 
 router = APIRouter(prefix="/api/gt")
 MAX_LABEL_BYTES = 5 * 1024 * 1024
-KINDS = {"positions", "strikes", "tracking", "shinai", "people"}
+KINDS = {"positions", "strikes", "tracking", "shinai", "people", "men"}
 EVAL_DIR = Path(os.environ.get("KENDO_EVAL_DIR", "/root/kendo-eval"))
 MAX_VIDEO_BYTES = 2 * 1024 ** 3
 TOTAL_QUOTA_BYTES = int(float(os.environ.get("KENDO_EVAL_QUOTA_GB", "100")) * 1024 ** 3)
@@ -210,6 +210,20 @@ def _validate(data):
                     not isinstance(p, dict) or not num(p.get("x")) or not num(p.get("y"))
                     or not 0 <= p["x"] <= 1 or not 0 <= p["y"] <= 1 for p in flags)):
                 raise HTTPException(400, "審判の旗の印が正しくありません")
+    if data["kind"] == "men":
+        # 面の印: コマごとに、押した頭の位置と「面をかぶっているか」
+        if data.get("version") != 1 or not isinstance(data.get("targets"), list) or not isinstance(data.get("items"), dict):
+            raise HTTPException(400, "面の印の形が正しくありません")
+        num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+        if any(not num(t) for t in data["targets"]):
+            raise HTTPException(400, "面の印のコマが正しくありません")
+        for key, item in data["items"].items():
+            if not isinstance(item, dict) or not num(item.get("t")) or key != f"{float(item['t']):.3f}" or not isinstance(item.get("heads"), list):
+                raise HTTPException(400, "面の印が正しくありません")
+            for h in item["heads"]:
+                if not isinstance(h, dict) or not num(h.get("x")) or not num(h.get("y")) or not 0 <= h["x"] <= 1 \
+                        or not 0 <= h["y"] <= 1 or not isinstance(h.get("men"), bool):
+                    raise HTTPException(400, "面の印の頭が正しくありません")
     return manifest
 
 
@@ -238,7 +252,7 @@ async def add_label(request: Request, user: dict = Depends(accounts.require_admi
                   int(completeness["complete"]), json.dumps(completeness["missing"], ensure_ascii=False)))
         has_video = c.execute("SELECT 1 FROM gt_videos WHERE sha256=?", (manifest["sha256"].lower(),)).fetchone()
     # people（審判・観客の枠）も評価に回す: 骨格が審判・観客に乗ったコマの割合を測る
-    if has_video and completeness["complete"] and data["kind"] != "shinai":
+    if has_video and completeness["complete"] and data["kind"] not in ("shinai", "men"):
         import gt_worker
         gt_worker.enqueue(manifest["sha256"].lower())
     return {"id": iid, "ok": True, "attempt": attempt, **completeness}
