@@ -1011,6 +1011,8 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                     try:
                         for d_, f_ in zip(det, player_reid.body_features(frame, det)):
                             d_["feat"] = f_
+                        for d_, c_ in zip(det, player_reid.color_features(frame, det)):
+                            d_["color"] = c_     # 服の色（①②を見分ける）
                         if len(per_frame) % player_reid.MEN_EVERY == 0:
                             for d_, m_ in zip(det, player_reid.head_men_prob(frame, det)):
                                 d_["menp"] = m_
