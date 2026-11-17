@@ -43,7 +43,6 @@ const LabelPositions = lazy(() => import('@/pages/LabelPositions'));
 const LabelShinai = lazy(() => import('@/pages/LabelShinai'));
 const LabelPeople = lazy(() => import('@/pages/LabelPeople'));
 const LabelMen = lazy(() => import('@/pages/LabelMen'));
-const Video360 = lazy(() => import('@/pages/Video360'));
 const LabelGuide = lazy(() => import('@/pages/LabelGuide'));
 const LabelTutorial = lazy(() => import('@/pages/LabelTutorial'));
 const GroundTruth = lazy(() => import('@/pages/GroundTruth'));
@@ -118,7 +117,6 @@ const AuthenticatedApp = () => {
           <Route path="/kengo" element={<Kengo />} />
           <Route path="/trivia" element={<Trivia />} />
           <Route path="/proposals" element={<Proposals />} />
-          <Route path="/vr360" element={<Video360 />} />
           <Route path="/by-age" element={<ByAge />} />
           <Route path="/chat" element={<Chat />} />
           <Route path="/admin" element={<Admin />} />

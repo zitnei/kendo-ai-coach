@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { ROLE_LABEL } from '@/lib/api';
-import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, ClipboardList, ShieldCheck, House, BookOpen, ArrowLeft, MoreHorizontal, X, Settings, Glasses } from 'lucide-react';
+import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, ClipboardList, ShieldCheck, House, BookOpen, ArrowLeft, MoreHorizontal, X, Settings } from 'lucide-react';
 import ThemePicker from '@/components/kendo/ThemePicker';
 import { useTheme } from '@/lib/theme';
 import { Button } from '@/components/ui/button';
@@ -31,7 +31,6 @@ const NAV_ITEMS = [
   { path: '/admin', label: '管理者', kid: 'かんりしゃ', icon: ShieldCheck, roles: ['admin'] },
   { path: '/label', label: '正解データづくり', kid: 'せいかいデータづくり', icon: ClipboardList, roles: ['admin', 'staff'] },
   { path: '/ground-truth', label: '正解データ', kid: 'せいかいデータ', icon: ClipboardList, roles: ['admin', 'staff'] },
-  { path: '/vr360', label: '360度・VR（デモ）', kid: 'VRで みよう', icon: Glasses, roles: ['admin'] },
 ] as { path: string; label: string; kid: string; kidLines?: string[]; icon: any; lines?: string[]; roles?: string[] }[];
 
 export default function AppLayout() {
