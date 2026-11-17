@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { Loader2, ArrowLeft, MessageSquare, Ruler, Brain } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -23,6 +23,9 @@ import { getAnalysis, getAnalysisVideoUrl, getAnalysisSkeleton } from '@/lib/sto
 import { mentalComment, type ShinGiTai } from '@/lib/coachAssessment';
 import type { Analysis, Frame, ScoreDetails } from '@/lib/types';
 
+// 3Dで見る（デモ・管理者だけ）。three.js が重いので開いたときだけ読む
+const Arena3D = lazy(() => import('@/components/kendo/Arena3D'));
+
 const CATEGORY_META = {
   gi: { kanji: '技', subtitle: '技術', text: 'text-brand-600', bar: 'bg-brand-500' },
   tai: { kanji: '体', subtitle: 'フィジカル', text: 'text-[#5f6a3c]', bar: 'bg-[#7d8a52]' },
@@ -45,7 +48,8 @@ export default function AnalysisDetail() {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [skeleton, setSkeleton] = useState<Frame[] | null>(null);
   const [loading, setLoading] = useState(true);
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
+  const [show3d, setShow3d] = useState(false);
   const [ai, setAi] = useState<AiCommentResult | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
 
@@ -228,6 +232,25 @@ export default function AnalysisDetail() {
         <p className="text-sm text-stone-500 bg-white rounded-2xl border border-stone-100 p-4">
           動画はこの端末に保存されていません。試合ビューア（時間ボタン・骨格の表示と直し）は、分析した端末で見られます。
         </p>
+      )}
+
+      {isAdmin && videoUrl && skeleton && (
+        <section className="bg-white rounded-2xl border border-stone-100 p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-stone-900">3Dで見る <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 align-middle">デモ・管理者だけ</span></h3>
+              <p className="text-xs text-stone-400">確かめた2人を試合場に立たせて、回り込んだりVRゴーグルで中に入ったりして見る。360度カメラの動画は <Link to="/vr360" className="text-brand-600 hover:underline">360度で見る</Link></p>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => setShow3d((v) => !v)}>{show3d ? '閉じる' : '開く'}</Button>
+          </div>
+          {show3d && (
+            <div className="mt-3">
+              <Suspense fallback={<p className="text-sm text-stone-500">読み込んでいます…</p>}>
+                <Arena3D videoUrl={videoUrl} skeleton={skeleton} />
+              </Suspense>
+            </div>
+          )}
+        </section>
       )}
 
       {sgt && (
