@@ -118,6 +118,7 @@ const AuthenticatedApp = () => {
           <Route path="/kengo" element={<Kengo />} />
           <Route path="/trivia" element={<Trivia />} />
           <Route path="/proposals" element={<Proposals />} />
+          <Route path="/vr360" element={<Video360 />} />
           <Route path="/by-age" element={<ByAge />} />
           <Route path="/chat" element={<Chat />} />
           <Route path="/admin" element={<Admin />} />
@@ -146,7 +147,6 @@ const AuthenticatedApp = () => {
           <Route path="/label/shinai" element={<LabelShinai />} />
           <Route path="/label/people" element={<LabelPeople />} />
           <Route path="/label/men" element={<LabelMen />} />
-          <Route path="/vr360" element={<Video360 />} />
           <Route path="/label/guide" element={<LabelGuide />} />
           <Route path="/label/tutorial" element={<LabelTutorial />} />
         </Route>
