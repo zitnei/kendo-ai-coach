@@ -11,6 +11,7 @@ import type { Analysis, Frame, Pose } from '@/lib/types';
 import { analyzeMatch, type MatchAnalysis } from '@/lib/matchAnalysis';
 import { buildMatchEvents, summarize, fmtTime, CAT_LABEL, CHANCE_LABEL, type MatchEvent, type Mark } from '@/lib/matchEvents';
 import { audioLevels, audioOnsets } from '@/lib/strikeCandidates';
+import StrikeMasterPanel from '@/components/kendo/StrikeMasterPanel';
 import { saveEditedSkeleton, getOriginalAnalysisSkeleton, restoreOriginalSkeleton } from '@/lib/store';
 import {
   CAT_RULE, DISCLAIMER, FLAG_RULE, REFEREE_CHECKS, RENZOKU_RULE, TECH_RULE, TSUBA_RULE, YUKO_DATOTSU,
@@ -538,6 +539,9 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                     <div className="space-y-1.5 border-t border-stone-100 px-2.5 py-2 text-[11px] leading-relaxed text-stone-600">
                       {e.kind === 'strike' ? (
                         <>
+                          {frames && (
+                            <StrikeMasterPanel frames={frames} player={e.player} frame={e.frame} t={e.t} tech={e.tech} />
+                          )}
                           <p className="font-semibold text-stone-700">審判が見ること（○＝動画で目安あり ×＝目安なし ？＝動画では分からない）</p>
                           <ul className="space-y-0.5">
                             {REFEREE_CHECKS.map((c) => (

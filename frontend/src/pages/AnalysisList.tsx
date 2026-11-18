@@ -19,6 +19,7 @@ import PlayerSlider from '@/components/kendo/PlayerSlider';
 import { dismissAllDemo, isDemoId, visibleDemoAnalyses, visibleDemoPlayers } from '@/lib/demoSeed';
 import { isSampleName } from '@/lib/demoMaker';
 import KarteView from '@/components/kendo/KarteView';
+import MasterGrowthSection from '@/components/kendo/MasterGrowthSection';
 import PresetAnalysisSection from '@/components/kendo/PresetAnalysisSection';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
@@ -414,6 +415,7 @@ export default function AnalysisList() {
             <button type="button" onClick={() => setPlayerFilter('all')}
               className="text-sm text-stone-500 underline hover:text-stone-800">閉じる</button>
           </div>
+          <div className="mb-5"><MasterGrowthSection analyses={selectedRealAnalyses} /></div>
           <KarteView key={selectedPlayer.id} playerId={selectedPlayer.id} name={String(selectedPlayer.name || '')} embedded />
         </section>
       )}

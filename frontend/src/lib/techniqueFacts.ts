@@ -84,7 +84,18 @@ export function techniqueFacts(analysis: { score_details?: unknown; technique_ty
   const items = Object.entries(namedScores(sd)).sort((a, b) => a[1] - b[1]);
   const tc = sd.templateComparison;
   const t = sd.teaching;
+  const mc = sd.masterComparison;
   return {
+    // いちばん大事: 自分の打突を八段の先生の打突と1本ずつ比べた結果（lib/masterCompare.ts）
+    八段の先生と打突を1本ずつ比べた結果: mc && mc.strikes?.length ? {
+      比べた先生: mc.master,
+      比べた打突の数: mc.strikes.length,
+      先生との近さ: mc.overall, 満点: 100,
+      区切りごとの近さ: { 構え: mc.phaseScores?.kamae ?? null, 振りかぶり: mc.phaseScores?.furikaburi ?? null, 打つ瞬間: mc.phaseScores?.datotsu ?? null, 打った後の残心: mc.phaseScores?.zanshin ?? null },
+      いちばん直したい所: mc.main ? { 内容: mc.main.title, 直し方: mc.main.advice, 何本で見られたか: `${mc.main.count}本/${mc.strikes.length}本` } : 'なし（目立つずれは無い）',
+      ほかに見られたずれ: (mc.others || []).map((o: any) => `${o.title}（${o.count}本）`),
+      注意: '骨格の数字（腕の高さ・肘の角度・体の傾き・腰の高さ・足幅・前に出た量）を、八段の先生の打突の平均と比べたもの。カメラの向きで多少変わる',
+    } : 'なし（八段の先生と比べられる打突が見つからなかった）',
     高い項目: items.slice(-3).reverse().map(([k, v]) => ({ 項目: k, 点: v })),
     低い項目: items.slice(0, 3).map(([k, v]) => ({ 項目: k, 点: v })),
     八段のお手本との比較: tc && tc.overall != null ? {
@@ -98,6 +109,7 @@ export function techniqueFacts(analysis: { score_details?: unknown; technique_ty
       注意: '骨格の形（関節の角度）を八段のお手本と比べた一致度。動画そのものを比べたのではない',
     } : 'なし（技を選ばずに分析したため、お手本との比較はしていない）',
     古文書の教え: t?.text ? { 原文: t.text, 出典: t.source || '', 今のことばで: t.modern || '' } : 'なし',
+    スライド資料の教え: sd.scienceRef?.text ? { 内容: sd.scienceRef.text, 資料: sd.scienceRef.deckTitle || '', 今のことばで: sd.scienceRef.modern || '' } : 'なし',
     試合分析_動画からの推定: matchFacts(withElements(sd.matchAnalysis, sd)) ?? 'なし（打突をとらえられなかった）',
     選手別カウント: playerCountsFacts(sd.playerCounts) ?? 'なし（相手が写っていない）',
   };

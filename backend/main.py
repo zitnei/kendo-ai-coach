@@ -10,6 +10,7 @@ GPUが使えない場合は自動的にCPUで動作する。
 起動:  py -m uvicorn main:app --host 127.0.0.1 --port 8000
 """
 import os
+import hashlib
 import json
 import re
 import tempfile
@@ -724,10 +725,55 @@ def comment(request: Request, payload: dict = Body(...)):
     facts = payload.get("facts") if isinstance(payload, dict) else None
     if not isinstance(facts, dict) or not facts:
         return {"ok": False, "comments": {}, "error": "facts がありません"}
+    # 有料のAIなので、同じ分析（同じ事実）には1回だけ書く。どの端末から開いても、2回目からは保存した文章を返す
+    key = hashlib.sha256(json.dumps(facts, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+    hit = _comment_cache_get(key)
+    if hit:
+        return {**hit, "cached": True}
     try:
-        return llm_comment.generate(facts)
+        r = llm_comment.generate(facts)
     except Exception as e:      # ここで落ちてもアプリの画面は止めない
         return {"ok": False, "comments": {}, "error": f"内部エラー（{type(e).__name__}）"}
+    if r.get("ok") and len(r.get("comments") or {}) >= 4:
+        _comment_cache_put(key, {"ok": True, "comments": r["comments"], "rejected": {}, "error": None})
+    return r
+
+
+COMMENT_CACHE = os.path.join(os.environ.get("KENDO_DATA_DIR", "/root/kendo-data"), "comment_cache.json")
+COMMENT_CACHE_DAYS = 800      # 1年分の成長を見比べられるよう、2年あまり残す
+_comment_lock = threading.Lock()
+
+
+def _comment_cache_load() -> dict:
+    try:
+        with open(COMMENT_CACHE, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _comment_cache_get(key: str):
+    with _comment_lock:
+        row = _comment_cache_load().get(key)
+    if row and time.time() - row.get("at", 0) < COMMENT_CACHE_DAYS * 86400:
+        return row.get("result")
+    return None
+
+
+def _comment_cache_put(key: str, result: dict) -> None:
+    with _comment_lock:
+        all_ = _comment_cache_load()
+        now = time.time()
+        all_ = {k: v for k, v in all_.items() if now - v.get("at", 0) < COMMENT_CACHE_DAYS * 86400}
+        all_[key] = {"at": now, "result": result}
+        try:
+            os.makedirs(os.path.dirname(COMMENT_CACHE), exist_ok=True)
+            tmp = COMMENT_CACHE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(all_, f, ensure_ascii=False)
+            os.replace(tmp, COMMENT_CACHE)
+        except OSError:
+            pass
 
 
 @app.get("/models")

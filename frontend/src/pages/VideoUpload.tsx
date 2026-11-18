@@ -25,6 +25,9 @@ import { analyzeBothPlayers } from '@/lib/skeletonAnalysis';
 import { loadMental12 } from '@/lib/mental12';
 import type { Mental12Answer } from '@/lib/mental12';
 import { compareToTemplate, pickTemplateForTechnique } from '@/lib/poseTemplate';
+import { compareWithMasters } from '@/lib/masterTemplate';
+import { TEACHINGS } from '@/lib/kendoTeachings';
+import { SCIENCE_REFS } from '@/lib/kendoScience';
 
 const TECH_LABELS = { men: '面', kote: '小手', do: '胴', tsuki: '突き' };
 import { createAnalysis, putAnalysisMedia } from '@/lib/store';
@@ -215,15 +218,17 @@ export default function VideoUpload() {
   const clearTargets = (id) => setTargets((prev) => ({ ...prev, [id]: [] }));
 
   // 「この2人で合っていますか？」の確かめ（サーバーが選手を選んだときだけ出す）
-  const [confirm, setConfirm] = useState<{ url: string; title: string; reid: ReidInfo; resolve: (f: any[] | null) => void } | null>(null);
+  const [confirm, setConfirm] = useState<{ url: string; title: string; reid: ReidInfo; resolve: (f: any[] | null, self: 0 | 1 | null) => void } | null>(null);
   /** 骨格に AI が選んだ2人の情報があれば確かめてもらい、選び直したら新しい骨格を返す */
   const confirmPlayers = async (video, frames) => {
     const reid = (frames as any)?.reid as ReidInfo | undefined;
     if (!reid || (frames as any).reidConfirmed || !reid.candidates?.length) return frames;
-    const picked = await new Promise<any[] | null>((resolve) => setConfirm({ url: video.url, title: video.title, reid, resolve }));
+    const [picked, self] = await new Promise<[any[] | null, 0 | 1 | null]>((resolve) =>
+      setConfirm({ url: video.url, title: video.title, reid, resolve: (f, s) => resolve([f, s]) }));
     setConfirm(null);
     const out = picked || frames;
     (out as any).reidConfirmed = true;
+    (out as any).selfRole = self;     // 自分はどちらか（八段のお手本と比べる人）
     return out;
   };
 
@@ -295,6 +300,22 @@ export default function VideoUpload() {
         attachMental(result.score_details, mentalNow);
         // 心の自己チェック（52問・6領域）があれば、それも添える
         const shinScore = attachKokoro52(result.score_details, kokoro);
+
+        // 自分（確認で選んだ人）の打突を、八段の先生のお手本と1本ずつ比べる（lib/masterTemplate.ts）
+        const selfRole = (frames as any).selfRole;
+        if (selfRole === 0 || selfRole === 1) result.score_details.selfRole = selfRole;
+        try {
+          const cmp = await compareWithMasters(frames, selfRole === 1 ? 1 : 0);
+          if (cmp) {
+            result.score_details.masterComparison = cmp;
+            // 古文書の教えは、先生とのずれ（いちばん直したい所）に合うものにする
+            const tc = cmp.main && TEACHINGS.find((t) => t.id === cmp.main!.teaching);
+            if (tc) result.score_details.teaching = tc;
+            // スライド資料（図解）も、同じ直し所に合う1枚にする
+            const sc = cmp.main && SCIENCE_REFS.find((r) => r.deckSlug === cmp.main!.science[0] && r.slideNum === cmp.main!.science[1]);
+            if (sc) result.score_details.scienceRef = sc;
+          }
+        } catch (e) { console.error('八段のお手本との比較に失敗:', e); }
 
         // フェーズ2: お手本の基準テンプレと比較（あれば結果に添える）
         try {

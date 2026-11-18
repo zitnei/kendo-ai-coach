@@ -16,6 +16,7 @@ import FitnessResultSection from '@/components/kendo/FitnessResultSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
 import CoachNotes from '@/components/kendo/CoachNotes';
 import MatchViewer from '@/components/kendo/MatchViewer';
+import MasterComparisonSection from '@/components/kendo/MasterComparisonSection';
 import { useAuth } from '@/lib/AuthContext';
 import { buildFacts, fetchAiCommentsCached, pickComment, type AiCommentResult } from '@/lib/aiComment';
 import { withElements, techniqueFacts } from '@/lib/techniqueFacts';
@@ -166,6 +167,9 @@ export default function AnalysisDetail() {
           <span className="text-sm opacity-60">/100</span>
         </div>
       </div>
+
+      {/* いちばん大事: 八段の先生と打突を1本ずつ比べた結果と、それに合う古文書の教え */}
+      <MasterComparisonSection saved={scoreDetails?.masterComparison} savedSelf={scoreDetails?.selfRole} skeleton={skeleton} />
 
       {/* 心技体のまとめ */}
       {sgt ? (

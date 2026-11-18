@@ -19,7 +19,6 @@ const COMMENT_BACKEND: string =
 
 const TIMEOUT_MS = 30000;
 // n8n は4つを順に書く（ふつう6〜10秒。AIの切り替えが起きると長くなる）
-const N8N_TIMEOUT_MS = 90000;
 
 export type CommentKey = 'mental' | 'technique' | 'fitness' | 'overall';
 
@@ -177,35 +176,16 @@ async function postJson(url: string, facts: unknown, timeoutMs: number): Promise
 
 /**
  * AIコメントを作ってもらう。失敗しても例外を投げない。
- * 1. n8n の流れ（体 → 技 → 心 → 総合 を1つずつ書く）
- * 2. だめなら、サーバーの1回まとめ（/comment）
- * 3. それもだめなら ok=false。画面はアプリの決まった文章を出す
- * どちらの道でも、サーバー側で作り話の検査を必ず通る。
+ * 有料のAIなので、分析1件につきAIを1回だけ呼ぶ（サーバーの1回まとめ /comment で、心・技・体・総合を一度に書く）。
+ * 同じ分析（同じ事実）なら、どの端末から開いてもサーバーが保存した文章を返し、AIは呼ばない。
+ * 失敗したら ok=false。画面はアプリの決まった文章を出す（もう一度AIを呼び直すことはしない）。
+ * サーバー側で作り話の検査を必ず通る。
  */
 export async function fetchAiComments(facts: unknown): Promise<AiCommentResult> {
   if (!COMMENT_BACKEND) return { ...EMPTY, error: 'AIコメントのサーバーが設定されていません' };
-
-  // 1. n8n の流れ（4つを順に書くので、1回まとめより少し時間がかかる）
-  const n8n = await postJson(`${COMMENT_BACKEND}/webhook/kendo-comment`, facts, N8N_TIMEOUT_MS);
-  const n8nComments = compact<string>(n8n.data?.comments);
-  const n8nBy = compact<'ai' | 'fixed'>(n8n.data?.by);
-  // 未入力の分野の決まった1文しか無いときは、AIが書けなかった（上限など）ということなので次の道へ
-  const n8nWroteSomething = Object.keys(n8nComments).some((k) => n8nBy[k as CommentKey] !== 'fixed');
-  if (n8n.data?.ok && n8nWroteSomething) {
-    return {
-      ok: true,
-      comments: n8nComments,
-      by: n8nBy,
-      rejected: compact<string>(n8n.data?.rejected),
-      error: null,
-      via: 'n8n',
-    };
-  }
-
-  // 2. サーバーの1回まとめ
   const one = await postJson(`${COMMENT_BACKEND}/comment`, facts, TIMEOUT_MS);
   if (one.error) {
-    return { ...EMPTY, error: `AIコメントを取得できませんでした（n8n: ${n8n.error || '文章なし'} / サーバー: ${one.error}）` };
+    return { ...EMPTY, error: `AIコメントを取得できませんでした（${one.error}）` };
   }
   return {
     ok: !!one.data?.ok,

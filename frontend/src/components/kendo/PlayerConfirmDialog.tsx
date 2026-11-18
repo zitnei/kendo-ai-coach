@@ -13,18 +13,20 @@ export default function PlayerConfirmDialog({ videoUrl, title, reid, onDone }: {
   videoUrl: string;
   title: string;
   reid: ReidInfo;
-  /** 新しい骨格（選び直したとき）か null（そのまま）で閉じる */
-  onDone: (frames: any[] | null) => void;
+  /** 新しい骨格（選び直したとき）か null（そのまま）と、自分はどちらか（0=①, 1=②, null=どちらでもない）で閉じる */
+  onDone: (frames: any[] | null, self: 0 | 1 | null) => void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [ready, setReady] = useState(false);
-  const [mode, setMode] = useState<'confirm' | 'pick'>('confirm');
+  const [mode, setMode] = useState<'confirm' | 'pick' | 'self'>('confirm');
+  const [newFrames, setNewFrames] = useState<any[] | null>(null);
+  const [chosen, setChosen] = useState<number[]>(reid.chosen);
   const [picks, setPicks] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const shown = mode === 'confirm' ? reid.chosen : picks;
+  const shown = mode === 'pick' ? picks : chosen;
   const draw = useCallback(() => {
     const v = video.current, c = canvas.current;
     if (!v || !c || !v.videoWidth) return;
@@ -72,7 +74,7 @@ export default function PlayerConfirmDialog({ videoUrl, title, reid, onDone }: {
     try {
       const frames = await retrackPose(reid.token, reid.seed_frame, [picks[0], picks[1]]);
       (frames as any).reidConfirmed = true;
-      onDone(frames);
+      setNewFrames(frames); setChosen([picks[0], picks[1]]); setBusy(false); setMode('self');
     } catch (e: any) {
       setError(String(e?.message || e));
       setBusy(false);
@@ -83,11 +85,13 @@ export default function PlayerConfirmDialog({ videoUrl, title, reid, onDone }: {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3" role="dialog" aria-modal="true" aria-label="選手の確認">
       <div className="w-full max-w-2xl rounded-xl bg-white p-4 shadow-xl space-y-3">
         <div>
-          <h2 className="text-lg font-bold text-stone-900">{mode === 'confirm' ? 'この2人で合っていますか？' : '正しい選手を2人押してください'}</h2>
+          <h2 className="text-lg font-bold text-stone-900">{mode === 'confirm' ? 'この2人で合っていますか？' : mode === 'self' ? 'あなたはどちらですか？' : '正しい選手を2人押してください'}</h2>
           <p className="text-sm text-stone-600">
             {mode === 'confirm'
               ? `「${title}」で、試合をしている選手として AI が選んだ2人です（①赤・②青）。この2人を動画の最後まで追います。`
-              : '試合をしている2人の枠を順に押します（1人目が①、2人目が②）。もう一度押すと外れます。'}
+              : mode === 'self'
+                ? '自分を選ぶと、その人の打突を八段の先生のお手本と1本ずつ比べて、直す所と剣豪の教えを出します。'
+                : '試合をしている2人の枠を順に押します（1人目が①、2人目が②）。もう一度押すと外れます。'}
           </p>
         </div>
         <video ref={video} src={videoUrl} muted playsInline preload="auto" className="hidden"
@@ -99,7 +103,13 @@ export default function PlayerConfirmDialog({ videoUrl, title, reid, onDone }: {
         {mode === 'confirm' ? (
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" className="min-h-12" onClick={() => { setMode('pick'); setPicks([]); }}>違う（選び直す）</Button>
-            <Button className="min-h-12 bg-brand-600 hover:bg-brand-700" onClick={() => onDone(null)}>はい、この2人</Button>
+            <Button className="min-h-12 bg-brand-600 hover:bg-brand-700" onClick={() => setMode('self')}>はい、この2人</Button>
+          </div>
+        ) : mode === 'self' ? (
+          <div className="grid grid-cols-3 gap-2">
+            <Button className="min-h-12 bg-red-600 hover:bg-red-700 text-white" onClick={() => onDone(newFrames, 0)}>① 赤が自分</Button>
+            <Button className="min-h-12 bg-blue-600 hover:bg-blue-700 text-white" onClick={() => onDone(newFrames, 1)}>② 青が自分</Button>
+            <Button variant="outline" className="min-h-12" onClick={() => onDone(newFrames, null)}>どちらでもない</Button>
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-2">
