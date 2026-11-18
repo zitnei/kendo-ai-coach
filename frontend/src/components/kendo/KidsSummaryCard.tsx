@@ -7,6 +7,8 @@ import { findKengoByTeaching } from '@/lib/kengoData';
 import { SCIENCE_REFS } from '@/lib/kendoScience';
 import { closeMark } from '@/lib/childView';
 import { Furi } from '@/lib/furigana';
+import { useEightDanVideo } from '@/lib/eightDanVideo';
+import VideoThumbnail from '@/components/kendo/VideoThumbnail';
 import type { Frame } from '@/lib/types';
 
 // 小学生向け（こどもモード）の分析結果のいちばん上: 大きなカード1枚。
@@ -26,13 +28,15 @@ const KID_GOAL: Record<IssueKey, string> = {
 };
 const PHASE_ORDER: Phase[] = ['kamae', 'furikaburi', 'datotsu', 'zanshin'];
 
-export default function KidsSummaryCard({ saved, savedSelf, skeleton, aiText }: {
+export default function KidsSummaryCard({ saved, savedSelf, skeleton, aiText, technique }: {
   saved: MasterComparison | null | undefined;
   savedSelf: 0 | 1 | null | undefined;
   skeleton: Frame[] | null;
   aiText?: string | null;
+  technique?: string | null;
 }) {
   const { self, setSelf, mc, busy } = useMasterComparison(saved, savedSelf, skeleton);
+  const video = useEightDanVideo(technique);
   const best = mc ? [...PHASE_ORDER].filter((p) => mc.phaseScores[p] != null).sort((a, b) => (mc.phaseScores[b] ?? 0) - (mc.phaseScores[a] ?? 0))[0] : null;
   const teaching = TEACHINGS.find((t) => t.id === (mc?.main ? mc.main.teaching : 'sen-nichi')) || null;
   const kengo = teaching ? findKengoByTeaching(teaching as any) : null;
@@ -94,6 +98,14 @@ export default function KidsSummaryCard({ saved, savedSelf, skeleton, aiText }: 
               <p className="text-sm font-bold text-sky-800 mb-2">せんせいの まねを してみよう（え を おすと 大きく なるよ）</p>
               <img src={slideUrl} alt={slide!.deckTitle} loading="lazy" className="w-full rounded-xl aspect-video object-cover bg-stone-100" />
             </a>
+          )}
+
+          {video.url && (
+            <div className="rounded-2xl border border-amber-100 bg-amber-50/40 p-3">
+              <p className="text-sm font-bold text-amber-800 mb-2">はちだんの せんせいの どうがを みてみよう</p>
+              <VideoThumbnail url={video.url} title={video.title} />
+              <p className="text-xs text-stone-600 mt-1.5">{video.master || video.title}</p>
+            </div>
           )}
 
           {teaching && (

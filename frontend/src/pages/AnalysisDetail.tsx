@@ -181,8 +181,9 @@ export default function AnalysisDetail() {
       {/* いちばん大事: 八段の先生と打突を1本ずつ比べた結果と、それに合う古文書の教え。小学生は大きなカード1枚 */}
       {view.kids
         ? <KidsSummaryCard saved={scoreDetails?.masterComparison} savedSelf={scoreDetails?.selfRole} skeleton={skeleton}
-            aiText={techPick.text && techPick.byAi ? techPick.text : null} />
-        : <MasterComparisonSection saved={scoreDetails?.masterComparison} savedSelf={scoreDetails?.selfRole} skeleton={skeleton} />}
+            aiText={techPick.text && techPick.byAi ? techPick.text : null} technique={analysis.technique_type} />
+        : <MasterComparisonSection saved={scoreDetails?.masterComparison} savedSelf={scoreDetails?.selfRole} skeleton={skeleton}
+            technique={analysis.technique_type} />}
 
       {/* 心技体のまとめ */}
       {sgt ? (

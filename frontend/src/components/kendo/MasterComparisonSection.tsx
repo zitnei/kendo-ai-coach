@@ -7,6 +7,8 @@ import { findKengoByTeaching } from '@/lib/kengoData';
 import { SCIENCE_REFS } from '@/lib/kendoScience';
 import type { Frame } from '@/lib/types';
 import { useChildView, closeMark } from '@/lib/childView';
+import { useEightDanVideo } from '@/lib/eightDanVideo';
+import VideoThumbnail from '@/components/kendo/VideoThumbnail';
 
 // 分析結果のいちばん上: 自分の打突を、八段の先生の打突と1本ずつ比べた結果と、それに合う古文書の教え。
 // 骨格がこの端末にあれば、①②どちらを自分として比べるかをその場で変えられる。
@@ -28,12 +30,14 @@ export function useMasterComparison(saved: MasterComparison | null | undefined, 
   return { self, setSelf, mc, busy };
 }
 
-export default function MasterComparisonSection({ saved, savedSelf, skeleton }: {
+export default function MasterComparisonSection({ saved, savedSelf, skeleton, technique }: {
   saved: MasterComparison | null | undefined;
   savedSelf: 0 | 1 | null | undefined;
   skeleton: Frame[] | null;
+  technique?: string | null;
 }) {
   const { self, setSelf, mc, busy } = useMasterComparison(saved, savedSelf, skeleton);
+  const video = useEightDanVideo(technique);
   // 中学生までは、八段の先生との近さを数字で出さない（◎○△の印）
   const { noNumbers } = useChildView();
 
@@ -113,6 +117,20 @@ export default function MasterComparisonSection({ saved, savedSelf, skeleton }: 
                 <p className="text-xs text-stone-600 mt-1 leading-relaxed">{teaching.modern}</p>
                 <p className="text-[10px] text-stone-400 mt-1.5">出典: {teaching.source}</p>
               </blockquote>
+            )}
+            {video.url && (
+              <div className="md:col-span-2 grid gap-3 sm:grid-cols-[minmax(0,320px)_1fr] items-start rounded-xl border border-stone-200 p-3">
+                <VideoThumbnail url={video.url} title={video.title} />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-brand-700 flex items-center gap-1"><Award className="h-3.5 w-3.5" />八段の先生のお手本動画</p>
+                  <p className="text-sm font-medium text-stone-800 mt-1">{video.master || video.title}</p>
+                  {video.master && <p className="text-xs text-stone-500">{video.title}</p>}
+                  <p className="text-xs text-stone-600 mt-1.5 leading-relaxed">
+                    {mc.main ? `「${mc.main.title}」のところを、先生の動きと見比べてみましょう。` : '先生の動きと、自分の打ちを見比べてみましょう。'}
+                  </p>
+                  {!video.registered && <p className="text-[10px] text-stone-400 mt-1">お手本が未登録のため、全日本剣道連盟の参考動画を出しています</p>}
+                </div>
+              </div>
             )}
             {slide && (
               <a href={`/slides/${slide.deckSlug}/${String(slide.slideNum).padStart(2, '0')}.jpg`} target="_blank" rel="noopener noreferrer"
