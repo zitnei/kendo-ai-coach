@@ -73,6 +73,8 @@ import accounts  # noqa: E402
 app.include_router(accounts.router)
 import ground_truth  # noqa: E402
 app.include_router(ground_truth.router)
+import drive_export  # noqa: E402
+app.include_router(drive_export.router)
 import gt_worker  # noqa: E402
 
 

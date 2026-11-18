@@ -415,7 +415,7 @@ export default function AnalysisList() {
             <button type="button" onClick={() => setPlayerFilter('all')}
               className="text-sm text-stone-500 underline hover:text-stone-800">閉じる</button>
           </div>
-          <div className="mb-5"><MasterGrowthSection analyses={selectedRealAnalyses} /></div>
+          <div className="mb-5"><MasterGrowthSection analyses={selectedRealAnalyses} player={String(selectedPlayer.name || '')} playerId={selectedPlayer.id} /></div>
           <KarteView key={selectedPlayer.id} playerId={selectedPlayer.id} name={String(selectedPlayer.name || '')} embedded />
         </section>
       )}

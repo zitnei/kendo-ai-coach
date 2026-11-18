@@ -1,5 +1,7 @@
-import React, { useMemo } from 'react';
-import { TrendingUp, TrendingDown, Minus, HelpCircle } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { TrendingUp, TrendingDown, Minus, HelpCircle, Upload, Loader2, ExternalLink } from 'lucide-react';
+import { api } from '@/lib/api';
+import { useAuth } from '@/lib/AuthContext';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { masterGrowth, type Verdict } from '@/lib/masterGrowth';
 
@@ -11,14 +13,62 @@ const V: Record<Verdict, { label: string; cls: string; Icon: any }> = {
   unknown: { label: 'まだ判断できない', cls: 'bg-stone-50 text-stone-500 border-stone-200', Icon: HelpCircle },
 };
 
-export default function MasterGrowthSection({ analyses }: { analyses: any[] }) {
+const parse = (sd: unknown): any => { if (!sd) return null; if (typeof sd === 'object') return sd; try { return JSON.parse(String(sd)); } catch { return null; } };
+
+/** スプレッドシートに書く「分析ごと」の行（八段の先生と比べていない分析も、総合スコアなどは残す） */
+function exportRows(analyses: any[]) {
+  return analyses.map((a) => {
+    const sd = parse(a.score_details) || {};
+    const mc = sd.masterComparison, sgt = sd.shinGiTai;
+    const cat = (k: string) => sgt?.categories?.find((c: any) => c.key === k)?.score ?? null;
+    return {
+      id: a.id, date: String(a.performed_date || a.created_date || '').slice(0, 10),
+      overall: mc?.overall ?? null, kamae: mc?.phaseScores?.kamae ?? null, furikaburi: mc?.phaseScores?.furikaburi ?? null,
+      datotsu: mc?.phaseScores?.datotsu ?? null, zanshin: mc?.phaseScores?.zanshin ?? null, strikes: mc?.strikes?.length ?? null,
+      main: mc?.main?.title ?? (mc ? '大きなずれなし' : ''), teaching: sd.teaching?.text ?? '',
+      total: a.total_score ?? sgt?.total ?? null, shin: cat('shin'), gi: cat('gi'), tai: cat('tai'), master: mc?.master ?? '',
+    };
+  });
+}
+
+export default function MasterGrowthSection({ analyses, player, playerId }: { analyses: any[]; player?: string; playerId?: string }) {
   const g = useMemo(() => masterGrowth(analyses), [analyses]);
   const v = V[g.verdict];
+  const { user } = useAuth() as any;
+  // 個人データなので、書き出せるのは管理者とスタッフだけ（サーバーも同じ決まり）
+  const canExport = !!player && ['admin', 'staff'].includes(String(user?.role || ''));
+  const [exp, setExp] = useState<{ busy: boolean; url?: string; error?: string }>({ busy: false });
+  const save = async () => {
+    setExp({ busy: true });
+    try {
+      const r = await api<any>('POST', '/drive/growth', {
+        player, playerId,
+        rows: exportRows(analyses),
+        growth: {
+          ...g, label: v.label, points: undefined,
+          issues: g.issues.map((x) => ({ ...x, label: x.verdict === 'up' ? '直ってきた' : x.verdict === 'down' ? '増えた' : x.verdict === 'flat' ? '変わらない' : '判断できない' })),
+        },
+      });
+      setExp({ busy: false, url: r?.url });
+    } catch (e: any) {
+      setExp({ busy: false, error: String(e?.message || e) });
+    }
+  };
   return (
     <section className="rounded-2xl border border-brand-200 bg-white p-4 sm:p-5 space-y-3">
       <div>
         <h3 className="font-bold text-stone-900">八段の先生との近さ — 1年の成長</h3>
         <p className="text-xs text-stone-500">この1年の分析（{g.points.length}回）で、打突を八段の先生と比べた結果の移り変わり</p>
+        {canExport && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button onClick={save} disabled={exp.busy}
+              className="inline-flex items-center gap-1 rounded-full border border-stone-300 bg-white px-3 py-1 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-60">
+              {exp.busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}Googleドライブ（個人データ）に保存
+            </button>
+            {exp.url && <a href={exp.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-brand-700 hover:underline">保存しました・開く <ExternalLink className="h-3 w-3" /></a>}
+            {exp.error && <span className="text-xs text-red-700">{exp.error}</span>}
+          </div>
+        )}
       </div>
       <div className={`flex items-start gap-2 rounded-xl border p-3 ${v.cls}`}>
         <v.Icon className="h-5 w-5 shrink-0 mt-0.5" />
