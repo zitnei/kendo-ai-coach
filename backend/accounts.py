@@ -771,7 +771,23 @@ async def create_analysis(request: Request, user: dict = Depends(current_user)):
             fam = p["family_id"]
         c.execute("INSERT INTO analyses(id,family_id,player_id,created_by,data,created_date,updated_date) VALUES(?,?,?,?,?,?,?)",
                   (aid, fam, player_id, user["id"], json.dumps(b, ensure_ascii=False), now, now))
-        return _row_out(c.execute("SELECT * FROM analyses WHERE id=?", (aid,)).fetchone())
+        out = _row_out(c.execute("SELECT * FROM analyses WHERE id=?", (aid,)).fetchone())
+    _analysis_changed(player_id)
+    return out
+
+
+# 分析が増えた・変わったときに呼ぶもの（drive_export が、選手の成長の記録を Google ドライブに自動で書き出す）
+ON_ANALYSIS_CHANGED: list = []
+
+
+def _analysis_changed(player_id) -> None:
+    if not player_id:
+        return
+    for f in ON_ANALYSIS_CHANGED:
+        try:
+            f(player_id)
+        except Exception:
+            pass
 
 
 @router.put("/analyses/{aid}")
@@ -782,7 +798,10 @@ async def update_analysis(aid: str, request: Request, user: dict = Depends(curre
         r = _get_analysis(c, user, aid)
         d = json.loads(r["data"]); d.update(b)
         c.execute("UPDATE analyses SET data=?, updated_date=? WHERE id=?", (json.dumps(d, ensure_ascii=False), now_iso(), aid))
-        return _row_out(c.execute("SELECT * FROM analyses WHERE id=?", (aid,)).fetchone())
+        out = _row_out(c.execute("SELECT * FROM analyses WHERE id=?", (aid,)).fetchone())
+        pid = r["player_id"]
+    _analysis_changed(pid)
+    return out
 
 
 @router.delete("/analyses/{aid}")
