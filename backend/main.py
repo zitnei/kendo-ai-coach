@@ -621,9 +621,23 @@ def intake_players(request: Request, user: dict = Depends(accounts.current_user)
     return {"ok": True, "players": rows}
 
 
+def _intake_names(rec: dict) -> set:
+    """その受検記録に入っている人の名前（心・体それぞれの data.name）。"""
+    out = set()
+    for kind in ("mental", "fitness"):
+        part = rec.get(kind)
+        if isinstance(part, dict) and isinstance(part.get("data"), dict):
+            k = _name_key(part["data"].get("name"))
+            if k:
+                out.add(k)
+    return out
+
+
 @app.get("/intake/{code}")
-def intake_get(request: Request, code: str, _user: dict = Depends(accounts.current_user)):
-    """アプリの画面から、受検コードで結果を取り込む。"""
+def intake_get(request: Request, code: str, user: dict = Depends(accounts.current_user)):
+    """アプリの画面から、受検コードで結果を取り込む。
+    心・体の自己検査は繊細な個人情報。管理者以外は、自分に見える選手（家族・担当）と
+    同じ名前の記録しか取り込めない（コードが漏れても、ほかの家の結果は読めないように）。"""
     ip = _client_ip(request)
     if _too_many(f"intake-get:{ip}", 120):
         return JSONResponse({"ok": False, "error": "しばらく時間をおいてからお試しください"}, status_code=429)
@@ -635,6 +649,24 @@ def intake_get(request: Request, code: str, _user: dict = Depends(accounts.curre
         return JSONResponse({"ok": False, "error": "この受検コードの結果は見つかりません"}, status_code=404)
     with open(path, encoding="utf-8") as f:
         rec = json.load(f)
+    # 管理者はそのまま。それ以外は、自分に見える選手と名前が合うときだけ返す
+    if user["role"] != "admin":
+        names = _intake_names(rec)
+        allowed = set()
+        with accounts.db() as c:
+            where, values = accounts._player_where(c, user)
+            for row in c.execute(f"SELECT data FROM players WHERE {where}", values).fetchall():
+                try:
+                    k = _name_key(json.loads(row["data"]).get("name"))
+                    if k:
+                        allowed.add(k)
+                except Exception:
+                    continue
+        # 名前が1つも入っていない記録は判断できないので渡さない（安全側）
+        if not names or not (names & allowed):
+            return JSONResponse(
+                {"ok": False, "error": "この受検コードの結果は、あなたの選手の記録ではないため取り込めません（選手の名前と一致しません）。"},
+                status_code=403)
     return {"ok": True, **rec}
 
 

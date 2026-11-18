@@ -224,19 +224,14 @@ def drive_status(user: dict = Depends(accounts.require_admin_or_staff)):
 
 @router.post("/drive/growth")
 def drive_growth(payload: dict = Body(...), user: dict = Depends(accounts.require_admin_or_staff)):
-    player = str(payload.get("player") or "").strip()
-    if not player:
-        return JSONResponse({"ok": False, "error": "選手の名前がありません"}, status_code=400)
+    # 個人データなので、書き出す中身は必ずサーバーの記録から作る（画面から来た名前や行はそのまま使わない）。
+    # スタッフは担当の選手だけ（_get_player がそうでなければ 404 を投げる）。
     pid = str(payload.get("playerId") or "")
-    if pid:
-        # 選手が分かれば、サーバーの記録から書く（画面の手元の分析だけに頼らない）。スタッフは担当の選手だけ
-        with accounts.db() as c:
-            accounts._get_player(c, user, pid)
-        r = export_player(pid)
-    else:
-        r = _post({"player": player[:60], "playerId": "", "by": str(user.get("email") or ""),
-                   "rows": payload.get("rows") if isinstance(payload.get("rows"), list) else [],
-                   "growth": payload.get("growth") if isinstance(payload.get("growth"), dict) else {}})
+    if not pid:
+        return JSONResponse({"ok": False, "error": "選手を選んでください"}, status_code=400)
+    with accounts.db() as c:
+        accounts._get_player(c, user, pid)
+    r = export_player(pid)
     if not r.get("ok"):
         return JSONResponse({"ok": False, "error": r.get("error")}, status_code=r.get("code", 502))
     return r
