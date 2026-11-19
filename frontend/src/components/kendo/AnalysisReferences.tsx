@@ -5,6 +5,7 @@ import VideoThumbnail from '@/components/kendo/VideoThumbnail';
 import SkeletonVideoPlayer from '@/components/kendo/SkeletonVideoPlayer';
 import SlideDeckViewer from '@/components/kendo/SlideDeckViewer';
 import { findKengoByTeaching } from '@/lib/kengoData';
+import TeachingSource from '@/components/kendo/TeachingSource';
 import { EIGHTDAN_FALLBACK, AJKF_CHANNEL } from '@/lib/referenceLinks';
 import type { Analysis, Teaching, Frame } from '@/lib/types';
 import type { ScienceRef } from '@/lib/kendoScience';
@@ -147,6 +148,7 @@ export default function AnalysisReferences({ analysis, teaching, scienceRef, vid
                 <ScrollText className="h-3.5 w-3.5" /> 剣豪の教え
                 {kengo && <span className="font-normal text-stone-500">— {kengo.name}{kengo.epithet ? `（${kengo.epithet}）` : ''}</span>}
               </div>
+              <TeachingSource teaching={teaching} tone="light" compact />
               <p className="font-heading text-base leading-relaxed text-stone-900">「{teaching.text}」</p>
               <p className="text-xs leading-relaxed text-stone-600">{teaching.modern}</p>
               <div className="mt-auto pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-stone-400">

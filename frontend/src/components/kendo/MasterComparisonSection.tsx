@@ -9,6 +9,7 @@ import type { Frame } from '@/lib/types';
 import { useChildView, closeMark } from '@/lib/childView';
 import { useEightDanVideo } from '@/lib/eightDanVideo';
 import VideoThumbnail from '@/components/kendo/VideoThumbnail';
+import TeachingSource from '@/components/kendo/TeachingSource';
 
 // 分析結果のいちばん上: 自分の打突を、八段の先生の打突と1本ずつ比べた結果と、それに合う古文書の教え。
 // 骨格がこの端末にあれば、①②どちらを自分として比べるかをその場で変えられる。
@@ -113,6 +114,7 @@ export default function MasterComparisonSection({ saved, savedSelf, skeleton, te
             {teaching && (
               <blockquote className="rounded-xl bg-[#faf6ee] border border-[#ece2cc] border-l-4 border-l-[#b08a3e] p-4">
                 <p className="flex items-center gap-1.5 text-xs font-semibold text-[#8a6a2a]"><ScrollText className="h-3.5 w-3.5" />{mc?.main ? 'この直し所に合う剣豪の教え' : '剣豪の教え'}{kengo ? ` — ${kengo.name}` : ''}</p>
+                <div className="mt-1.5"><TeachingSource teaching={teaching} tone="light" compact /></div>
                 <p className="font-heading text-base text-stone-900 mt-1.5 leading-relaxed">「{teaching.text}」</p>
                 <p className="text-xs text-stone-600 mt-1 leading-relaxed">{teaching.modern}</p>
                 <p className="text-[10px] text-stone-400 mt-1.5">出典: {teaching.source}</p>
