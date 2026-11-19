@@ -6,7 +6,9 @@
 #   ・KAGOYA のセキュリティで、このPCの IP から 2222 番が許可されていること
 
 param(
-  [string]$Ip   = '133.18.141.81',
+  # VPS へは Tailscale（無料のVPN）の道で入る。ネットのIPが変わっても KAGOYA の設定を変えなくてよい。
+  # 古い道（公開IP 133.18.141.81）を使うときは -Ip 133.18.141.81
+  [string]$Ip   = '100.122.137.60',
   [int]$Port    = 2222,
   [string]$Key  = (Join-Path $env:USERPROFILE '.ssh\kendo_vps'),
   [switch]$CheckOnly

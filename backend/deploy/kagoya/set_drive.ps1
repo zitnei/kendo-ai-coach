@@ -1,10 +1,12 @@
-# 成長の記録を Google の共有ドライブ「個人データ」に書き出すための設定を、VPS に入れる。
+﻿# 成長の記録を Google の共有ドライブ「個人データ」に書き出すための設定を、VPS に入れる。
 # 1) Apps Script（docs/tools/growth_to_drive.gs）を「ウェブアプリ」として公開して、URL をコピーしておく
 # 2) これを動かして URL を貼る。合言葉はここで作り、VPS に入れて、クリップボードにだけ写す（画面には出さない）
 # 3) Apps Script の「スクリプト プロパティ」に TOKEN という名前で、クリップボードの合言葉を貼る
 #   使い方:  powershell -ExecutionPolicy Bypass -File set_drive.ps1
 param(
-  [string]$Ip   = '133.18.141.81',
+  # VPS へは Tailscale（無料のVPN）の道で入る。ネットのIPが変わっても KAGOYA の設定を変えなくてよい。
+  # 古い道（公開IP 133.18.141.81）を使うときは -Ip 133.18.141.81
+  [string]$Ip   = '100.122.137.60',
   [int]   $Port = 2222,
   [string]$Key  = (Join-Path $env:USERPROFILE '.ssh\kendo_vps')
 )

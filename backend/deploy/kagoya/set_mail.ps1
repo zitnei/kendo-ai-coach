@@ -2,7 +2,9 @@
 # メールのパスワードは、この画面で入れてもらい、画面にもファイルにも残さずに VPS へ送る。
 #   使い方:  powershell -ExecutionPolicy Bypass -File set_mail.ps1
 param(
-  [string]$Ip   = '133.18.141.81',
+  # VPS へは Tailscale（無料のVPN）の道で入る。ネットのIPが変わっても KAGOYA の設定を変えなくてよい。
+  # 古い道（公開IP 133.18.141.81）を使うときは -Ip 133.18.141.81
+  [string]$Ip   = '100.122.137.60',
   [int]   $Port = 2222,
   [string]$Key  = (Join-Path $env:USERPROFILE '.ssh\kendo_vps'),
   [string]$SmtpHost = 'sv13044.xserver.jp'
