@@ -19,7 +19,10 @@ from gt_completeness import check_complete
 
 router = APIRouter(prefix="/api/gt")
 MAX_LABEL_BYTES = 5 * 1024 * 1024
-KINDS = {"positions", "strikes", "tracking", "shinai", "people", "men"}
+KINDS = {"positions", "strikes", "tracking", "shinai", "people", "men", "waza"}
+# 技（動画1本＝技1つ）の正解。打った部位・技の種類（打ち方）
+WAZA_PART = {"men", "kote", "do", "tsuki", "kote_men", "none", "mixed"}
+WAZA_TYPE = {"ippon", "renzoku", "hiki", "nuki", "kaeshi", "suriage", "debana", "harai", "aimen", "none", "mixed"}
 EVAL_DIR = Path(os.environ.get("KENDO_EVAL_DIR", "/root/kendo-eval"))
 MAX_VIDEO_BYTES = 2 * 1024 ** 3
 TOTAL_QUOTA_BYTES = int(float(os.environ.get("KENDO_EVAL_QUOTA_GB", "100")) * 1024 ** 3)
@@ -210,6 +213,12 @@ def _validate(data):
                     not isinstance(p, dict) or not num(p.get("x")) or not num(p.get("y"))
                     or not 0 <= p["x"] <= 1 or not 0 <= p["y"] <= 1 for p in flags)):
                 raise HTTPException(400, "審判の旗の印が正しくありません")
+    if data["kind"] == "waza":
+        # 技の正解（動画1本＝技1つ。本人・指導者に確かめた名前）
+        if data.get("version") != 1 or not isinstance(data.get("waza"), str) or not data["waza"].strip() \
+                or len(data["waza"]) > 40 or data.get("part") not in WAZA_PART or data.get("type") not in WAZA_TYPE \
+                or not isinstance(data.get("train", True), bool):
+            raise HTTPException(400, "技の正解の形が正しくありません")
     if data["kind"] == "men":
         # 面の印: コマごとに、押した頭の位置と「面をかぶっているか」
         if data.get("version") != 1 or not isinstance(data.get("targets"), list) or not isinstance(data.get("items"), dict):
@@ -252,7 +261,7 @@ async def add_label(request: Request, user: dict = Depends(accounts.require_admi
                   int(completeness["complete"]), json.dumps(completeness["missing"], ensure_ascii=False)))
         has_video = c.execute("SELECT 1 FROM gt_videos WHERE sha256=?", (manifest["sha256"].lower(),)).fetchone()
     # people（審判・観客の枠）も評価に回す: 骨格が審判・観客に乗ったコマの割合を測る
-    if has_video and completeness["complete"] and data["kind"] not in ("shinai", "men"):
+    if has_video and completeness["complete"] and data["kind"] not in ("shinai", "men", "waza"):
         import gt_worker
         gt_worker.enqueue(manifest["sha256"].lower())
     return {"id": iid, "ok": True, "attempt": attempt, **completeness}

@@ -91,4 +91,7 @@ def check_complete(label):
         if not targets: missing.append("印を付けるコマがありません")
         if left: missing.append(f"面が未確認 {left}コマ")
         if label.get("partial"): missing.append("途中データの印が付いています")
+    elif label.get("kind") == "waza":
+        # 技（動画1本＝技1つ）: 技の名前が入っていれば完成
+        if not str(label.get("waza") or "").strip(): missing.append("技の名前がありません")
     return {"complete": not missing, "missing": missing, "notes": notes}
