@@ -197,7 +197,8 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     // 動画の外（黒い帯）には描かない
     ctx.save();
     ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
-    posesOf(f).forEach((p, k) => { if (p) drawPose(ctx, p, r, POSE_COLORS[k], editing); });
+    // 相手が「位置だけ」（自分だけ選んだとき）なら描かない
+    posesOf(f).forEach((p, k) => { if (p && !(p as any).position_only) drawPose(ctx, p, r, POSE_COLORS[k], editing); });
     if (!editing && Array.isArray((f as any)?.shinai)) (f as any).shinai.forEach((s: any, k: number) => s && drawShinai(ctx, s, r, POSE_COLORS[k % 2]));
     if (editing) {
       // 番号を腰の上に出す（どちらが①か分かるように）

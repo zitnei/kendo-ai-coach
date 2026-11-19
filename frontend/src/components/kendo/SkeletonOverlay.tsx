@@ -45,7 +45,8 @@ export default function SkeletonOverlay({ skeletonData, currentFrame }) {
     // 色は位置で決めるので、片方が欠けても選手ごとの色は変わらない。
     const poses = (frame.poses && frame.poses.length) ? frame.poses : [frame];
     poses.forEach((pose, i) => {
-      if (pose) drawPose(ctx, pose, w, h, POSE_COLORS[i % POSE_COLORS.length]);
+      // 相手が「位置だけ」（自分だけ選んだとき）なら描かない
+      if (pose && !pose.position_only) drawPose(ctx, pose, w, h, POSE_COLORS[i % POSE_COLORS.length]);
     });
 
     // 竹刀。検出できたコマにだけ入っている（バックエンドが有効なときのみ）。

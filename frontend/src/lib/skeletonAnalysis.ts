@@ -435,7 +435,8 @@ export function analyzeBothPlayers(
   opts: { ageCategory?: string; template?: any; techniqueLabel?: string } = {},
 ) {
   const a = analyzeSkeleton(frames, { ...opts, playerIdx: 0 });
-  const framesB = (frames || []).filter((f) => primary(f, 1));
+  // 自分だけ選んだとき、相手は間合いを測る位置（腰）だけなので、相手の採点は作らない
+  const framesB = (frames || []).filter((f) => { const p = primary(f, 1) as any; return p && !p.position_only; });
   if (framesB.length < MIN_FRAMES_B) {
     return { a, b: null, hasB: false };
   }
