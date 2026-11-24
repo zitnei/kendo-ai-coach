@@ -49,6 +49,7 @@ ap.add_argument("--color-white", default="navy", choices=["navy", "white"])
 ap.add_argument("--out", default="out")
 ap.add_argument("--name", default="")
 ap.add_argument("--no-render", action="store_true", help="正解だけ書き出す（動画を作らない・速い）")
+ap.add_argument("--save", default="", help="Blender のファイル（.blend）として保存する（Blender で開いて見られる）")
 a = ap.parse_args(argv)
 
 if a.list:
@@ -407,6 +408,12 @@ json.dump({"frames": out_frames, "pose_fps": a.fps, "synthetic": True}, open(os.
 json.dump(labels, open(os.path.join(a.out, name + ".labels.json"), "w"), ensure_ascii=False, indent=1)
 print("正解を書き出しました:", name, lab["technique"], "打った人", lab["attacker"], slot[lab["attacker"]],
       "検査", chk)
+
+if a.save:
+    sc.frame_set(1)
+    sc.render.engine = "BLENDER_EEVEE_NEXT"     # 開いたときに画面ですぐ見られるように
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.save))
+    print("Blender のファイルを保存しました:", a.save)
 
 if not a.no_render:
     sc.render.engine = "CYCLES"
