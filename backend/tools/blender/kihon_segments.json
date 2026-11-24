@@ -1,0 +1,24 @@
+{
+  "fps": 15, "t0": 1232, "center_x": 318,
+  "techniques": [
+    {"id": "kihon1", "name": "基本1 一本打ちの技（正面・小手・胴・突き）", "start": 1241.0, "end": 1262.0,
+     "strikes": [{"role": "kakarite", "part": "men", "near": 1243.1}, {"role": "kakarite", "part": "kote", "near": 1247.8},
+                 {"role": "kakarite", "part": "dou", "near": 1252.4}, {"role": "kakarite", "part": "tsuki", "near": 1257.0}]},
+    {"id": "kihon2", "name": "基本2 連続技（小手→面）", "start": 1275.5, "end": 1283.5,
+     "strikes": [{"role": "kakarite", "part": "kote", "near": 1277.8}, {"role": "kakarite", "part": "men", "near": 1279.0}]},
+    {"id": "kihon3", "name": "基本3 払い技（払い面）", "start": 1298.0, "end": 1307.0,
+     "strikes": [{"role": "kakarite", "part": "men", "near": 1300.8}]},
+    {"id": "kihon4", "name": "基本4 引き技（引き胴）", "start": 1317.0, "end": 1329.0,
+     "strikes": [{"role": "kakarite", "part": "men", "near": 1319.3}, {"role": "kakarite", "part": "dou", "near": 1321.5}]},
+    {"id": "kihon5", "sidestep": true, "name": "基本5 抜き技（面抜き胴）", "start": 1340.2, "end": 1349.0,
+     "strikes": [{"role": "motodachi", "part": "men", "near": 1342.0}, {"role": "kakarite", "part": "dou", "near": 1342.2}]},
+    {"id": "kihon6", "name": "基本6 すり上げ技（小手すり上げ面）", "start": 1361.3, "end": 1371.0,
+     "strikes": [{"role": "motodachi", "part": "kote", "near": 1363.6}, {"role": "kakarite", "part": "men", "near": 1364.4}]},
+    {"id": "kihon7", "name": "基本7 出ばな技（出ばな小手）", "start": 1383.5, "end": 1391.5,
+     "strikes": [{"role": "kakarite", "part": "kote", "near": 1385.3}]},
+    {"id": "kihon8", "sidestep": true, "name": "基本8 返し技（面返し胴）", "start": 1402.5, "end": 1411.0,
+     "strikes": [{"role": "motodachi", "part": "men", "near": 1404.4}, {"role": "kakarite", "part": "dou", "near": 1405.0}]},
+    {"id": "kihon9", "name": "基本9 打ち落とし技（胴打ち落とし面）", "start": 1422.5, "end": 1431.0,
+     "strikes": [{"role": "motodachi", "part": "dou", "near": 1424.3}, {"role": "kakarite", "part": "men", "near": 1425.3}]}
+  ]
+}
