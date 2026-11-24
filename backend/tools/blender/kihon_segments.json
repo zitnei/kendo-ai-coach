@@ -13,12 +13,12 @@
     {"id": "kihon5", "sidestep": true, "name": "基本5 抜き技（面抜き胴）", "start": 1340.2, "end": 1349.0,
      "strikes": [{"role": "motodachi", "part": "men", "near": 1342.0}, {"role": "kakarite", "part": "dou", "near": 1342.2}]},
     {"id": "kihon6", "name": "基本6 すり上げ技（小手すり上げ面）", "start": 1361.3, "end": 1371.0,
-     "strikes": [{"role": "motodachi", "part": "kote", "near": 1363.6}, {"role": "kakarite", "part": "men", "near": 1364.4}]},
+     "strikes": [{"role": "motodachi", "part": "kote", "near": 1363.6}, {"role": "kakarite", "part": "men", "near": 1365.1, "window": 0.15}]},
     {"id": "kihon7", "name": "基本7 出ばな技（出ばな小手）", "start": 1383.5, "end": 1391.5,
      "strikes": [{"role": "kakarite", "part": "kote", "near": 1385.3}]},
     {"id": "kihon8", "sidestep": true, "name": "基本8 返し技（面返し胴）", "start": 1402.5, "end": 1411.0,
-     "strikes": [{"role": "motodachi", "part": "men", "near": 1404.4}, {"role": "kakarite", "part": "dou", "near": 1405.0}]},
+     "strikes": [{"role": "motodachi", "part": "men", "near": 1404.4}, {"role": "kakarite", "part": "dou", "near": 1405.3, "window": 0.15}]},
     {"id": "kihon9", "name": "基本9 打ち落とし技（胴打ち落とし面）", "start": 1422.5, "end": 1431.0,
-     "strikes": [{"role": "motodachi", "part": "dou", "near": 1424.3}, {"role": "kakarite", "part": "men", "near": 1425.3}]}
+     "strikes": [{"role": "motodachi", "part": "dou", "near": 1424.63, "window": 0.1}, {"role": "kakarite", "part": "men", "near": 1425.3}]}
   ]
 }

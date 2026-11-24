@@ -7,7 +7,7 @@
 |---|---|
 | `kihon_waza.blend` | Blender のファイル。人形2体（骨つき）・木刀・床・カメラ3つ。タイムラインに技ごとの印 |
 | `kihon_motion.json` | 動きの数字（15コマ/秒）。腰・首・頭・手元・肘・足の位置（メートル）、木刀の角度、打突のコマと部位 |
-| `preview/kihon1.mp4` 〜 `kihon9.mp4` | 見本の動画（左＝横から、右＝ななめ前から） |
+| `preview/kihon1.mp4` 〜 `kihon9.mp4`、`kihon_all.mp4` | 見本の動画（左＝横から、右＝ななめ前から）。`kihon_all.mp4` は9本をつないだもの |
 | `build_kihon.py` | `kihon_motion.json` → `kihon_waza.blend` を作る |
 | `extract_kihon_motion.py` / `sword_detect.py` | 骨格（COCO17）とコマ画像 → `kihon_motion.json` を作る |
 | `kihon_segments.json` | 技ごとの区間と、打突のおよその時刻（人が決めた） |
