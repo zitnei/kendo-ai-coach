@@ -27,7 +27,13 @@ def main():
     lab = json.load(open(base + ".labels.json", encoding="utf-8"))
     fps = fr["pose_fps"]
     frames = fr["frames"]
-    t_hit = lab["strikes"][0]["t"]
+    if "strikes" in lab:                      # 古い形
+        t_hit, tech = lab["strikes"][0]["t"], lab["strikes"][0]["tech"]
+    else:                                     # 技の名前つきの形: 打つ人の当たった打ち（無ければ最初の出来事）
+        evs = lab.get("events", [])
+        hits = [e for e in evs if e.get("kind") == "strike" and e.get("by") == lab.get("attacker") and e.get("result") == "hit"]
+        ev = hits[-1] if hits else (evs[0] if evs else {"t": 2.6})
+        t_hit, tech = ev["t"], lab.get("technique", "")
     cap = cv2.VideoCapture(mp4)
     tiles = []
     for t in (0.5, t_hit - 0.3, t_hit - 0.1, t_hit, t_hit + 0.4, t_hit + 1.6):
@@ -45,7 +51,7 @@ def main():
                 cv2.circle(im, (int(v["x"] * w), int(v["y"] * h)), 3, col if v["visibility"] > 0 else (0, 0, 255), -1)
             s = frames[i]["shinai"][pi]
             cv2.circle(im, (int(s["tip"]["x"] * w), int(s["tip"]["y"] * h)), 4, (255, 0, 255), -1)
-        tag = f"{t:.1f}s" + ("  HIT " + lab["strikes"][0]["tech"] if abs(t - t_hit) < 1e-6 else "")
+        tag = f"{t:.1f}s" + ("  HIT" if abs(t - t_hit) < 1e-6 else "")
         cv2.putText(im, tag, (6, 22), 0, 0.6, (0, 255, 255), 2)
         tiles.append(im)
     while len(tiles) % 3:

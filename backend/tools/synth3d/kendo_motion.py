@@ -87,6 +87,8 @@ class Pose:
     sh_elev: float = 0.38          # 竹刀の仰角（水平から上が正、ラジアン）。剣先は相手ののどの高さ
     sh_azim: float = 0.0           # 竹刀の左右の向き（その人の左が正、ラジアン）
     one_hand: bool = False         # 片手技（右手を竹刀から離す）
+    left_front: bool = False       # 左足が前（左上段・八相・脇構え）
+    front_lift: float = 0.0        # 前足を上げる高さ（踏み込みの直前）
 
 
 @dataclass
@@ -106,7 +108,8 @@ def solve_pose(pl: Player, ps: Pose) -> dict:
     up = np.array([0.0, 0.0, 1.0])
     # 足・手の位置や腰の下げ方は、体の大きさに合わせる（子どもは小さく）
     ps = replace(ps, crouch=ps.crouch * s, front_foot=ps.front_foot * s, back_foot=ps.back_foot * s,
-                 back_heel=ps.back_heel * s, lw_fwd=ps.lw_fwd * s, lw_up=ps.lw_up * s, lw_lat=ps.lw_lat * s)
+                 back_heel=ps.back_heel * s, lw_fwd=ps.lw_fwd * s, lw_up=ps.lw_up * s, lw_lat=ps.lw_lat * s,
+                 front_lift=ps.front_lift * s)
     pelvis = np.array([ps.px, ps.py, B["hip_z"] - ps.crouch])
     # 上体（前傾）
     torso_up = _unit(up * math.cos(ps.lean) + fwd * math.sin(ps.lean))
@@ -115,9 +118,10 @@ def solve_pose(pl: Player, ps: Pose) -> dict:
     J = {}
     J["left_hip"] = pelvis + left * B["hip_half"]
     J["right_hip"] = pelvis - left * B["hip_half"]
-    # 中段では右足が前なので、右肩が少し前・左肩が少し後ろになる
-    J["left_shoulder"] = chest + left * B["shoulder_half"] - fwd * 0.03 * s
-    J["right_shoulder"] = chest - left * B["shoulder_half"] + fwd * 0.05 * s
+    # 前に出ている足の側の肩が少し前になる（中段は右足前、左上段などは左足前）
+    lf_sign = -1.0 if ps.left_front else 1.0
+    J["left_shoulder"] = chest + left * B["shoulder_half"] - fwd * 0.03 * s * lf_sign
+    J["right_shoulder"] = chest - left * B["shoulder_half"] + fwd * 0.05 * s * lf_sign
     head_c = chest + torso_up * (B["nose_z"] - B["shoulder_z"])
     J["nose"] = head_c + fwd * 0.10 * s
     J["left_eye"] = head_c + fwd * 0.09 * s + left * B["eye_half"] + up * (B["eye_z"] - B["nose_z"])
@@ -126,8 +130,13 @@ def solve_pose(pl: Player, ps: Pose) -> dict:
     J["right_ear"] = head_c - left * B["ear_half"] + up * (B["ear_z"] - B["nose_z"])
     head_top = chest + torso_up * (B["head_top_z"] - B["shoulder_z"])
     # 足（足首）。床から ankle_z の高さ
-    rf = np.array([ps.px, ps.py, 0.0]) + fwd * ps.front_foot - left * B["foot_half"] + up * B["ankle_z"]
-    lf = np.array([ps.px, ps.py, 0.0]) + fwd * ps.back_foot + left * B["foot_half"] + up * (B["ankle_z"] + ps.back_heel)
+    base = np.array([ps.px, ps.py, 0.0])
+    front = fwd * ps.front_foot + up * (B["ankle_z"] + ps.front_lift)
+    back = fwd * ps.back_foot + up * (B["ankle_z"] + ps.back_heel)
+    if ps.left_front:
+        lf, rf = base + front + left * B["foot_half"], base + back - left * B["foot_half"]
+    else:
+        rf, lf = base + front - left * B["foot_half"], base + back + left * B["foot_half"]
     J["right_ankle"], J["left_ankle"] = rf, lf
     J["right_knee"] = two_bone_ik(J["right_hip"], rf, B["thigh"], B["shin"], J["right_hip"] + fwd * 1.0)
     J["left_knee"] = two_bone_ik(J["left_hip"], lf, B["thigh"], B["shin"], J["left_hip"] + fwd * 1.0)
@@ -137,13 +146,28 @@ def solve_pose(pl: Player, ps: Pose) -> dict:
     d = _unit(d)
     # 竹刀を握るところ（手のひらの中心）。左手は柄頭から3cm、右手はそこから21cm先
     k = shinai_k(s)
+    reach = B["forearm"] + B["hand"]
+    arm = B["upper_arm"] + reach
     lw = pelvis + fwd * ps.lw_fwd + up * ps.lw_up + left * ps.lw_lat
+    # 腕が届かない（または近すぎる）ときは、竹刀を握ったまま両手を体の方へ／外へ寄せる。
+    # 手は竹刀から離れない（右手はいつも左手から竹刀の向きに決まった所）。
+    mid_sh = (J["left_shoulder"] + J["right_shoulder"]) / 2
+    for _ in range(40):
+        rw = lw + d * RIGHT_FROM_LEFT * k
+        far = max(np.linalg.norm(lw - J["left_shoulder"]) - (arm - 0.005),
+                  (0.0 if ps.one_hand else np.linalg.norm(rw - J["right_shoulder"]) - (arm - 0.005)))
+        near = min(np.linalg.norm(lw - J["left_shoulder"]), 9.0 if ps.one_hand else np.linalg.norm(rw - J["right_shoulder"]))
+        if far > 0:
+            lw = lw + _unit(mid_sh - lw) * min(0.02, far + 0.002)
+        elif near < 0.12:
+            lw = lw + _unit(lw - mid_sh) * 0.02
+        else:
+            break
     rw = lw + d * RIGHT_FROM_LEFT * k
     butt = lw - d * LEFT_FROM_BUTT * k
     tip = butt + d * SHINAI_LEN * k
     r_grip = rw if not ps.one_hand else J["right_shoulder"] + fwd * 0.05 - up * 0.50
     # 腕: 肩 →（上腕）→ 肘 →（前腕＋手）→ 握るところ。手首の点は肘から前腕の長さの所
-    reach = B["forearm"] + B["hand"]
     J["left_elbow"] = two_bone_ik(J["left_shoulder"], lw, B["upper_arm"], reach, J["left_shoulder"] - up + left * 0.6)
     J["right_elbow"] = two_bone_ik(J["right_shoulder"], r_grip, B["upper_arm"], reach,
                                    J["right_shoulder"] - up - left * 0.6)
@@ -155,11 +179,18 @@ def solve_pose(pl: Player, ps: Pose) -> dict:
         "shinai": {"butt": butt, "grip": lw, "right_hand": rw, "tsuba": butt + d * HANDLE_LEN * k, "tip": tip,
                    "monouchi": tip - d * MONOUCHI_FROM_TIP * k, "dir": d, "length": SHINAI_LEN * k},
         "head_top": head_top, "chest": chest, "pelvis": pelvis, "torso_up": torso_up,
+        "head_c": head_c, "fwd": fwd, "left": left,
         "targets": {
-            "men": head_top,
-            "kote": J["right_wrist"] + _unit(r_grip - J["right_elbow"]) * 0.02,   # 相手の右小手（手首の少し先）
-            "do": pelvis + torso_up * 0.30 - left * 0.17 * s,            # 相手の右胴（右の脇腹）
-            "tsuki": head_c - torso_up * 0.17 * s + fwd * 0.08 * s,      # 突き垂
+            # 打突部位の点（相手の体の表面）。right/left は打たれる人から見た左右
+            "men": head_top,                                                        # 正面（頭のてっぺん）
+            "men_right": head_c - left * 0.10 * s + up * 0.08 * s,                  # 右面（右のこめかみの上）
+            "men_left": head_c + left * 0.10 * s + up * 0.08 * s,                   # 左面
+            "kote": J["right_wrist"] + _unit(r_grip - J["right_elbow"]) * 0.02,     # 右小手（手首の少し先）
+            "kote_left": J["left_wrist"] + _unit(lw - J["left_elbow"]) * 0.02,      # 左小手（上段などのとき）
+            "do": pelvis + torso_up * 0.30 - left * 0.17 * s,                       # 右胴（右の脇腹）
+            "do_left": pelvis + torso_up * 0.30 + left * 0.17 * s,                  # 左胴（逆胴）
+            "tsuki": head_c - torso_up * 0.17 * s + fwd * 0.08 * s,                 # 突き垂（のど）
+            "shoulder_right": J["right_shoulder"] + up * 0.06 * s,                  # 肩（打突部位ではない）
         },
     }
 
