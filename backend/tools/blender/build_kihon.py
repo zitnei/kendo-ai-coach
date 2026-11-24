@@ -46,6 +46,7 @@ FOOT_W = 0.11         # 足の左右の開き（半分）
 HAND_GAP = 0.10       # 手元の中心から左右の手まで（柄を握る間隔の半分）
 BOKUTO_LEN = 1.015
 TSUKA = 0.24          # 柄の長さ
+MONOUCHI = 0.58       # 鍔から物打ち（当てる所）まで
 
 HAKAMA_N = 5
 GAP = 20              # 技と技の間のコマ数
@@ -116,6 +117,7 @@ class Figure:
         self._build_armature()
         self._build_meshes(mats, tasuki)
         self.prev_q = {}
+        self.keys = {}
 
     # 立った姿（腕は前ななめ下。真上・真下を避けて、回す向きがあいまいにならないようにする）
     def _rest_points(self):
@@ -248,12 +250,64 @@ class Figure:
             pq = self.prev_q.get(b)
             if pq is not None and pq.dot(q) < 0: q = -q
             self.prev_q[b] = q.copy()
-            pb.location = loc; pb.rotation_quaternion = q
-            pb.keyframe_insert('location', frame=frame)
-            pb.keyframe_insert('rotation_quaternion', frame=frame)
+            if b not in self.NO_LOC:
+                for k in range(3): self.keys.setdefault((b, 'location', k), []).append((frame, loc[k]))
+            for k in range(4): self.keys.setdefault((b, 'rotation_quaternion', k), []).append((frame, q[k]))
             if b.startswith('hakama'):
-                pb.scale = (1, st, 1)
-                pb.keyframe_insert('scale', frame=frame)
+                self.keys.setdefault((b, 'scale', 1), []).append((frame, st))
+
+    # 親の骨の先にいつも付いている骨は、位置のキーを打たない（ファイルを小さくする）
+    NO_LOC = ('spine', 'head', 'forearm.L', 'forearm.R', 'shin.L', 'shin.R')
+
+    def flush(self):
+        """ためた姿勢を、まとめてキーにする（1コマずつ打つより桁違いに速い）"""
+        curves = fcurve_maker(self.ob, self.name + '_動き')
+        for (b, path, k), pts in self.keys.items():
+            write_curve(curves('pose.bones["%s"].%s' % (b, path) if b else path, k, b or '人形ごと'), pts)
+        self.keys = {}
+
+
+def emissive(name, rgb, strength=2.0):
+    m = material(name, rgb, 0.5)
+    b = m.node_tree.nodes.get('Principled BSDF')
+    b.inputs['Emission Color'].default_value = (*rgb, 1)
+    b.inputs['Emission Strength'].default_value = strength
+    return m
+
+
+def iter_fcurves(ob):
+    """オブジェクトの F カーブ（Blender 4.4 以降の層つきアクションと、それより前の両方）"""
+    act = ob.animation_data.action if ob.animation_data else None
+    if not act: return []
+    if hasattr(act, 'layers') and len(act.layers):
+        return [fc for ly in act.layers for stp in ly.strips for bag in stp.channelbags for fc in bag.fcurves]
+    return list(act.fcurves)
+
+
+def fcurve_maker(ob, name):
+    """そのオブジェクトの動き（アクション）に F カーブを足す関数を返す。Blender 4.4 以降と、それより前の両方に対応"""
+    act = bpy.data.actions.new(name)
+    ad = ob.animation_data_create()
+    ad.action = act
+    if hasattr(act, 'slots'):
+        slot = act.slots.new(id_type='OBJECT', name=ob.name)
+        ad.action_slot = slot
+        strip = act.layers.new('動き').strips.new(type='KEYFRAME')
+        bag = strip.channelbag(slot, ensure=True)
+        def make(path, index, group=None):
+            fc = bag.fcurves.new(path, index=index)
+            if group:
+                fc.group = bag.groups.get(group) or bag.groups.new(group)
+            return fc
+        return make
+    return lambda path, index, group=None: act.fcurves.new(path, index=index, action_group=group or '')
+
+
+def write_curve(fc, pts):
+    fc.keyframe_points.add(len(pts))
+    flat = [v for p in pts for v in p]
+    fc.keyframe_points.foreach_set('co', flat)
+    fc.update()
 
 
 # ---------------------------------------------------------------- 2D → 3D
@@ -274,9 +328,10 @@ def ik(a, c, la, lb, pole):
     return a + n * x + p * h, c
 
 
-def figure_pose(fig, m, i, yaw):
+def figure_pose(fig, m, i, yaw, aim=None):
     """動きの数字（横から見た X,Z）の i コマ目を、3Dの骨の姿勢にする。
-    yaw: 木刀を奥行き方向へ傾ける量（胴打ちで相手の右胴へ。−1〜1）"""
+    yaw: 木刀を奥行き方向へ傾ける量（胴打ちで相手の右胴へ。−1〜1）
+    aim: (当てる所, 重み)。打った瞬間に、物打ち（剣先から約20cm）が相手の打突部位に当たるよう木刀の向きを寄せる"""
     f = fig.f
     V = Vector
     hx, hz = m['hip'][i]
@@ -312,6 +367,19 @@ def figure_pose(fig, m, i, yaw):
             hnd = g + u * (k * HAND_GAP)
             over = (hnd - sh).length - lim
             if over > 0: g = g - (hnd - sh).normalized() * over
+    if aim is not None and aim[1] > 0:
+        want = aim[0] - g
+        if want.length > 0.2:
+            u = u.slerp(want.normalized(), min(aim[1], 1.0)) if u.dot(want.normalized()) > -0.99 else u
+            # 手元から当てる所までが物打ちの位置より遠ければ、手元を前へ出す（届かない分だけ。肩から届く範囲で）
+            reach = HAND_GAP + 0.045 + (aim[2] if len(aim) > 2 else MONOUCHI)
+            g = g + u * (max(want.length - reach, -0.15) * aim[1] * 0.6)
+            for _ in range(2):
+                for s, sy, k in (('L', f, -1), ('R', -f, 1)):
+                    sh = sc + V((0, sy * SH_W, 0))
+                    hnd = g + u * (k * HAND_GAP)
+                    over = (hnd - sh).length - lim
+                    if over > 0: g = g - (hnd - sh).normalized() * over
     ehx, ehz = m['elbow'][i]
     for s, sy, k in (('L', f, -1), ('R', -f, 1)):
         sh = sc + V((0, sy * SH_W, 0))
@@ -324,13 +392,14 @@ def figure_pose(fig, m, i, yaw):
     J['bokuto'] = (g + u * (HAND_GAP + 0.045), u)             # 鍔は右手のすぐ先
     # 足（右足が前）
     feet = {}
-    for s, sy, fx in (('R', -f, front), ('L', f, back)):
+    lifts = (m.get('lift_front', [0] * (i + 1))[i], m.get('lift_back', [0] * (i + 1))[i])
+    for (s, sy, fx), lift in zip((('R', -f, front), ('L', f, back)), lifts):
         hj = hip + V((0, sy * HIP_W, 0))
-        an = V((fx, sy * FOOT_W, ANKLE_H))
+        an = V((fx, sy * FOOT_W, ANKLE_H + lift))
         kn, an = ik(hj, an, THIGH, SHIN, V((f, sy * 0.15, 0.2)))
         J['thigh.' + s] = (hj, kn - hj)
         J['shin.' + s] = (kn, an - kn)
-        J['foot.' + s] = (V((an.x - f * 0.06, an.y, 0.03)), V((f, 0, 0)))
+        J['foot.' + s] = (V((an.x - f * 0.06, an.y, an.z - ANKLE_H + 0.03)), V((f, 0, 0)))
         feet[s] = an
     top = hip + sp * 0.10
     for k in range(HAKAMA_N):
@@ -346,6 +415,49 @@ def figure_pose(fig, m, i, yaw):
 def smoothstep(x):
     x = max(0.0, min(1.0, x))
     return x * x * (3 - 2 * x)
+
+
+def target_on(J, f, part):
+    """相手の姿勢 J（向き f）の、打突部位の表面の点"""
+    V = Vector
+    neck, hd = J['head']
+    hip, sp = J['spine']
+    if part == 'men':
+        return neck + hd * (NECK + HEAD_R * 0.95)
+    if part == 'kote':                                   # 相手の右の小手（手首の少し手前）
+        el, d = J['forearm.R']
+        return el + d.normalized() * (FORE * 0.8) + V((0, 0, 0.035))
+    if part == 'dou':                                    # 相手の右胴（自分から見て左）
+        return hip + sp * 0.24 + V((f * 0.05, -f * 0.16, 0))
+    return neck + hd * 0.03 + V((f * 0.07, 0, 0))         # 突き: のど
+
+
+def tip_of(J):
+    h, u = J['bokuto']
+    return h + u.normalized() * (BOKUTO_LEN - TSUKA), h + u.normalized() * MONOUCHI
+
+
+def blade_gap(J, p, detail=False):
+    """木刀（鍔から剣先までの線）と点 p の距離。detail なら（距離, 剣先から当たる点までの長さ）"""
+    h, u = J['bokuto']; u = u.normalized()
+    L = BOKUTO_LEN - TSUKA
+    t = max(0.0, min(L, (p - h).dot(u)))
+    d = (h + u * t - p).length
+    return (d, L - t) if detail else d
+
+
+def center_of_mass(J):
+    """体の重心（体重の割合はふつうの成人の値）"""
+    pts = []
+    hip, sp = J['spine']; neck, hd = J['head']
+    pts.append((hip + sp * (SPINE * 0.45), 0.50))
+    pts.append((neck + hd * NECK, 0.08))
+    for s in ('L', 'R'):
+        for b, L, w in (('upperarm.', UPPER, 0.028), ('forearm.', FORE, 0.022), ('thigh.', THIGH, 0.10), ('shin.', SHIN, 0.06)):
+            h, d = J[b + s][0], J[b + s][1]
+            pts.append((h + d.normalized() * L * 0.45, w))
+    tot = sum(w for _, w in pts)
+    return sum((p * w for p, w in pts), Vector()) / tot
 
 
 def yaw_at(tech, role, i, fps):
@@ -365,8 +477,10 @@ def build():
     fps = data['fps']
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
+    ntsc = abs(fps - 29.97) < 0.05
     sc.render.fps = 30
-    step = 30 / fps
+    sc.render.fps_base = 1.001 if ntsc else 1.0
+    step = 1 if ntsc else 30 / fps
     sc.unit_settings.system = 'METRIC'
 
     mats = {
@@ -384,25 +498,122 @@ def build():
 
     frame = 1
     ranges = []
+    obkeys = []          # 掛かり手の人形ごとの横ずれ（抜き胴・返し胴）
+    gaps = []            # 二人の間合い（カメラを引く量に使う）
+    marks = []           # 軌道・当たる所の印
+    com = {kak: [], mot: []}
+    metrics = []
     for tech in data['techniques']:
         n = len(tech['kakarite']['hip'])
         start = frame
-        for i in range(n):
-            fr = round(start + i * step)
-            # 胴は相手の右胴へ。相手の右は、自分の向き f と同じ符号の Y の側にある
-            kak.pose(fr, figure_pose(kak, tech['kakarite'], i, 0.75 * kak.f * yaw_at(tech, 'kakarite', i, fps)))
-            mot.pose(fr, figure_pose(mot, tech['motodachi'], i, 0.75 * mot.f * yaw_at(tech, 'motodachi', i, fps)))
+        fr_of = lambda i: round(start + i * step)
         # 抜き胴・返し胴は、右ななめ前へ出て相手の左わきを抜ける。横からの動きには奥行きが無いので、
         # 二人が近づいた分だけ掛かり手を自分の右（＋Y）へずらす
+        side = [0.42 * smoothstep((1.05 - abs(tech['kakarite']['hip'][i][0] - tech['motodachi']['hip'][i][0])) / 0.55)
+                if tech.get('sidestep') else 0.0 for i in range(n)]
+        # 胴は相手の右胴へ。相手の右は、自分の向き f と同じ符号の Y の側にある
+        P = {kak: [figure_pose(kak, tech['kakarite'], i, 0.75 * kak.f * yaw_at(tech, 'kakarite', i, fps)) for i in range(n)],
+             mot: [figure_pose(mot, tech['motodachi'], i, 0.75 * mot.f * yaw_at(tech, 'motodachi', i, fps)) for i in range(n)]}
+        off = {kak: side, mot: [0.0] * n}
+        # 打った瞬間の前後だけ、物打ちが相手の打突部位に当たるよう木刀の向きを寄せる
+        for st in tech.get('strikes', []):
+            att, opp = (kak, mot) if st['role'] == 'kakarite' else (mot, kak)
+            m_att = tech[st['role']]
+            c = min(st['frame'], n - 1); W = max(2, round(0.22 * fps))
+            pdist = BOKUTO_LEN - TSUKA - 0.02 if st['part'] == 'tsuki' else MONOUCHI
+            raw_gap = blade_gap(P[att][c], target_on(P[opp][c], opp.f, st['part']) + Vector((0, off[opp][c] - off[att][c], 0)))
+            for i in range(max(0, c - W), min(n, c + W + 1)) if st.get('lands', True) else []:
+                w = smoothstep(1 - abs(i - c) / W)
+                # 寸前で止める打突（突き）は、元の演武で測った距離だけ手前をねらう
+                tgt = target_on(P[opp][i], opp.f, st['part']) + Vector((opp.f * st.get('stop_m', 0.0), off[opp][i] - off[att][i], 0))
+                yaw = 0.75 * att.f * yaw_at(tech, st['role'], i, fps)
+                P[att][i] = figure_pose(att, m_att, i, yaw, aim=(tgt, w, pdist))
+            # 剣先の通り道（打つ前0.8秒〜打った後0.2秒）と速さ
+            lo, hi = max(0, c - round(0.8 * fps)), min(n - 1, c + round(0.2 * fps))
+            tips = [tip_of(P[att][i])[0] + Vector((0, off[att][i], 0)) for i in range(lo, hi + 1)]
+            sp = [(tips[k + 1] - tips[k]).length * fps for k in range(len(tips) - 1)]
+            ci = c - lo
+            kp = max(range(ci + 1), key=lambda k: sp[k]) if ci > 0 else 0
+            peak = sp[kp] if ci > 0 else 0.0
+            # 動き出し: いちばん速いコマからさかのぼって、剣先が 1m/秒 より遅くなったコマ
+            k0 = kp
+            while k0 > 0 and sp[k0 - 1] > 1.0: k0 -= 1
+            tgt = target_on(P[opp][c], opp.f, st['part']) + Vector((0, off[opp][c], 0))
+            gap_cm, from_tip = blade_gap(P[att][c], tgt - Vector((0, off[att][c], 0)), True)
+            fa = tech[st['role']]['foot_front'][lo + k0]
+            fo = tech['motodachi' if st['role'] == 'kakarite' else 'kakarite']['foot_front'][lo + k0]
+            mt = {'tech': tech['id'], 'role': st['role'], 'part': st['part'], 'frame': fr_of(c),
+                  'tip_peak_mps': round(peak, 1), 'move_sec': round((ci - k0) / fps, 2),
+                  'maai_m': round(abs(fa - fo), 2), 'lands': st.get('lands', True),
+                  'gap_cm_before': round(raw_gap * 100, 1), 'gap_cm': round(gap_cm * 100, 1), 'hit_from_tip_cm': round(from_tip * 100)}
+            if st.get('note'): mt['note'] = st['note']
+            metrics.append(mt)
+            if not st.get('lands', True): tgt = None
+            marks.append({'part': st['part'], 'role': st['role'], 'tips': tips, 'hit': tgt,
+                          'show': fr_of(lo), 'contact': fr_of(c), 'hide': fr_of(min(n - 1, c + round(1.2 * fps)))})
         for i in range(n):
-            gap = abs(tech['kakarite']['hip'][i][0] - tech['motodachi']['hip'][i][0])
-            y = 0.42 * smoothstep((1.05 - gap) / 0.55) if tech.get('sidestep') else 0.0
-            kak.ob.location = (0, y, 0)
-            kak.ob.keyframe_insert('location', frame=round(start + i * step))
-        end = round(start + (n - 1) * step)
-        mk = sc.timeline_markers.new(tech['name'], frame=start)
-        ranges.append({'id': tech['id'], 'name': tech['name'], 'start': start, 'end': end})
-        frame = end + GAP
+            fr = fr_of(i)
+            kak.pose(fr, P[kak][i]); mot.pose(fr, P[mot][i])
+            obkeys.append((fr, side[i]))
+            gaps.append((fr, abs(tech['kakarite']['hip'][i][0] - tech['motodachi']['hip'][i][0]), 0))
+            for fg in (kak, mot):
+                cm = center_of_mass(P[fg][i]) + Vector((0, off[fg][i], 0))
+                com[fg].append((fr, cm))
+        end = fr_of(n - 1)
+        sc.timeline_markers.new(tech['name'], frame=start)
+        ranges.append({'id': tech['id'], 'name': tech['name'], 'start': start, 'end': end,
+                       'strikes': [dict(st, frame=fr_of(st['frame'])) for st in tech.get('strikes', [])]})
+        frame = end + (1 if data.get('continuous') else GAP)
+    kak.keys[(None, 'location', 1)] = obkeys
+    kak.flush(); mot.flush()
+
+    # 解説の印（軌道・当たる所・重心）。まとめて隠せるよう1つのコレクションに入れる
+    col = bpy.data.collections.new('解説（剣先の軌道・当たる所・重心）')
+    sc.collection.children.link(col)
+    PART_COLOR = {'men': (1.0, 0.45, 0.05), 'kote': (0.1, 0.75, 1.0), 'dou': (0.2, 0.9, 0.3), 'tsuki': (0.95, 0.2, 0.9)}
+    glow = {k: emissive('印_' + k, c) for k, c in PART_COLOR.items()}
+
+    def show_between(ob, a, b):
+        for fr, h in ((1, True), (a, False), (b, True)):
+            ob.hide_render = h; ob.hide_viewport = h
+            ob.keyframe_insert('hide_render', frame=fr); ob.keyframe_insert('hide_viewport', frame=fr)
+        for fc in iter_fcurves(ob):
+            for kp in fc.keyframe_points: kp.interpolation = 'CONSTANT'
+
+    for k, mk in enumerate(marks):
+        cu = bpy.data.curves.new('軌道%d' % k, 'CURVE'); cu.dimensions = '3D'
+        cu.bevel_depth = 0.007; cu.bevel_resolution = 2
+        spl = cu.splines.new('POLY'); spl.points.add(len(mk['tips']) - 1)
+        for p, v in zip(spl.points, mk['tips']): p.co = (v.x, v.y, v.z, 1)
+        ob = bpy.data.objects.new('剣先の軌道_%s_%s_%d' % (mk['role'], mk['part'], k), cu)
+        ob.data.materials.append(glow[mk['part']]); col.objects.link(ob)
+        show_between(ob, mk['show'], mk['hide'])
+        if mk['hit'] is None: continue
+        bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=10, radius=0.035)
+        bmesh.ops.translate(bm, vec=mk['hit'], verts=bm.verts)
+        hit = new_mesh_obj('当たる所_%s_%d' % (mk['part'], k), bm, glow[mk['part']])
+        sc.collection.objects.unlink(hit); col.objects.link(hit)
+        show_between(hit, mk['contact'] - 1, mk['hide'])
+    for fg, rgb in ((kak, (0.85, 0.05, 0.05)), (mot, (0.95, 0.95, 0.95))):
+        bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=32, radius1=0.07, radius2=0.07, depth=0.006)
+        disc = new_mesh_obj('重心_' + fg.name, bm, emissive('重心_' + fg.name, rgb, 1.5))
+        sc.collection.objects.unlink(disc); col.objects.link(disc)
+        mk_ = fcurve_maker(disc, '重心_' + fg.name + '_動き')
+        for ax in (0, 1):
+            write_curve(mk_('location', ax), [(fr, v[ax]) for fr, v in com[fg]])
+        disc.location.z = 0.006
+    sc['kihon_metrics'] = json.dumps(metrics, ensure_ascii=False)
+    json.dump(metrics, open(os.path.splitext(OUT)[0] + '_metrics.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    for mt in metrics: print(mt)
+    # アプリのお手本（extract_kihon_motion.py が作る *_template.json）に、測った数字を書き足す
+    tpl_path = os.path.splitext(MOTION)[0] + '_template.json'
+    if os.path.exists(tpl_path):
+        tpl = json.load(open(tpl_path, encoding='utf-8'))
+        by = {(m_['tech'], m_['part']): m_ for m_ in metrics if m_['role'] == 'kakarite'}
+        for st in tpl['strikes']:
+            m_ = by.get((st['kihon'], st['part']))
+            if m_: st['metrics'] = {k: m_[k] for k in ('tip_peak_mps', 'move_sec', 'maai_m')}
+        json.dump(tpl, open(tpl_path, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     sc.frame_start, sc.frame_end = 1, ranges[-1]['end']
     sc['kihon_ranges'] = json.dumps(ranges, ensure_ascii=False)
 
@@ -418,16 +629,25 @@ def build():
     sun.rotation_euler = (math.radians(50), 0, math.radians(-25))
     sc.collection.objects.link(sun)
 
-    def camera(name, loc, target, lens):
+    # 二人が離れたら（九歩の間合い）カメラを引き、近づいたら寄る。急に動かないよう1秒ほどでならす
+    pull = [max(1.0, (g + 2.4) / 4.3) for _, g, _ in gaps]
+    w = int(sc.render.fps * 0.8)
+    pull = [sum(pull[max(0, i - w):i + w + 1]) / len(pull[max(0, i - w):i + w + 1]) for i in range(len(pull))]
+
+    def camera(name, loc, target, lens, follow=True):
         c = bpy.data.objects.new(name, bpy.data.cameras.new(name))
         c.location = loc; c.data.lens = lens
         d = Vector(target) - Vector(loc)
         c.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
         sc.collection.objects.link(c)
+        if follow:
+            mk = fcurve_maker(c, name + '_動き')
+            for k in range(3):
+                write_curve(mk('location', k), [(fr, target[k] + (loc[k] - target[k]) * pl) for (fr, _, _), pl in zip(gaps, pull)])
         return c
-    side = camera('カメラ_横から', (0, -7.0, 1.2), (0, 0, 1.0), 50)
-    camera('カメラ_ななめ前から', (3.4, -4.6, 1.9), (-0.1, 0, 0.95), 42)
-    camera('カメラ_上から', (0, -0.01, 9.5), (0, 0, 0), 40)
+    side = camera('カメラ_横から', (0, -7.0, 1.3), (0, 0, 1.15), 50)
+    camera('カメラ_ななめ前から', (3.6, -5.0, 2.0), (-0.1, 0, 1.15), 40)
+    camera('カメラ_上から', (0, -0.01, 9.5), (0, 0, 0), 40, follow=False)
     sc.camera = side
 
     try:

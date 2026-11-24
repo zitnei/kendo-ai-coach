@@ -10,7 +10,7 @@ def edge_map(im):
     inner = cv2.erode(dark, np.ones((5, 5), np.uint8))
     return gx, gy, near, inner
 
-ANG = np.deg2rad(np.arange(0, 360, 2.0))
+ANG = np.deg2rad(np.arange(0, 360, 1.0))
 
 def scores(gx, gy, near, inner, grip, L, block=None):
     """各角度の点数。線に直角な向きの明るさの変化（木刀の両ふち）を、手元から先まで足す。"""
@@ -34,12 +34,12 @@ def scores(gx, gy, near, inner, grip, L, block=None):
         out[i] = 2 * min(e[:h].sum(), e[h:].sum()) / len(rs)
     return out
 
-def viterbi(S, jump=0.9):
+def viterbi(S, jump=0.45):
     """時間方向につなぐ。S[t, angle]。急に向きが飛ぶのを嫌う。"""
     T, A = S.shape
     idx = np.arange(A)
     d = np.abs(idx[:, None] - idx[None, :]); d = np.minimum(d, A - d).astype(np.float32)
-    pen = jump * np.minimum(d, 45) ** 1.0
+    pen = jump * np.minimum(d, 90)
     cost = np.zeros((T, A), np.float32); back = np.zeros((T, A), np.int32)
     cost[0] = S[0]
     for t in range(1, T):

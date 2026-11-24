@@ -1,24 +1,202 @@
 {
-  "fps": 15, "t0": 1232, "center_x": 318,
+  "fps": 29.97,
+  "t0": 1232,
+  "center_x": 318,
+  "note": "start/end は元の動画の秒。九歩の間合いから入って、元の位置へ戻るまでを1つの技として切る（切れ目なく続く）",
   "techniques": [
-    {"id": "kihon1", "name": "基本1 一本打ちの技（正面・小手・胴・突き）", "start": 1241.0, "end": 1262.0,
-     "strikes": [{"role": "kakarite", "part": "men", "near": 1243.1}, {"role": "kakarite", "part": "kote", "near": 1247.8},
-                 {"role": "kakarite", "part": "dou", "near": 1252.4}, {"role": "kakarite", "part": "tsuki", "near": 1257.0}]},
-    {"id": "kihon2", "name": "基本2 連続技（小手→面）", "start": 1275.5, "end": 1283.5,
-     "strikes": [{"role": "kakarite", "part": "kote", "near": 1277.8}, {"role": "kakarite", "part": "men", "near": 1279.0}]},
-    {"id": "kihon3", "name": "基本3 払い技（払い面）", "start": 1298.0, "end": 1307.0,
-     "strikes": [{"role": "kakarite", "part": "men", "near": 1300.8}]},
-    {"id": "kihon4", "name": "基本4 引き技（引き胴）", "start": 1317.0, "end": 1329.0,
-     "strikes": [{"role": "kakarite", "part": "men", "near": 1319.3}, {"role": "kakarite", "part": "dou", "near": 1321.5}]},
-    {"id": "kihon5", "sidestep": true, "name": "基本5 抜き技（面抜き胴）", "start": 1340.2, "end": 1349.0,
-     "strikes": [{"role": "motodachi", "part": "men", "near": 1342.0}, {"role": "kakarite", "part": "dou", "near": 1342.2}]},
-    {"id": "kihon6", "name": "基本6 すり上げ技（小手すり上げ面）", "start": 1361.3, "end": 1371.0,
-     "strikes": [{"role": "motodachi", "part": "kote", "near": 1363.6}, {"role": "kakarite", "part": "men", "near": 1365.1, "window": 0.15}]},
-    {"id": "kihon7", "name": "基本7 出ばな技（出ばな小手）", "start": 1383.5, "end": 1391.5,
-     "strikes": [{"role": "kakarite", "part": "kote", "near": 1385.3}]},
-    {"id": "kihon8", "sidestep": true, "name": "基本8 返し技（面返し胴）", "start": 1402.5, "end": 1411.0,
-     "strikes": [{"role": "motodachi", "part": "men", "near": 1404.4}, {"role": "kakarite", "part": "dou", "near": 1405.3, "window": 0.15}]},
-    {"id": "kihon9", "name": "基本9 打ち落とし技（胴打ち落とし面）", "start": 1422.5, "end": 1431.0,
-     "strikes": [{"role": "motodachi", "part": "dou", "near": 1424.63, "window": 0.1}, {"role": "kakarite", "part": "men", "near": 1425.3}]}
+    {
+      "id": "kihon1",
+      "name": "基本1 一本打ちの技（正面・小手・胴・突き）",
+      "start": 1236.0,
+      "end": 1269.5,
+      "strikes": [
+        {
+          "role": "kakarite",
+          "part": "men",
+          "near": 1243.6,
+          "window": 0.25
+        },
+        {
+          "role": "kakarite",
+          "part": "kote",
+          "near": 1248.33,
+          "window": 0.25
+        },
+        {
+          "role": "kakarite",
+          "part": "dou",
+          "near": 1252.87,
+          "window": 0.25
+        },
+        {
+          "role": "kakarite",
+          "part": "tsuki",
+          "near": 1257.02,
+          "window": 0.1,
+          "stop_m": 0.36,
+          "note": "のどの約36cm手前で止める（元の演武で測った距離）"
+        }
+      ]
+    },
+    {
+      "id": "kihon2",
+      "name": "基本2 連続技（小手→面）",
+      "start": 1269.5,
+      "end": 1292.0,
+      "strikes": [
+        {
+          "role": "kakarite",
+          "part": "kote",
+          "near": 1278.23,
+          "window": 0.25
+        },
+        {
+          "role": "kakarite",
+          "part": "men",
+          "near": 1279.5,
+          "window": 0.25
+        }
+      ]
+    },
+    {
+      "id": "kihon3",
+      "name": "基本3 払い技（払い面）",
+      "start": 1292.0,
+      "end": 1313.0,
+      "strikes": [
+        {
+          "role": "kakarite",
+          "part": "men",
+          "near": 1301.27,
+          "window": 0.25
+        }
+      ]
+    },
+    {
+      "id": "kihon4",
+      "name": "基本4 引き技（引き胴）",
+      "start": 1313.0,
+      "end": 1334.5,
+      "strikes": [
+        {
+          "role": "kakarite",
+          "part": "men",
+          "near": 1319.8,
+          "window": 0.25,
+          "lands": false,
+          "note": "元立ちが受けて、つばぜり合いになる"
+        },
+        {
+          "role": "kakarite",
+          "part": "dou",
+          "near": 1321.87,
+          "window": 0.25
+        }
+      ]
+    },
+    {
+      "id": "kihon5",
+      "sidestep": true,
+      "name": "基本5 抜き技（面抜き胴）",
+      "start": 1334.5,
+      "end": 1357.0,
+      "strikes": [
+        {
+          "role": "motodachi",
+          "part": "men",
+          "near": 1342.47,
+          "window": 0.2,
+          "lands": false,
+          "note": "掛かり手が抜く（空を切る）"
+        },
+        {
+          "role": "kakarite",
+          "part": "dou",
+          "near": 1342.4,
+          "window": 0.2
+        }
+      ]
+    },
+    {
+      "id": "kihon6",
+      "name": "基本6 すり上げ技（小手すり上げ面）",
+      "start": 1357.0,
+      "end": 1378.5,
+      "strikes": [
+        {
+          "role": "motodachi",
+          "part": "kote",
+          "near": 1363.3,
+          "window": 0.2,
+          "lands": false,
+          "note": "掛かり手がすり上げる"
+        },
+        {
+          "role": "kakarite",
+          "part": "men",
+          "near": 1365.1,
+          "window": 0.15
+        }
+      ]
+    },
+    {
+      "id": "kihon7",
+      "name": "基本7 出ばな技（出ばな小手）",
+      "start": 1378.5,
+      "end": 1398.0,
+      "strikes": [
+        {
+          "role": "kakarite",
+          "part": "kote",
+          "near": 1385.37,
+          "window": 0.25
+        }
+      ]
+    },
+    {
+      "id": "kihon8",
+      "sidestep": true,
+      "name": "基本8 返し技（面返し胴）",
+      "start": 1398.0,
+      "end": 1418.5,
+      "strikes": [
+        {
+          "role": "motodachi",
+          "part": "men",
+          "near": 1404.83,
+          "window": 0.2,
+          "lands": false,
+          "note": "掛かり手が受けて返す"
+        },
+        {
+          "role": "kakarite",
+          "part": "dou",
+          "near": 1405.3,
+          "window": 0.12
+        }
+      ]
+    },
+    {
+      "id": "kihon9",
+      "name": "基本9 打ち落とし技（胴打ち落とし面）",
+      "start": 1418.5,
+      "end": 1431.9,
+      "strikes": [
+        {
+          "role": "motodachi",
+          "part": "dou",
+          "near": 1424.63,
+          "window": 0.1,
+          "lands": false,
+          "note": "掛かり手が打ち落とす"
+        },
+        {
+          "role": "kakarite",
+          "part": "men",
+          "near": 1425.83,
+          "window": 0.25
+        }
+      ]
+    }
   ]
 }

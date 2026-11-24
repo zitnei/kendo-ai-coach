@@ -17,6 +17,7 @@ import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
 import CoachNotes from '@/components/kendo/CoachNotes';
 import MatchViewer from '@/components/kendo/MatchViewer';
 import MasterComparisonSection from '@/components/kendo/MasterComparisonSection';
+import KihonComparisonSection from '@/components/kendo/KihonComparisonSection';
 import KidsSummaryCard from '@/components/kendo/KidsSummaryCard';
 import { childViewOf, ChildViewProvider } from '@/lib/childView';
 import { useIsKids } from '@/lib/kids';
@@ -184,6 +185,9 @@ export default function AnalysisDetail() {
             aiText={techPick.text && techPick.byAi ? techPick.text : null} technique={analysis.technique_type} />
         : <MasterComparisonSection saved={scoreDetails?.masterComparison} savedSelf={scoreDetails?.selfRole} skeleton={skeleton}
             technique={analysis.technique_type} />}
+
+      {/* 基本技（木刀による基本技稽古法）の3Dのお手本と比べる。ふだんは閉じておく。小学生の画面には出さない */}
+      {!view.kids && <KihonComparisonSection skeleton={skeleton} savedSelf={scoreDetails?.selfRole} />}
 
       {/* 心技体のまとめ */}
       {sgt ? (
