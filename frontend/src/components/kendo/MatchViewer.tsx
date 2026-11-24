@@ -9,6 +9,10 @@ import {
 } from 'lucide-react';
 import type { Analysis, Frame, Pose } from '@/lib/types';
 import { analyzeMatch, type MatchAnalysis } from '@/lib/matchAnalysis';
+import { soundStrikeFrames, SOUND_STRIKE_RISE_DB } from '@/lib/soundStrikes';
+import { applyMarks, parseMarks, setBy, setMark, addStrike, setAddedPart, removeAdded, countMarks, type StrikeMarks, type MarkedStrike, type UserPart } from '@/lib/strikeMarks';
+import { updateAnalysis } from '@/lib/store';
+import { targetZones, PARTS, PART_JP, type Part } from '@/lib/strikePart';
 import { buildMatchEvents, summarize, fmtTime, CAT_LABEL, CHANCE_LABEL, type MatchEvent, type Mark } from '@/lib/matchEvents';
 import { audioLevels, audioOnsets } from '@/lib/strikeCandidates';
 import StrikeMasterPanel from '@/components/kendo/StrikeMasterPanel';
@@ -88,6 +92,81 @@ function drawShinai(ctx: CanvasRenderingContext2D, s: any, r: Rect, color: strin
   ctx.globalAlpha = 1; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(tx, ty, 5, 0, Math.PI * 2); ctx.fill(); ctx.restore();
 }
 
+const ZONE_COLORS: Record<Part, string> = { men: '#ef4444', kote: '#f59e0b', do: '#3b82f6', tsuki: '#a855f7' };
+
+/** 部位の判定のしくみを重ねて描く: 的（面・小手・胴・突き垂れ）、打つ人/相手、竹刀の通った線、推定の接触位置 */
+function drawPartDebug(ctx: CanvasRenderingContext2D, frames: Frame[], fi: number, r: Rect, strike: Extract<MatchEvent, { kind: 'strike' }> | null) {
+  const f: any = frames[fi];
+  const ps = posesOf(f);
+  const hipOf = (p: any) => (p?.left_hip && p?.right_hip ? { x: (p.left_hip.x + p.right_hip.x) / 2, y: (p.left_hip.y + p.right_hip.y) / 2 } : null);
+  const X = (x: number) => r.x + x * r.w, Y = (y: number) => r.y + y * r.h;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
+  // 打突の前後でなければ、二人とも的を出す。打突の前後なら相手（打たれる側）だけ
+  const defenders = strike ? [1 - strike.player] : [0, 1];
+  for (const d of defenders) {
+    const zones = targetZones(ps[d] || null, hipOf(ps[1 - d])?.x ?? null);
+    if (!zones) continue;
+    for (const z of zones) {
+      ctx.strokeStyle = ZONE_COLORS[z.part]; ctx.fillStyle = ZONE_COLORS[z.part] + '33'; ctx.lineWidth = 2;
+      // 的の半径は画面の幅に対する比（縦横同じ長さになるように幅で測る）
+      ctx.beginPath(); ctx.arc(X(z.c.x), Y(z.c.y), Math.max(4, z.r * r.h), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+  }
+  if (strike) {
+    // 打つ人・相手の札
+    for (const [k, label] of [[strike.player, '打つ人'], [1 - strike.player, '相手']] as const) {
+      const p: any = ps[k]; const h = hipOf(p); if (!h) continue;
+      const top = Math.min(p.nose?.y ?? h.y, p.left_shoulder?.y ?? h.y);
+      const text = `${PLAYER[k]} ${label}`;
+      ctx.font = 'bold 13px sans-serif';
+      const w = ctx.measureText(text).width + 8, x = X(h.x) - w / 2, y = Y(top) - 40;
+      ctx.fillStyle = k === strike.player ? '#dc2626' : '#1d4ed8'; ctx.fillRect(x, y, w, 18);
+      ctx.fillStyle = '#fff'; ctx.fillText(text, x + 4, y + 13);
+    }
+    // 竹刀の先が通った線（前後0.3秒）
+    const pts: { x: number; y: number }[] = [];
+    for (let i = Math.max(0, strike.frame - 3); i <= Math.min(frames.length - 1, strike.frame + 3); i++) {
+      const tip = (frames[i] as any)?.shinai?.[strike.player]?.tip;
+      if (tip && typeof tip.x === 'number') pts.push(tip);
+    }
+    if (pts.length > 1) {
+      ctx.strokeStyle = '#fde047'; ctx.lineWidth = 3; ctx.setLineDash([6, 4]); ctx.beginPath();
+      pts.forEach((q, i) => (i ? ctx.lineTo(X(q.x), Y(q.y)) : ctx.moveTo(X(q.x), Y(q.y)))); ctx.stroke(); ctx.setLineDash([]);
+    }
+    const c = strike.part?.contact;
+    if (c) {
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath();
+      ctx.moveTo(X(c.x) - 9, Y(c.y) - 9); ctx.lineTo(X(c.x) + 9, Y(c.y) + 9); ctx.moveTo(X(c.x) + 9, Y(c.y) - 9); ctx.lineTo(X(c.x) - 9, Y(c.y) + 9); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/** 打突1本の、部位の判定の中身（候補ごとの点・根拠・不明の理由） */
+function PartDebugPanel({ e }: { e: Extract<MatchEvent, { kind: 'strike' }> }) {
+  const j = e.part;
+  if (!j) return <p className="rounded bg-stone-50 p-2 text-stone-500">この分析には部位の判定の記録がありません（分析し直すと出ます）。</p>;
+  const head = j.status === 'confirmed' ? `確定: ${PART_JP[j.top!]}` : j.status === 'estimated' ? `推定候補: ${PART_JP[j.top!]}（確定ではありません）` : '部位不明';
+  return (
+    <div className="space-y-1 rounded-lg border border-stone-200 bg-stone-50 p-2" data-testid="part-debug">
+      <p className="font-bold text-stone-800">部位の判定: {head}{j.second && j.status !== 'unknown' ? ` ／ 第2候補: ${PART_JP[j.second]}` : ''}</p>
+      <p>打つ人 {PLAYER[j.attacker]} → 相手 {PLAYER[j.defender]}　打突 {fmtTime(j.t)}{j.contactT != null ? `　いちばん近づいた時刻 ${fmtTime(j.contactT)}` : ''}</p>
+      <div className="grid grid-cols-4 gap-1">
+        {PARTS.map((p) => (
+          <div key={p} className="rounded bg-white px-1.5 py-1 text-center">
+            <div className="font-semibold" style={{ color: ZONE_COLORS[p] }}>{PART_JP[p]}</div>
+            <div className="font-mono tabular-nums">{j.scores[p].toFixed(2)}</div>
+          </div>
+        ))}
+      </div>
+      <p>竹刀の先が取れたコマ {Math.round(j.shinaiConfidence * 100)}%　相手の的を作れたコマ {Math.round(j.zoneConfidence * 100)}%</p>
+      {j.unknownReasonText && <p className="font-semibold text-amber-700">{j.status === 'unknown' ? '不明の理由' : '確定しない理由'}: {j.unknownReasonText}</p>}
+      {j.evidence.map((x, i) => <p key={i} className="text-stone-500">・{x}</p>)}
+    </div>
+  );
+}
+
 const MarkIcon = ({ m }: { m: Mark }) => (
   <span className={m === 'ok' ? 'text-emerald-600' : m === 'no' ? 'text-stone-400' : 'text-stone-300'}>{m === 'ok' ? '○' : m === 'no' ? '×' : '？'}</span>
 );
@@ -109,6 +188,8 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   const [loop, setLoop] = useState<{ from: number; to: number; id: string } | null>(null);
   const loopRef = useRef(loop); loopRef.current = loop;
   const [showSkel, setShowSkel] = useState(true);
+  // 部位の判定のしくみを画面に重ねて見せる（的・打つ人/相手・推定の接触位置）。ふだんは切
+  const [debug, setDebug] = useState(false);
   const [frames, setFrames] = useState<Frame[] | null>(skeleton);
   const [recount, setRecount] = useState<{ left: MatchAnalysis; right: MatchAnalysis } | null>(null);
   const [onsets, setOnsets] = useState<number[] | null>(null);
@@ -138,14 +219,41 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   const shown = editing ? draft : frames;
   const frameIdx = Math.max(0, Math.round(time * fps));
 
+  // 音を調べたあとは、音の立ち上がりを打突の候補にする（骨格の動きだけの候補は7つに1つしか本当の打突でない。
+  // 正解186本で、骨格＋音 正確さ36% → 音＋二人が打てる距離 46%。拾えた割合は同じ約27%）
+  const soundCount = useMemo(() => {
+    if (!onsets || !frames?.length) return null;
+    try {
+      const sf = soundStrikeFrames(frames, fps, onsets);
+      const of = (r: 0 | 1) => analyzeMatch(frames, fps, r, null, sf.filter((x) => x.player === r).map((x) => x.frame), true);
+      return { left: of(0), right: of(1) };
+    } catch { return null; }
+  }, [onsets, frames, fps]);
+  const useSound = !!soundCount && soundOnly;
   const allEvents = useMemo(() => buildMatchEvents({
-    left: recount?.left ?? left, right: recount?.right ?? right, frames, fps, onsets,
-  }), [recount, left, right, frames, fps, onsets]);
+    left: useSound ? soundCount!.left : recount?.left ?? left, right: useSound ? soundCount!.right : recount?.right ?? right, frames, fps, onsets,
+  }), [useSound, soundCount, recount, left, right, frames, fps, onsets]);
   // 音を調べたあとは、音もある候補だけを出す（正解データで測ると、骨格だけの候補は7つに1つしか本当の打突でない）
-  const events = useMemo(
-    () => (onsets && soundOnly ? allEvents.filter((e) => e.kind === 'tsuba' || e.checks.sound === 'ok') : allEvents),
-    [allEvents, onsets, soundOnly],
-  );
+  // 人が押して決めた部位・外した打突・足した打突（分析の記録に残す）
+  const sdRef = useRef<string | undefined>(analysis.score_details);
+  const [marks, setMarks] = useState<StrikeMarks>(() => { try { return parseMarks(JSON.parse(analysis.score_details || '{}').strikeMarks); } catch { return parseMarks(null); } });
+  const [markMsg, setMarkMsg] = useState<string | null>(null);
+  const saveMarks = async (next: StrikeMarks) => {
+    setMarks(next);
+    try {
+      let sd: any = {}; try { sd = JSON.parse(sdRef.current || '{}'); } catch { /* 壊れていたら印だけ入れる */ }
+      const text = JSON.stringify({ ...sd, strikeMarks: next });
+      sdRef.current = text;
+      await updateAnalysis(analysis, { score_details: text });
+      setMarkMsg(null);
+    } catch { setMarkMsg('印を保存できませんでした。画面には残っていますが、開き直すと消えます。'); }
+  };
+  const events = useMemo(() => {
+    const marked = applyMarks(allEvents, marks, fps);
+    // 人が決めた・足した打突は、音のしぼり込みに関係なく残す
+    return marked;
+  }, [allEvents, marks, fps]);
+  const markCount = countMarks(marks);
   const filtered = events.filter((e) => {
     if (who !== 'all' && (e.kind === 'tsuba' || e.player !== who)) return false;
     if (kind === 'tsuba') return e.kind === 'tsuba';
@@ -183,6 +291,13 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     return () => ro.disconnect();
   }, [measure]);
 
+  // 判定のしくみを重ねる打突: 開いている打突、無ければ今の時刻の前後0.35秒にある打突
+  const debugStrike = useMemo(() => {
+    if (!debug) return null;
+    const ss = allEvents.filter((e): e is Extract<MatchEvent, { kind: 'strike' }> => e.kind === 'strike' && Math.abs(e.t - time) <= 0.35);
+    return ss.find((e) => e.id === openId) || ss.sort((a, b) => Math.abs(a.t - time) - Math.abs(b.t - time))[0] || null;
+  }, [debug, allEvents, time, openId]);
+
   // 描く
   useEffect(() => {
     const cv = canvasRef.current;
@@ -191,9 +306,11 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     const dpr = window.devicePixelRatio || 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cv.width, cv.height);
-    if (!shown?.length || (!showSkel && !editing)) return;
+    if (!shown?.length || (!showSkel && !editing && !debug)) return;
     const f = shown[Math.min(frameIdx, shown.length - 1)];
     const r = rectRef.current;
+    if (debug && !editing) drawPartDebug(ctx, shown, Math.min(frameIdx, shown.length - 1), r, debugStrike);
+    if (!showSkel && !editing) return;
     // 動画の外（黒い帯）には描かない
     ctx.save();
     ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
@@ -249,12 +366,32 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     seek(e.t);
   };
 
+  // 部位を押して決める。none は「打っていない」（一覧から外す）
+  const pickPart = (e: MarkedStrike, part: UserPart | null) => {
+    if (e.added) void saveMarks(part === 'none' ? removeAdded(marks, e.id) : setAddedPart(marks, e.id, part));
+    else void saveMarks(setMark(marks, { t: e.t, player: e.autoPlayer ?? e.player }, part));
+  };
+  // 打った選手を入れ替える（音だけでは、どちらが打ったかは分からないため）
+  const swapPlayer = (e: MarkedStrike) => {
+    if (e.added) return;
+    const auto = e.autoPlayer ?? e.player;
+    void saveMarks(setBy(marks, { t: e.t, player: auto }, (1 - e.player) as 0 | 1));
+    setOpenId(null);
+  };
+  // 見逃した打突を、今の時刻に足す
+  const addHere = (player: 0 | 1) => {
+    videoRef.current?.pause();
+    const next = addStrike(marks, time, player, null);
+    void saveMarks(next);
+    setOpenId(next.added[next.added.length - 1].id);
+  };
+
   const checkSound = async () => {
     if ((videoRef.current?.duration || 0) > MAX_AUDIO_SEC) { setSound('big'); return; }
     setSound('loading');
     const db = await audioLevels(videoUrl, { maxBytes: MAX_AUDIO_BYTES });
     if (!db) { setSound('fail'); return; }
-    setOnsets(audioOnsets(db, 9, 0.5));
+    setOnsets(audioOnsets(db, SOUND_STRIKE_RISE_DB, 0.5));
     setSound('done');
   };
 
@@ -437,6 +574,9 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                   <label className="flex items-center gap-1 text-xs text-stone-600">
                     <input type="checkbox" checked={showSkel} onChange={(e) => setShowSkel(e.target.checked)} /> 骨格を表示
                   </label>
+                  <label className="flex items-center gap-1 text-xs text-stone-600" title="面・小手・胴・突きの的、打つ人と相手、候補ごとの点、部位不明の理由を出します">
+                    <input type="checkbox" checked={debug} onChange={(e) => setDebug(e.target.checked)} /> 部位の判定を見る
+                  </label>
                   <button onClick={startEdit} className="flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-xs font-medium text-stone-700 hover:bg-stone-50">
                     <Pencil className="h-3.5 w-3.5" /> 骨格を直す
                   </button>
@@ -471,6 +611,18 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
             ) : <p className="text-xs text-stone-400">この端末には骨格が保存されていません（骨格の表示・直しはできません）。</p>}
           </div>
           {msg && <p className={`pt-1 text-xs ${msg.ok ? 'text-emerald-700' : 'text-red-600'}`}>{msg.text}</p>}
+          {!editing && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1.5 text-xs text-stone-600" data-testid="add-strike">
+              <span>見逃した打突を足す（今の時刻 {fmtTime(time)}）:</span>
+              {[0, 1].map((k) => (
+                <button key={k} onClick={() => addHere(k as 0 | 1)} className="h-8 rounded-lg border border-stone-300 bg-white px-2.5 font-medium" style={{ color: TEXT_COLORS[k] }}>{PLAYER[k]}が打った</button>
+              ))}
+              {(markCount.decided > 0 || markCount.rejected > 0 || markCount.added > 0) && (
+                <span className="text-stone-500">人が決めた部位 {markCount.decided}・外した {markCount.rejected}・足した {markCount.added}</span>
+              )}
+            </div>
+          )}
+          {markMsg && <p className="pt-1 text-xs text-red-600">{markMsg}</p>}
         </div>
 
         {/* 時間ボタン */}
@@ -485,8 +637,8 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
             <p>近づいて重なった区間 {sum.tsuba}（つばぜり合いの可能性）</p>
             {recount && <p className="text-amber-700">直した骨格で数え直した結果です。</p>}
             <p className="pt-1 text-[11px] leading-snug text-amber-800">
-              まだ練習中のAIです。正解データ（3試合）で測ると、骨格だけで見つけた候補のうち本当の打突は約7つに1つ、打った瞬間の音もある候補では約3つに1つでした。
-              {onsets ? (soundOnly ? '今は音もある候補だけを出しています。' : '今は全部の候補を出しています。') : '「打った瞬間の音も調べる」を押すと、音もある候補にしぼれます。'}
+              まだ練習中のAIです。正解データ（6試合・打突186本）で測ると、骨格だけで見つけた候補のうち本当の打突は約7つに1つ、音で確かめた候補では約2つに1つでした。見逃しも約7割あります。部位と、どちらが打ったかは、自動では決まりません。打突を開いて押して決めてください。見逃した打突は動画の下のボタンで足せます。
+              {onsets ? (soundOnly ? '今は音で確かめた候補だけを出しています。' : '今は骨格で見つけた候補を全部出しています。') : '「打った瞬間の音も調べる」を押すと、音で確かめた候補にしぼれます。'}
             </p>
           </div>
           <div className="flex flex-wrap gap-1">
@@ -504,7 +656,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
             {sound === 'done' && (
               <label className="flex items-center gap-1 text-xs text-stone-600">
                 <input type="checkbox" checked={soundOnly} onChange={(e) => setSoundOnly(e.target.checked)} />
-                音もある候補だけ（{allEvents.filter((e) => e.kind === 'strike' && e.checks.sound === 'ok').length} / {allEvents.filter((e) => e.kind === 'strike').length}）
+                音で確かめた候補だけ（{allEvents.filter((e) => e.kind === 'strike').length}）
               </label>
             )}
             {sound === 'fail' && <span className="text-xs text-stone-400">この動画では音を調べられませんでした（大きすぎる・音が無いなど）</span>}
@@ -543,6 +695,22 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                           {frames && (
                             <StrikeMasterPanel frames={frames} player={e.player} frame={e.frame} t={e.t} tech={e.tech} />
                           )}
+                          <div className="space-y-1 rounded-lg border border-brand-200 bg-brand-50/60 p-2" data-testid="part-pick">
+                            <p className="font-semibold text-stone-800">どこを打ちましたか？（見て分かったら押してください）</p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {PARTS.map((p) => {
+                                const on = (e as MarkedStrike).userPart === p;
+                                return (
+                                  <button key={p} onClick={() => pickPart(e as MarkedStrike, on ? null : p)}
+                                    className={`h-9 min-w-[52px] rounded-lg border px-3 text-sm font-bold ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-stone-300 bg-white text-stone-700'}`}>{PART_JP[p]}</button>
+                                );
+                              })}
+                              <button onClick={() => pickPart(e as MarkedStrike, 'none')} className="h-9 rounded-lg border border-stone-300 bg-white px-3 text-xs text-stone-600">打っていない</button>
+                              {!(e as MarkedStrike).added && <button onClick={() => swapPlayer(e as MarkedStrike)} className="h-9 rounded-lg border border-stone-300 bg-white px-3 text-xs text-stone-600">打ったのは{PLAYER[1 - e.player]}</button>}
+                            </div>
+                            <p className="text-stone-500">{(e as MarkedStrike).userPart ? '人が決めた部位です（もう一度押すと取り消し）。' : 'まだ決めていません。自動では部位が分かりませんでした。'}{(e as MarkedStrike).added ? ' これは人が足した打突です。' : ''}</p>
+                          </div>
+                          {debug && <PartDebugPanel e={e} />}
                           <p className="font-semibold text-stone-700">審判が見ること（○＝動画で目安あり ×＝目安なし ？＝動画では分からない）</p>
                           <ul className="space-y-0.5">
                             {REFEREE_CHECKS.map((c) => (

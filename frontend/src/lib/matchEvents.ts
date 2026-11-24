@@ -3,6 +3,7 @@
 import type { Frame, Pose } from '@/lib/types';
 import type { Cat3, MatchAnalysis, Tech } from '@/lib/matchAnalysis';
 import { hip } from '@/lib/gtScore';
+import type { PartJudgement } from '@/lib/strikePart';
 
 export type Mark = 'ok' | 'no' | 'unknown';
 export interface StrikeEvent {
@@ -12,6 +13,8 @@ export interface StrikeEvent {
   renzoku: boolean;
   /** 動画から分かる目安。part=部位が分かった / sound=打った瞬間に大きな音 / stop=打った後に止まった（残心の目安） */
   checks: { part: Mark; sound: Mark; stop: Mark };
+  /** 部位の候補ごとの点・根拠・不明の理由（古い分析には無い） */
+  part?: PartJudgement;
 }
 export interface TsubaEvent { kind: 'tsuba'; id: string; t: number; end: number }
 export type MatchEvent = StrikeEvent | TsubaEvent;
@@ -41,6 +44,7 @@ function strikesOf(m: MatchAnalysis | null | undefined, player: 0 | 1, fps: numb
     return {
       kind: 'strike', id: `s${player}-${s.frame}`, t: s.t, frame: s.frame, player,
       tech: s.tech, name: strikeName(s.tech, s.cat, renzoku), cat: s.cat, chance: s.chance ?? null, renzoku,
+      part: s.part,
       checks: {
         part: s.tech ? 'ok' : 'unknown',
         sound: onsets == null ? 'unknown' : onsets.some((o) => Math.abs(o - s.t) <= SOUND_WINDOW) ? 'ok' : 'no',

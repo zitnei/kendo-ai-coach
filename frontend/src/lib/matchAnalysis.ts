@@ -5,6 +5,7 @@
 // "正確に断定できない"。ここで返す技種・分類・好機は動画からの【推定（参考値）】であり、UIにも「推定」と明記する。
 // 比較的確実に出せるのは「打突（振り）の回数・タイミング」。相手（2人目の骨格）が写っていれば推定精度が上がる。
 import type { Frame, Pose } from './types';
+import { judgePart, PART_JP, type PartJudgement, type PartHint } from './strikePart';
 
 const mid = (a: any, b: any) => (a && b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null);
 const vis = (p: any) => !!p && typeof p.x === 'number' && (p.visibility == null || p.visibility > 0.3);
@@ -16,18 +17,11 @@ function poseAt(frame: Frame, idx: number): Pose | null {
   return null;
 }
 
-/** その選手の剣先（0〜1に正規化した画面座標）。取れていないコマは null。 */
-function shinaiTipAt(frame: Frame, idx: number): { x: number; y: number } | null {
-  const s = (frame as any)?.shinai;
-  if (!Array.isArray(s) || !s[idx]) return null;
-  const tip = s[idx].tip;
-  return tip && typeof tip.x === 'number' ? tip : null;
-}
-
 export type Tech = '面' | '小手' | '胴';
 export type Cat3 = 'shikake' | 'oji' | 'hiki';
 // tech は剣先が取れなかったコマでは null（部位不明）。当てずっぽうで埋めない。
-export interface Strike { t: number; frame: number; tech: Tech | null; cat: Cat3; chance: string | null; }
+// part は候補ごとの点・根拠・不明の理由（strikePart.ts）。tech は「確定」したときだけ入る。
+export interface Strike { t: number; frame: number; tech: Tech | null; cat: Cat3; chance: string | null; part?: PartJudgement; }
 export interface TechCount { men: number; kote: number; do: number; unknown: number; }
 export interface MatchAnalysis {
   estimated: true;              // すべて推定であることの明示フラグ
@@ -364,57 +358,27 @@ function detectStrikePeaks(wristY: number[], scale: number[], fps: number): numb
 }
 
 /**
- * 打突部位（面・小手・胴）を、剣先が相手のどこを向いているかで判定する。
- *
- * 拳の高さだけでは判定できない。面を打っても小手を打っても、拳は胸のあたりに来るからで、
- * 拳が顔より高くなることは接触時にはほとんど無い。以前はその方式だったため、
- * 面がほぼ0本になり、残りが全部「胴」に落ちていた（実測: 面1本に対し胴13本）。
- *
- * 剣先が取れないコマは null を返し、部位不明として扱う。剣道の指導者が見るので、
- * 当てずっぽうで「胴」と出すより「分からなかった」と示す方がよい。
+ * extraFrames: 骨格の動きとは別の手がかり（音の立ち上がりなど）で見つけた打突のコマ。
+ * 渡すと、骨格で見つけた打突に加える（近いものは1つにまとめる）。距離・乗り換えの確認は同じように通す。
+ * onlyExtra=true なら、骨格だけで見つけた打突は出さない（音で確かめたものだけにする）。
  */
-function estimateTechByTip(
-  tip: { x: number; y: number },
-  oppPose: Pose | null,
-): Tech | null {
-  if (!oppPose) return null;
-  const head = vis(oppPose.nose) ? oppPose.nose.y : null;
-  const shMid = mid(oppPose.left_shoulder, oppPose.right_shoulder);
-  const hipMid = mid(oppPose.left_hip, oppPose.right_hip);
-  if (head == null || !shMid || !hipMid) return null;
-
-  // 相手の体で、各部位のおおよその高さを作る
-  const men = head;                                  // 面＝頭
-  const kote = (shMid.y + hipMid.y) / 2;             // 小手＝構えた手元＝胸〜腹の高さ
-  const dou = hipMid.y;                              // 胴＝胴台＝腰のあたり
-  const torso = Math.abs(hipMid.y - shMid.y) || 0.1;
-
-  const cands: Array<[Tech, number]> = [['面', men], ['小手', kote], ['胴', dou]];
-  let best: Tech | null = null;
-  let bestD = Infinity;
-  for (const [name, y] of cands) {
-    const d = Math.abs(tip.y - y);
-    if (d < bestD) { bestD = d; best = name; }
-  }
-  // どの部位からも胴体1つ分以上離れていたら、相手を打っていない（空振り・構え直し）
-  if (bestD > torso) return null;
-  return best;
-}
-
-// 剣先が取れないときの控え。拳の高さでは面と小手を区別できないので、
-// 「高い打ち（面か小手）」と「低い打ち（胴）」しか言えない。断定はしない。
-function estimateTechFallback(wristY: number, shoulderY: number, hipY: number): Tech | null {
-  if (wristY > hipY + (hipY - shoulderY) * 0.3) return '胴';
-  return null;                                        // 面か小手かは剣先が無いと分からない
-}
-
-export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0): MatchAnalysis {
+export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0, hints: PartHint[] | null = null,
+  extraFrames: number[] | null = null, onlyExtra = false): MatchAnalysis {
   const s = buildSignals(frames, playerIdx);
   const opp = buildSignals(frames, 1 - playerIdx);
   const hasOpponent = opp.seen;
   const durationSec = frames.length / (fps || 10);
 
-  const peaks = detectStrikePeaks(s.wristY, s.scale, fps);
+  const skPeaks = detectStrikePeaks(s.wristY, s.scale, fps);
+  let peaks = skPeaks;
+  if (extraFrames) {
+    const sep = Math.max(3, Math.round(fps * STRIKE_TUNING.minSepSec));
+    const ex = [...new Set(extraFrames.filter((f) => f >= 0 && f < frames.length))].sort((a, b) => a - b);
+    // 音のコマの近く（±0.3秒）に骨格の山があれば、そのコマを使う（振り下ろしの瞬間の方が正確）
+    const snapped = ex.map((f) => skPeaks.filter((p) => Math.abs(p - f) <= Math.round(fps * 0.3)).sort((a, b) => Math.abs(a - f) - Math.abs(b - f))[0] ?? f);
+    const merged = (onlyExtra ? snapped : [...skPeaks, ...snapped]).sort((a, b) => a - b);
+    peaks = merged.filter((f, i) => i === 0 || f - merged[i - 1] >= sep);
+  }
   const oppPeaks = hasOpponent ? detectStrikePeaks(opp.wristY, opp.scale, fps) : [];
 
   // 相手に向かう向き（前進=仕掛け方向）。相手がいればその位置、無ければ画面中央を仮定。
@@ -431,18 +395,22 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0): MatchAna
     // 入場・位置取りで一人で歩いている場面の腕の動きまで打突と数えていた
     // （実測: 目視した6箇所すべてが打突ではなく、相手は画面外か遠方だった。
     //   2分の試合で28〜31本、最短0.5秒間隔という非現実的な数になっていた）。
-    if (!withinStrikingRange(frames, s, opp, i, playerIdx)) continue;
+    // 音で見つけたコマは、骨格のコマとぴったり合うとは限らないので、前後0.2秒まで見る
+    const fromExtra = !!extraFrames && !skPeaks.includes(i);
+    const inRange = fromExtra
+      ? [0, -1, 1, -2, 2].some((d) => i + d >= 0 && i + d < frames.length && withinStrikingRange(frames, s, opp, i + d, playerIdx))
+      : withinStrikingRange(frames, s, opp, i, playerIdx);
+    if (!inRange) continue;
 
     // 追跡が別人に乗り換えた前後のコマは、拳の動きが本人のものではない。
     // 前後2コマ（±0.2秒）に乗り換えがあれば打突として数えない。
     if (jumpedNear(s.jumped, i)) continue;
 
-    // 部位は剣先で判定する。剣先が取れないコマは控えの判定にまわし、
-    // それでも分からなければ null（部位不明）のままにする。
-    const myTip = shinaiTipAt(frames[i], playerIdx);
-    const oppPose = poseAt(frames[i], 1 - playerIdx);
-    const tech = (myTip ? estimateTechByTip(myTip, oppPose) : null)
-      ?? estimateTechFallback(s.wristY[i], s.shoulderY[i], s.hipY[i]);
+    // 部位は、前後0.3秒の竹刀と相手の的から候補ごとに点を付けて決める（strikePart.ts）。
+    // 「確定」したときだけ tech に入れる。推定候補・不明は tech=null のまま（数に混ぜない）。
+    // 以前あった「拳が腰より低ければ胴」の控えは外した（正解と比べて 1本中0本しか合わなかった）。
+    const part = judgePart(frames, fps, playerIdx as 0 | 1, i, { hints });
+    const tech: Tech | null = part.status === 'confirmed' && part.top && part.top !== 'tsuki' ? (PART_JP[part.top] as Tech) : null;
     // 前進/後退（打突直前→直後の重心移動を、相手方向に射影）
     const wPre = Math.round(fps * 0.3);
     const before = s.hipX[Math.max(0, i - wPre)];
@@ -473,7 +441,7 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0): MatchAna
       else if (oppVel < STRIKE_TUNING.oppStill) chance = 'itsuki';        // 相手が居ついた（動かない）
       else chance = 'uke';                             // それ以外（受け止め等）※粗い推定
     }
-    strikes.push({ t: +(i / (fps || 10)).toFixed(1), frame: i, tech, cat, chance });
+    strikes.push({ t: +(i / (fps || 10)).toFixed(1), frame: i, tech, cat, chance, part });
   }
 
   // 集計
