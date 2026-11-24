@@ -165,6 +165,7 @@ class Clip:
         # 基本（木刀による剣道基本技稽古法）: 振りかぶりは高く、ほぼ真上からやや後ろまで
         "normal": dict(lw_up=0.66, lw_fwd=0.14, sh_elev=2.10),
         "big": dict(lw_up=0.58, lw_fwd=0.16, sh_elev=1.70),        # 基本の小手: 大きく振りかぶってから打つ
+        "renzoku_men": dict(lw_up=0.56, lw_fwd=0.20, sh_elev=1.55),  # 連続技の2本目の面: 小手のあと手元を頭の上へ
         "small": dict(lw_up=0.30, lw_fwd=0.28, sh_elev=0.80),
         "do": dict(lw_up=0.55, lw_fwd=0.18, sh_elev=1.80, lw_lat=0.05),
         "do_left": dict(lw_up=0.55, lw_fwd=0.18, sh_elev=1.80, lw_lat=-0.08),
@@ -395,8 +396,10 @@ def r_renzoku(parts, gap=0.5):
                 c.key(O, t + 0.5, back)
             else:
                 _open(c, t, part)
+            # 2本目以降: 前の打ちのあと、一度手元を上げてから打つ（面は肩より上まで上げる）
+            sty = None if i == 0 else ("do" if part == "do" else "renzoku_men" if part.startswith("men") else "small")
             c.strike(c.A.name, t, part, step="fwd" if i == 0 else "small", windup_dt=0.35 if i == 0 else 0.25,
-                     style="small" if (i > 0 and part != "do") else None, tech=name)
+                     style=sty, tech=name)
             t += gap
         c.recover(c.A.name, t - gap)
     return f
