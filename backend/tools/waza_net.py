@@ -6,7 +6,7 @@
     ・学習のたびに 画質の荒さ（縮小して戻す・圧縮）・明るさ・ぼけ・切り出しのずれ を変えて足す（CG と本物の差を埋めるため）
     ・写真で学習済みの resnet18 を4コマで共有し、4コマ分をつないで答える
 
-    py -3 waza_net.py train --cg <CGのフォルダ> [--real <本物のフォルダ> --test-video <動画名,…>] [--steps 2000] [--out model.pt]
+    py -3 waza_net.py train --cg <CGのフォルダ> [--hold-tech kihon2,kihon8] [--real <本物のフォルダ> --test-video <動画名,…>] [--steps 2000] [--out model.pt]
     py -3 waza_net.py eval  --model model.pt --data <フォルダ>       正しさと、正解×答えの表
 採点: --test-video の動画（または --test のフォルダ）は学習に一切使わない。
 """
@@ -54,7 +54,7 @@ def load(folder):
         d = os.path.dirname(js)
         if not all(os.path.exists(os.path.join(d, '%02d.jpg' % k)) for k in USE): continue
         out.append(dict(dir=d, part=PARTS.index(base), cat=CATS.index(cat_of(J)), flip=J.get('attacker_side') == 'R',
-                        boxes=J['boxes'], video=J.get('video', 'cg')))
+                        boxes=J['boxes'], video=J.get('video', 'cg'), tech=str(J.get('tech', ''))))
     return out
 
 
@@ -215,9 +215,14 @@ def main():
     if cmd == 'train':
         cg = load(arg('--cg')) if arg('--cg') else []
         random.seed(1); random.shuffle(cg)
-        n_hold = max(1, len(cg) // 10)
-        tests = {'学んでいないCG': cg[:n_hold]}
-        cg = cg[n_hold:]
+        ht = set((arg('--hold-tech') or '').split(',')) - {''}
+        if ht:                                                       # 技（動き）ごと学びに使わない＝見たことのない動き
+            tests = {'学んでいない技のCG': [c for c in cg if c['tech'] in ht]}
+            cg = [c for c in cg if c['tech'] not in ht]
+        else:
+            n_hold = max(1, len(cg) // 10)
+            tests = {'学んでいないCG': cg[:n_hold]}
+            cg = cg[n_hold:]
         real = load(arg('--real')) if arg('--real') else []
         tv = set((arg('--test-video') or '').split(',')) - {''}
         if tv:
