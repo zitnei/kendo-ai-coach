@@ -120,7 +120,7 @@ export const FEATURE_NAMES = [
   'down_v', 'down_vmax', 'fwd_v', 'fwd_vmax', 'speed', 'raise', 'above_sh', 'above_sh_max', 'reach', 'reach_gain',
   'hip_fwd', 'hip_fwd_vmax', 'hip_drop', 'elbow', 'elbow_gain', 'dist', 'dist_min', 'dist_close', 'opp_present',
   'opp_down_vmax', 'opp_fwd_vmax', 'opp_hip_back', 'jump_near', 'wr_vis', 'present_frac', 'scale', 'down_rank', 'fwd_rank',
-  'since_prev', 'lean_gain',
+  'since_prev', 'lean_gain', 'hit_delay',
 ] as const;
 
 function rank(sorted: number[], v: number): number {
@@ -210,8 +210,17 @@ export function strikeCandidates(frames: Frame[], fps = 10): Candidate[] {
         torsoLean(i) - torsoLean(a),
       ];
       prev = i;
-      const side = op.present[i] ? (me.hipX[i] < op.hipX[i] ? 'L' : 'R') : null;
-      out.push({ frame: i, t: i / fps, player: p, side, score: score[i], f: f.map((v) => (Number.isFinite(v) ? +v.toFixed(4) : 0)) });
+      // 打った（当たった）瞬間: 手の速さのピークのあと、速さが 35% より落ちた最初のコマ（0.3秒まで）。
+      // 正解の印は「当たった瞬間」に付けてあり、ゆっくり大きく打つと速さのピークから 0.3〜0.5秒遅れる（基本技の演武で 61%→78%。
+      // 試合は打突が速いので、待つのを 0.3秒までにする。0.6秒まで待つと試合で 79%→75% に下がった）
+      let hitAt = i;
+      for (let k = i + 1; k <= Math.min(n - 1, i + sec(0.3)); k++) {
+        const v = Math.hypot(Math.max(down[k], 0), Math.max(fwd[k], 0));
+        hitAt = k;
+        if (v < 0.35 * Math.max(1e-6, Math.hypot(Math.max(down[i], 0), Math.max(fwd[i], 0)))) break;
+      }
+      const side = op.present[hitAt] ? (me.hipX[hitAt] < op.hipX[hitAt] ? 'L' : 'R') : null;
+      out.push({ frame: hitAt, t: hitAt / fps, player: p, side, score: score[i], f: [...f, (hitAt - i) / fps].map((v) => (Number.isFinite(v) ? +v.toFixed(4) : 0)) });
     }
   }
   return out.sort((x, y) => x.frame - y.frame);

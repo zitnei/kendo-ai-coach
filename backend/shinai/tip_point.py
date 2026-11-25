@@ -79,7 +79,7 @@ def load_cg(folder, occluded=False):
         img = cv2.imread(os.path.join(folder, x['file']), cv2.IMREAD_UNCHANGED)
         if img is None or img.shape[2] != 4:
             continue
-        out.append(dict(video='cg', src='cg', crop=img, ctip=tuple(x['ctip']), hand=x['hand'], tip=x['tip'],
+        out.append(dict(video='cg', src='cg', file=x['file'], crop=img, ctip=tuple(x['ctip']), hand=x['hand'], tip=x['tip'],
                         scale=x['scale'], k=img.shape[0] / (x['scale'] * WIN * CACHE_PAD), flipped=False))
     return out
 
@@ -392,6 +392,23 @@ def predict(net, data):
     return res
 
 
+def save_examples(net, data, res, path, n=16):
+    """採点した絵に、答え（緑）と当てた所（赤）を描いて並べる"""
+    tiles = []
+    for d, r in list(zip(data, res))[:n]:
+        img, (tx, ty) = sample(d, False)
+        with torch.no_grad():
+            (px, py), conf = decode(net(to_tensor([img])))[0]
+        img = img.copy()
+        cv2.circle(img, (int(tx), int(ty)), 7, (0, 200, 0), 2)
+        cv2.circle(img, (int(px), int(py)), 4, (0, 0, 255), -1)
+        cv2.putText(img, '%s %.2f' % ('OK' if r['ok'] else 'NG', r['err']), (4, 16), 0, 0.5, (0, 0, 255) if not r['ok'] else (0, 160, 0), 2)
+        tiles.append(img)
+    while len(tiles) % 4: tiles.append(np.zeros_like(tiles[0]))
+    cv2.imwrite(path, np.vstack([np.hstack(tiles[i:i + 4]) for i in range(0, len(tiles), 4)]))
+    print('  例:', path)
+
+
 def report(name, res):
     n = len(res)
     if not n:
@@ -425,11 +442,20 @@ def main():
     if cg_dir:
         print('CG %d枚: %s' % (len(cg), cg_dir))
     if cmd == 'cgself':
-        random.shuffle(cg)
-        n = max(1, len(cg) // 10)
+        # 同じ描画の2人が学びと採点に分かれないよう、描画ごとに分ける
+        groups = sorted({d['file'].split('_')[0] for d in cg})
+        random.shuffle(groups)
+        test_g = set(groups[:max(1, len(groups) // 10)])
+        tr = [d for d in cg if d['file'].split('_')[0] not in test_g]
+        te = [d for d in cg if d['file'].split('_')[0] in test_g]
         BGS[:] = load_backgrounds(_arg('--bg'))
-        net = train(cg[n:], steps=CG_STEPS)
-        report('CG の残しておいた %d枚' % n, predict(net, cg[:n]))
+        print('学ぶ CG %d枚 / 採点 CG %d枚（描画 %d回分）/ 背景 %s' % (len(tr), len(te), len(test_g), '本物 %d枚' % len(BGS) if BGS else '作り物'))
+        net = train(tr, steps=CG_STEPS)
+        res = predict(net, te)
+        report('学んでいない CG', res)
+        out = _arg('--save-examples')
+        if out:
+            save_examples(net, te, res, out)
         return
     items = load_items()
     vids = sorted({_stem(x['video']) for x in items})
