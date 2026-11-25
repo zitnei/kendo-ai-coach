@@ -288,7 +288,7 @@ def _resnet18(pretrained):
         for p in (os.environ.get('KENDO_RESNET18'), os.path.expanduser('~/.cache/torch/hub/checkpoints/resnet18_timm.pth')):
             if p and os.path.exists(p):
                 r = torchvision.models.resnet18()
-                sd = torch.load(p, map_location='cpu')
+                sd = torch.load(p, map_location='cpu', weights_only=True)
                 r.load_state_dict(sd.get('state_dict', sd) if isinstance(sd, dict) and 'state_dict' in sd else sd)
                 print('  写真で学習済みの重み:', p)
                 return r

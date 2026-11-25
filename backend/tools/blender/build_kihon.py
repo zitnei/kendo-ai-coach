@@ -424,11 +424,15 @@ def target_on(J, f, part):
     hip, sp = J['spine']
     if part == 'men':
         return neck + hd * (NECK + HEAD_R * 0.95)
+    if part in ('men_r', 'men_l'):                       # 左右の面: こめかみのあたり（相手の右は −f の側）
+        sy = -f if part == 'men_r' else f
+        return neck + hd * (NECK + HEAD_R * 0.45) + V((0, sy * HEAD_R * 0.85, 0))
     if part == 'kote':                                   # 相手の右の小手（手首の少し手前）
         el, d = J['forearm.R']
         return el + d.normalized() * (FORE * 0.8) + V((0, 0, 0.035))
-    if part == 'dou':                                    # 相手の右胴（自分から見て左）
-        return hip + sp * 0.24 + V((f * 0.05, -f * 0.16, 0))
+    if part in ('dou', 'dou_l'):                         # 右胴（自分から見て左）／逆胴（相手の左胴）
+        sy = -f if part == 'dou' else f
+        return hip + sp * 0.24 + V((f * 0.05, sy * 0.16, 0))
     return neck + hd * 0.03 + V((f * 0.07, 0, 0))         # 突き: のど
 
 
@@ -464,10 +468,11 @@ def yaw_at(tech, role, i, fps):
     """胴打ちのとき、打つ前後だけ木刀を相手の右胴の側へ傾ける"""
     out = 0.0
     for st in tech.get('strikes', []):
-        if st['role'] != role or st['part'] != 'dou': continue
+        sign = {'dou': 1.0, 'dou_l': -1.0, 'men_r': 0.45, 'men_l': -0.45}.get(st['part'])
+        if st['role'] != role or sign is None: continue
         dt = (i - st['frame']) / fps
         w = smoothstep((dt + 0.35) / 0.3) * (1 - smoothstep((dt - 0.25) / 0.4))
-        out = max(out, w)
+        if abs(w * sign) > abs(out): out = w * sign
     return out
 
 
@@ -586,12 +591,12 @@ def build():
         spl = cu.splines.new('POLY'); spl.points.add(len(mk['tips']) - 1)
         for p, v in zip(spl.points, mk['tips']): p.co = (v.x, v.y, v.z, 1)
         ob = bpy.data.objects.new('剣先の軌道_%s_%s_%d' % (mk['role'], mk['part'], k), cu)
-        ob.data.materials.append(glow[mk['part']]); col.objects.link(ob)
+        ob.data.materials.append(glow[mk['part'].split('_')[0]]); col.objects.link(ob)
         show_between(ob, mk['show'], mk['hide'])
         if mk['hit'] is None: continue
         bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=10, radius=0.035)
         bmesh.ops.translate(bm, vec=mk['hit'], verts=bm.verts)
-        hit = new_mesh_obj('当たる所_%s_%d' % (mk['part'], k), bm, glow[mk['part']])
+        hit = new_mesh_obj('当たる所_%s_%d' % (mk['part'], k), bm, glow[mk['part'].split('_')[0]])
         sc.collection.objects.unlink(hit); col.objects.link(hit)
         show_between(hit, mk['contact'] - 1, mk['hide'])
     for fg, rgb in ((kak, (0.85, 0.05, 0.05)), (mot, (0.95, 0.95, 0.95))):

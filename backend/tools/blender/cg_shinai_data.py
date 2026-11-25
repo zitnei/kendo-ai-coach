@@ -40,7 +40,7 @@ argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [a for a in 
 OUT = argv[0] if argv else os.path.join(HERE, 'cg_shinai')
 N = int(argv[1]) if len(argv) > 1 else 2000
 START = int(argv[2]) if len(argv) > 2 else 0
-BLEND = os.path.join(HERE, 'kihon_waza.blend')
+BLEND = os.environ.get('CG_BLEND') or os.path.join(HERE, 'kihon_waza.blend')   # 作った打突なら strike_gen → build_kihon の .blend
 PREVIEW_N = 40
 
 # tip_point.py と同じ
