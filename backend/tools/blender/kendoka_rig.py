@@ -19,9 +19,12 @@ RIGID = {
     'head': ('Men_', 'Head', 'Eye', 'Brow', 'Mouth', 'Nose'),
     'spine': ('Do_', 'Keikogi_Torso'),
     'hips': ('Tare_', 'Zekken'),
-    'forearm.L': ('Kote_Futon_L', 'Kote_Kashira_L', 'Kote_Kera_L', 'Kote_Thumb_L'),
-    'forearm.R': ('Kote_Futon_R', 'Kote_Kashira_R', 'Kote_Kera_R', 'Kote_Thumb_R'),
+    'forearm.L': ('Kote_Futon_L',),
+    'forearm.R': ('Kote_Futon_R',),
 }
+# 柄を握るこぶし（小手の頭・親指・手首の部分）。見本では竹刀の柄を正しく握っているので、竹刀と一緒に動かす
+# （前腕に付けると、腕と竹刀の角度が変わったときにこぶしが柄から外れる）。腕はこぶしの手首まで伸ばす
+GRIP = ('Kote_Kashira_', 'Kote_Thumb_', 'Kote_Kera_')
 ARMS = ('Arm_L', 'Arm_R', 'Sleeve_L', 'Sleeve_R')
 
 
@@ -172,7 +175,15 @@ def dress(motion_arm, ref_blend, scale=None):
     R = ax.rotation_difference(motion_arm.matrix_world.to_3x3() @ bd).to_matrix().to_4x4()
     move = Matrix.Translation(motion_arm.matrix_world @ bh) @ R @ Matrix.Translation(-t_rest)
     sb = motion_arm.data.bones['bokuto']
-    for o in shinai:
+    grip_parts = [o for o in col.objects if o.name[len(tag) + 1:].startswith(GRIP)]
+    # 手首の的: 見本の手首（小手の手首の部分の真ん中）。竹刀と一緒に動き、腕はここへ伸ばす
+    wrist_marks = {}
+    for s_ in ('L', 'R'):
+        e = bpy.data.objects.new('%s_手首の的%s' % (tag, s_), None); e.empty_display_size = 0.02
+        col.objects.link(e)
+        e.matrix_world = Matrix.Translation(root.matrix_world @ J['wr' + s_])
+        wrist_marks[s_] = e
+    for o in list(shinai) + grip_parts + list(wrist_marks.values()):
         mw = move @ o.matrix_world
         o.parent = motion_arm; o.parent_type = 'BONE'; o.parent_bone = 'bokuto'
         o.matrix_parent_inverse = (motion_arm.matrix_world @ sb.matrix_local @ Matrix.Translation((0, sb.length, 0))).inverted()
@@ -212,10 +223,15 @@ def dress(motion_arm, ref_blend, scale=None):
             e = bpy.data.objects.new('%s_%s%s' % (tag, key, s), None)
             e.empty_display_size = 0.03
             col.objects.link(e)
-            c = PB[b + s].constraints.new('DAMPED_TRACK'); c.target = e
+            if b == 'forearm.':
+                # 前腕は手首の的まで伸び縮みする（届かないときも、こぶしと前腕が離れない）
+                c = PB[b + s].constraints.new('STRETCH_TO'); c.target = wrist_marks[s]; c.volume = 'NO_VOLUME'
+                c.rest_length = rig.data.bones[b + s].length
+            else:
+                c = PB[b + s].constraints.new('DAMPED_TRACK'); c.target = e
     # 動きの人形の形は隠す（骨は動かすために残す）
     for o in bpy.data.objects:
-        if o.parent is motion_arm and o not in shinai:
+        if o.parent is motion_arm and o not in shinai and o not in grip_parts:
             o.hide_render = True; o.hide_viewport = True
     root.hide_render = True
     motion_arm.data.pose_position = 'POSE'
@@ -237,7 +253,7 @@ def bake_arms(rig, motion_arm, tag, frames=None):
         sc.frame_set(fr)
         for s in ('L', 'R'):
             S = rig.matrix_world @ rig.pose.bones['upperarm.' + s].head
-            W = motion_arm.matrix_world @ motion_arm.pose.bones['forearm.' + s].tail
+            W = bpy.data.objects['%s_手首の的%s' % (tag, s)].matrix_world.translation.copy()
             P = motion_arm.matrix_world @ motion_arm.pose.bones['forearm.' + s].head
             a, b = lens[s]
             d = W - S; dist = max(d.length, 1e-4); n = d / dist

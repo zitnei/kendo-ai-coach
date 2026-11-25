@@ -225,3 +225,47 @@ export function strikeCandidates(frames: Frame[], fps = 10): Candidate[] {
   }
   return out.sort((x, y) => x.frame - y.frame);
 }
+
+// ---------------------------------------------------------------- 技（打った部位）の見分け
+// 打った瞬間（frame）が分かっているとき、その打突が 面・小手・胴・突き のどれかを見分けるための数字。
+// 自分の手首が「相手の頭・肩・腰・手首」のどの高さで止まったか、振りかぶりの高さ、手の出方（下へ振るか前へ突くか）、
+// 打つ前後の手の通り道を見る。学習は CG（答えが正確に分かる）と本物の印で行う（backend/tools/cg_part_eval.py）。
+export const PART_FEATURE_NAMES = [
+  'wr_vs_opp_nose', 'wr_vs_opp_sh', 'wr_vs_opp_hip', 'wr_vs_opp_wr', 'wr_x_to_opp_wr', 'wr_vs_own_sh', 'raise_max',
+  'reach', 'wr_to_opp_hip_x', 'dist', 'elbow', 'down_vmax', 'fwd_vmax', 'fwd_share', 'hip_fwd', 'hip_drop',
+  'wy_m6', 'wy_m4', 'wy_m2', 'wy_p2', 'wx_m6', 'wx_m4', 'wx_m2', 'wx_p2', 'opp_present',
+] as const;
+
+/** player が frame に打った打突の、部位を見分けるための数字（PART_FEATURE_NAMES の順） */
+export function partFeatures(frames: Frame[], fps: number, player: 0 | 1, frame: number, tracks?: Track[]): number[] {
+  const T = tracks || [buildTrack(frames, 0, fps), buildTrack(frames, 1, fps)];
+  const me = T[player], op = T[1 - player];
+  const n = me.hipX.length;
+  const h = Math.max(0, Math.min(n - 1, frame));
+  const at = (k: number) => Math.max(0, Math.min(n - 1, k));
+  const sec = (s: number) => Math.max(1, Math.round(s * fps));
+  const sc = me.scale[h];
+  const dir = Math.abs(op.hipX[h] - me.hipX[h]) > 0.01 ? Math.sign(op.hipX[h] - me.hipX[h]) : (player === 0 ? 1 : -1);
+  const per = fps / 10;
+  let downMax = 0, fwdMax = 0, raise = -9;
+  for (let k = at(h - sec(0.4)); k <= h; k++) {
+    if (k > 0) {
+      downMax = Math.max(downMax, ((me.wrY[k] - me.wrY[k - 1]) / me.scale[k]) * per);
+      fwdMax = Math.max(fwdMax, (((me.wrX[k] - me.wrX[k - 1]) * dir) / me.scale[k]) * per);
+    }
+  }
+  for (let k = at(h - sec(0.8)); k <= h; k++) raise = Math.max(raise, (me.shY[k] - me.wrY[k]) / me.scale[k]);
+  const wy = (s: number) => (me.wrY[at(h + sec(Math.abs(s)) * Math.sign(s))] - me.wrY[h]) / sc;
+  const wx = (s: number) => ((me.wrX[at(h + sec(Math.abs(s)) * Math.sign(s))] - me.wrX[h]) * dir) / sc;
+  const f = [
+    (op.noseY[h] - me.wrY[h]) / sc, (op.shY[h] - me.wrY[h]) / sc, (op.hipY[h] - me.wrY[h]) / sc, (op.wrY[h] - me.wrY[h]) / sc,
+    ((op.wrX[h] - me.wrX[h]) * dir) / sc, (me.shY[h] - me.wrY[h]) / sc, raise,
+    ((me.wrX[h] - me.hipX[h]) * dir) / sc, ((op.hipX[h] - me.wrX[h]) * dir) / sc,
+    Math.hypot(op.hipX[h] - me.hipX[h], op.hipY[h] - me.hipY[h]) / sc, me.elbow[h],
+    downMax, fwdMax, fwdMax / Math.max(1e-6, Math.abs(downMax) + Math.abs(fwdMax)),
+    ((me.hipX[at(h + sec(0.3))] - me.hipX[at(h - sec(0.6))]) * dir) / sc, (me.hipY[at(h + sec(0.3))] - me.hipY[at(h - sec(0.6))]) / sc,
+    wy(-0.6), wy(-0.4), wy(-0.2), wy(0.2), wx(-0.6), wx(-0.4), wx(-0.2), wx(0.2),
+    op.present[h] ? 1 : 0,
+  ];
+  return f.map((v) => (Number.isFinite(v) ? +v.toFixed(4) : 0));
+}
