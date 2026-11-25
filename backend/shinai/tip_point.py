@@ -11,6 +11,23 @@
 使い方:
     py -3 tip_point.py cv       動画ごとに「1本で学んで、もう1本で採点」を入れ替えて測る
     py -3 tip_point.py train    全部の印で学んで MODEL_DIR/tip_point.pt に保存する
+
+CG で先に学ばせる（2026-11-25〜）:
+    CG は backend/tools/blender/cg_shinai_data.py が作る（剣先の位置が自動で正確に分かる）。
+    背景が透明なので、学習のときに本物の試合の切り出しに重ねる（背景の作り方は下の --bg）。
+    py -3 tip_point.py cv --cg <CGのフォルダ>
+        動画ごとに「本物だけで学ぶ」と「CGで先に学んでから本物で学ぶ」を同じ条件で比べる
+    py -3 tip_point.py single --cg <CGのフォルダ> [--test-from 0.6]
+        印のある動画が1本しかないとき: 時間の前60%で学び、後ろ40%で採点。
+        「本物だけ」「CGだけ」「CG→本物」の3つを比べる
+    py -3 tip_point.py cgself --cg <CGのフォルダ>
+        CG の1割を残して採点する（仕組みが正しく学べるかの確かめ。本物の成績ではない）
+    py -3 tip_point.py train --cg <CGのフォルダ>
+        CG→本物 で学んで保存する
+    --bg <npy または 動画のフォルダ>   背景に使う本物の切り出し。動画なら <KENDO_WORK>/frames/<動画名>.json の骨格で
+                                       手元のまわりを切り出す（採点に使う動画は自動で外す）。無ければ作り物の背景
+    --occluded                         剣先が隠れている CG も使う（ふだんは見えているものだけ）
+    環境変数 KENDO_TIP_STEPS（学ぶ回数、既定1500）、KENDO_CG_STEPS（CGで学ぶ回数、既定2000）
 """
 import json
 import math
@@ -41,6 +58,105 @@ GRID = 64          # 答えの細かさ（IN の1/4）
 CACHE_PAD = 1.35   # 回したりずらしたりしても端が欠けないよう、少し広めに切り出しておく
 TIP_OK = WL.TIP_OK # 剣先のずれを肩〜腰の何倍まで「正しい」とするか（0.5）
 ALIGN = os.environ.get('KENDO_TIP_ALIGN') == '1'   # 右の選手を反転して向きをそろえるか
+STEPS = int(os.environ.get('KENDO_TIP_STEPS', '1500'))
+CG_STEPS = int(os.environ.get('KENDO_CG_STEPS', '2000'))
+BATCH = int(os.environ.get('KENDO_TIP_BATCH', '32'))
+BGS = []           # 背景（S×S の BGR）。load_backgrounds で入れる
+
+
+def _arg(name, default=None):
+    a = sys.argv
+    return a[a.index(name) + 1] if name in a and a.index(name) + 1 < len(a) else default
+
+
+def load_cg(folder, occluded=False):
+    """CG の切り出し（RGBA）と剣先。cut() の出力と同じ形にする"""
+    out = []
+    for line in open(os.path.join(folder, 'labels.jsonl'), encoding='utf-8'):
+        x = json.loads(line)
+        if x.get('occluded') and not occluded:
+            continue
+        img = cv2.imread(os.path.join(folder, x['file']), cv2.IMREAD_UNCHANGED)
+        if img is None or img.shape[2] != 4:
+            continue
+        out.append(dict(video='cg', src='cg', crop=img, ctip=tuple(x['ctip']), hand=x['hand'], tip=x['tip'],
+                        scale=x['scale'], k=img.shape[0] / (x['scale'] * WIN * CACHE_PAD), flipped=False))
+    return out
+
+
+def load_backgrounds(spec, exclude=()):
+    """本物の試合の、手元のまわりの切り出し（cut と同じ大きさの決まり）を背景にする"""
+    S = int(IN * CACHE_PAD)
+    if not spec:
+        return []
+    if spec.endswith('.npy'):
+        arr = np.load(spec)
+        return [cv2.resize(a, (S, S)) for a in arr]
+    bgs = []
+    vids = [os.path.join(spec, f) for f in sorted(os.listdir(spec)) if f.lower().endswith(('.mp4', '.mov', '.m4v'))]
+    for v in vids:
+        stem = _stem(v)
+        if stem in exclude:
+            print('  背景から外す（採点に使う動画）:', stem)
+            continue
+        fj = os.path.join(paths.WORK, 'frames', stem + '.json')
+        if not os.path.exists(fj):
+            print('  骨格が無いので背景に使えない:', fj)
+            continue
+        frames = json.load(open(fj, encoding='utf-8'))
+        pfps = frames.get('pose_fps', 10); frames = frames['frames']
+        cap = cv2.VideoCapture(v)
+        W, H = cap.get(cv2.CAP_PROP_FRAME_WIDTH), cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
+        vfps = cap.get(cv2.CAP_PROP_FPS) or 30
+        for i in range(0, len(frames), 5):
+            ps = frames[i].get('poses') or []
+            got = None
+            for p in ps:
+                if not p: continue
+                pts = [(p[k]['x'] * W, p[k]['y'] * H) for k in ('left_wrist', 'right_wrist') if p.get(k) and p[k].get('visibility', 1) > 0.25]
+                try:
+                    sc = abs((p['left_hip']['y'] + p['right_hip']['y']) / 2 - (p['left_shoulder']['y'] + p['right_shoulder']['y']) / 2) * H
+                except (KeyError, TypeError):
+                    continue
+                if not pts or sc < 6: continue
+                if got is None:
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, int(round(i / pfps * vfps)))
+                    ok, got = cap.read()
+                    if not ok: break
+                hx, hy = sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts)
+                k = S / (sc * WIN * CACHE_PAD)
+                M = np.float32([[k, 0, S / 2 - hx * k], [0, k, S / 2 - hy * k]])
+                bgs.append(cv2.warpAffine(got, M, (S, S), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_REPLICATE))
+        cap.release()
+        print('  背景 %s: %d枚' % (stem[:8], len(bgs)))
+    return bgs
+
+
+def fake_background(S):
+    """本物の背景が無いときの作り物（床・壁・暗い人影・細い線）"""
+    top = np.array([random.randint(60, 230) for _ in range(3)], np.float32)
+    bot = np.array([random.randint(40, 200) for _ in range(3)], np.float32)
+    t = np.linspace(0, 1, S, dtype=np.float32)[:, None, None]
+    img = (top * (1 - t) + bot * t) * np.ones((S, S, 3), np.float32)
+    for _ in range(random.randint(0, 4)):
+        c = [random.randint(0, 80)] * 3
+        x, y = random.randint(0, S), random.randint(0, S)
+        cv2.ellipse(img, (x, y), (random.randint(10, 60), random.randint(30, 120)), random.uniform(0, 180), 0, 360, c, -1)
+    for _ in range(random.randint(0, 3)):
+        c = [random.randint(150, 255)] * 3
+        cv2.line(img, (random.randint(0, S), random.randint(0, S)), (random.randint(0, S), random.randint(0, S)), c, random.randint(1, 3))
+    img += np.random.normal(0, random.uniform(2, 10), img.shape).astype(np.float32)
+    return np.clip(img, 0, 255).astype(np.uint8)
+
+
+def composite(rgba, rng=random):
+    """CG（背景が透明）を、本物の背景（無ければ作り物）に重ねる"""
+    S = rgba.shape[0]
+    bg = BGS[rng.randrange(len(BGS))] if BGS else fake_background(S)
+    if bg.shape[0] != S: bg = cv2.resize(bg, (S, S))
+    a = rgba[..., 3:4].astype(np.float32) / 255
+    fg = rgba[..., :3].astype(np.float32) * rng.uniform(0.75, 1.25)      # 人形の明るさを背景と少し変える
+    return np.clip(fg * a + bg.astype(np.float32) * (1 - a), 0, 255).astype(np.uint8)
 
 
 def _stem(p):
@@ -114,6 +230,9 @@ def cut(items):
 def sample(d, train):
     """切り出しから IN×IN を取る。学習のときは回す・広げる・ずらす・反転・明るさ・ぼけ"""
     S = d['crop'].shape[0]
+    crop = d['crop']
+    if crop.ndim == 3 and crop.shape[2] == 4:      # CG: 毎回ちがう背景に重ねる（採点のときは動画ごとに決まった背景）
+        crop = composite(crop, random if train else d.setdefault('_rng', random.Random(hash(d['hand'][0]))))
     ang, sc, dx, dy, flip = 0.0, 1.0, 0.0, 0.0, False
     if train:
         ang = random.uniform(-30, 30)
@@ -125,7 +244,7 @@ def sample(d, train):
     M = cv2.getRotationMatrix2D((S / 2, S / 2), ang, sc)
     M[0, 2] += IN / 2 - S / 2 + dx
     M[1, 2] += IN / 2 - S / 2 + dy
-    img = cv2.warpAffine(d['crop'], M, (IN, IN), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    img = cv2.warpAffine(crop, M, (IN, IN), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     tx, ty = d['ctip']
     tx, ty = M[0, 0] * tx + M[0, 1] * ty + M[0, 2], M[1, 0] * tx + M[1, 1] * ty + M[1, 2]
     if flip:
@@ -158,12 +277,31 @@ def to_tensor(imgs):
     return ((x - MEAN) / STD).to(dev)
 
 
+def _resnet18(pretrained):
+    """写真で学習済みの resnet18。ネットから取れないときは手元の重み（KENDO_RESNET18、
+    または ~/.cache/torch/hub/checkpoints/resnet18_timm.pth: timm の GitHub リリースの resnet18_a1_0）を使う"""
+    if not pretrained:
+        return torchvision.models.resnet18()
+    try:
+        return torchvision.models.resnet18(weights='IMAGENET1K_V1')
+    except Exception as e:
+        for p in (os.environ.get('KENDO_RESNET18'), os.path.expanduser('~/.cache/torch/hub/checkpoints/resnet18_timm.pth')):
+            if p and os.path.exists(p):
+                r = torchvision.models.resnet18()
+                sd = torch.load(p, map_location='cpu')
+                r.load_state_dict(sd.get('state_dict', sd) if isinstance(sd, dict) and 'state_dict' in sd else sd)
+                print('  写真で学習済みの重み:', p)
+                return r
+        print('  ！写真で学習済みの重みが取れない（%s）。一から学ぶ' % str(e)[:80])
+        return torchvision.models.resnet18()
+
+
 class TipNet(nn.Module):
     """resnet18（写真で学習済み）の途中まで → 引き伸ばして 64×64 の「剣先らしさ」の地図"""
 
     def __init__(self, pretrained=True):
         super().__init__()
-        r = torchvision.models.resnet18(weights='IMAGENET1K_V1' if pretrained else None)
+        r = _resnet18(pretrained)
         self.body = nn.Sequential(r.conv1, r.bn1, r.relu, r.maxpool, r.layer1, r.layer2, r.layer3)  # 1/16, 256ch
         self.up = nn.Sequential(
             nn.ConvTranspose2d(256, 128, 4, 2, 1), nn.BatchNorm2d(128), nn.ReLU(inplace=True),
@@ -202,8 +340,11 @@ def decode(logits):
     return out
 
 
-def train(data, steps=1500, batch=32, lr=3e-4, log=True):
-    net = TipNet().to(dev)
+def train(data, steps=None, batch=None, lr=3e-4, log=True, net=None):
+    """net を渡すと、その続きから学ぶ（CG で学んだものを本物で仕上げるとき）"""
+    steps = steps or STEPS
+    batch = batch or BATCH
+    net = net or TipNet().to(dev)
     opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps, pct_start=0.1)
     net.train()
@@ -265,32 +406,70 @@ def report(name, res):
         print('      自信の高い%d%%だけ出すと 正しい %d%%' % (round(keep * 100), round(100 * sum(r['ok'] for r in top) / len(top))))
 
 
+def cg_pretrain(cg):
+    print('  CG %d枚で先に学ぶ（%d回）' % (len(cg), CG_STEPS))
+    return train(cg, steps=CG_STEPS)
+
+
+def finetune(net, real):
+    """CG で学んだものを本物で仕上げる（学ぶ速さを下げて、CG で覚えたことを壊しすぎない）"""
+    return train(real, lr=1e-4, net=net)
+
+
 def main():
-    cmd = sys.argv[1] if len(sys.argv) > 1 else 'cv'
+    cmd = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith('--') else 'cv'
     seed = 0
     random.seed(seed); np.random.seed(seed); torch.manual_seed(seed)
+    cg_dir = _arg('--cg') or os.environ.get('KENDO_CG_DIR')
+    cg = load_cg(cg_dir, occluded='--occluded' in sys.argv) if cg_dir else []
+    if cg_dir:
+        print('CG %d枚: %s' % (len(cg), cg_dir))
+    if cmd == 'cgself':
+        random.shuffle(cg)
+        n = max(1, len(cg) // 10)
+        BGS[:] = load_backgrounds(_arg('--bg'))
+        net = train(cg[n:], steps=CG_STEPS)
+        report('CG の残しておいた %d枚' % n, predict(net, cg[:n]))
+        return
     items = load_items()
     vids = sorted({_stem(x['video']) for x in items})
     print('印 %d件 / 動画 %d本: %s' % (len(items), len(vids), ', '.join('%s(%d)' % (v[:8], sum(_stem(x['video']) == v for x in items)) for v in vids)))
     print('切り出しています...')
     data = cut(items)
+    if cmd == 'single':
+        # 印のある動画が1本のとき: 時間で分ける（前で学び、後ろで採点）
+        frac = float(_arg('--test-from', '0.6'))
+        ts = sorted(d['time'] for d in data)
+        cut_t = ts[int(len(ts) * frac)] if ts else 0
+        tr = [d for d in data if d['time'] < cut_t]; te = [d for d in data if d['time'] >= cut_t]
+        BGS[:] = load_backgrounds(_arg('--bg'), exclude=set(vids))
+        print('\n学ぶ: %.1f秒より前 %d件 → 採点: それより後 %d件（背景 %d枚）' % (cut_t, len(tr), len(te), len(BGS)))
+        print('\n[1] 本物だけ'); report('本物だけ', predict(train(tr), te))
+        if cg:
+            print('\n[2] CG だけ'); net = cg_pretrain(cg); report('CG だけ', predict(net, te))
+            print('\n[3] CG → 本物'); report('CG → 本物', predict(finetune(net, tr), te))
+        return
     if cmd == 'cv':
         for v in vids:
             tr = [d for d in data if _stem(d['video']) != v]
             te = [d for d in data if _stem(d['video']) == v]
             if not tr:
                 continue
+            BGS[:] = load_backgrounds(_arg('--bg'), exclude={v})
             print('\n学ぶ: %s 以外 %d件 → 採点: %s' % (v[:8], len(tr), v[:8]))
-            net = train(tr)
-            res = predict(net, te)
-            report('学んでいない動画 %s' % v[:8], res)
+            res = predict(train(tr), te)
+            report('本物だけ / 学んでいない動画 %s' % v[:8], res)
             web = [r for r, d in zip(res, te) if d['src'] == 'web']
             if len(web) != len(res):
                 report('  （そのうちアプリの印だけ）', web)
+            if cg:
+                res2 = predict(finetune(cg_pretrain(cg), tr), te)
+                report('CG → 本物 / 学んでいない動画 %s' % v[:8], res2)
     else:
-        net = train(data, steps=2000)
+        BGS[:] = load_backgrounds(_arg('--bg'))
+        net = finetune(cg_pretrain(cg), data) if cg else train(data, steps=2000)
         os.makedirs(paths.MODEL_DIR, exist_ok=True)
-        torch.save({'state': net.state_dict(), 'WIN': WIN, 'IN': IN, 'GRID': GRID}, OUT)
+        torch.save({'state': net.state_dict(), 'WIN': WIN, 'IN': IN, 'GRID': GRID, 'cg': bool(cg)}, OUT)
         print('保存:', OUT)
 
 
