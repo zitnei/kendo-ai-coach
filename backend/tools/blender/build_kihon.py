@@ -39,7 +39,7 @@ NECK = 0.19           # 首の付け根 → 頭の中心
 HEAD_R = 0.105
 SH_W = 0.19           # 肩の半幅
 HIP_W = 0.09
-UPPER, FORE = 0.29, 0.27
+UPPER, FORE = 0.30, 0.31     # 肩→肘、肘→握りこぶしの中心（身長170cm。0.29/0.27 だと打つ瞬間に腕が伸び切らず、肘が曲がった
 THIGH, SHIN = 0.44, 0.42
 ANKLE_H = 0.08
 FOOT_W = 0.11         # 足の左右の開き（半分）
@@ -360,7 +360,7 @@ def figure_pose(fig, m, i, yaw, aim=None):
     g = V((gx, 0, gz))
     sc = neck + V((0, 0, -0.03))
     # 手元が肩から届かないときは、肩の方へ引き寄せる
-    lim = (UPPER + FORE) * 0.97
+    lim = (UPPER + FORE) * 0.995
     for _ in range(3):
         for s, sy, k in (('L', f, -1), ('R', -f, 1)):
             sh = sc + V((0, sy * SH_W, 0))

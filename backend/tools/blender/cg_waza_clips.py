@@ -1,4 +1,5 @@
-"""作った打突（strike_gen.py → build_kihon.py の .blend）を、技を見分ける学習用の短い動画として大量に描く。
+"""お手本動画の技（kihon_waza.blend の基本1〜9、掛かり手と元立ちの打突すべて）を、技を見分ける学習用の短い動画として大量に描く。
+動きは動画のまま変えない。見た目・カメラ・試合場だけを毎回変える。
 
 1本の打突につき、打つ0.5秒前〜0.2秒後の8コマ（10コマ/秒）を、毎回ちがう見た目で描く:
     カメラ（向き・高さ・距離・焦点距離）、明るさ、道着・防具・床・壁の色、振りのぶれ、
@@ -97,6 +98,14 @@ def box_of(sc, cam, F):
     return [round(min(xs) - 0.15 * w, 4), round(min(ys) - 0.12 * h, 4), round(max(xs) + 0.15 * w, 4), round(max(ys) + 0.05 * h, 4)]
 
 
+def cat_of(seg, st):
+    """仕掛け・応じ・引き（動画の技の名前と、打った人から）"""
+    if st['role'] != 'kakarite': return 'shikake'
+    if '引き' in seg['name'] and st['part'].startswith('dou'): return 'hiki'
+    if any(k in seg['name'] for k in ('抜き', 'すり上げ', '返し', '打ち落とし')): return 'oji'
+    return 'shikake'
+
+
 def main():
     sc, cam, sun, fill, figs = CG.setup()
     floor, wall, fm, wm = CV.add_room(sc)
@@ -106,16 +115,17 @@ def main():
     sc.render.image_settings.quality = 90
     sc.cycles.samples = 4
     ranges = CV.strike_list(sc)
+    # 動画の技そのまま: 掛かり手・元立ちの打突を全部（打った人を答えにする）
+    items = [(seg, st) for seg in ranges for st in seg['strikes']]
     fps_src = sc.render.fps / sc.render.fps_base
     n = 0
     for rep in range(REPEAT):
-        for ri, seg in enumerate(ranges):
-            cid = START + rep * len(ranges) + ri
+        for ri, (seg, st) in enumerate(items):
+            cid = START + rep * len(items) + ri
             d = os.path.join(OUT, 'c%06d' % cid)
             if os.path.exists(os.path.join(d, 'clip.json')):
                 continue
             random.seed(cid * 7919 + 13)
-            st = [s for s in seg['strikes'] if s['role'] == 'kakarite'][-1]
             os.makedirs(d, exist_ok=True)
             venue = build_venue(sc)
             CG.randomize_look(figs, sun, fill, sc)
@@ -134,17 +144,18 @@ def main():
                 bpy.ops.render.render(write_still=True)
                 boxes.append({name: box_of(sc, cam, F) for name, F in figs.items()})
             sc.frame_set(st['frame'])
-            K, M = figs['掛かり手'], figs['元立ち']
+            an, on = ('掛かり手', '元立ち') if st['role'] == 'kakarite' else ('元立ち', '掛かり手')
+            K, M = figs[an], figs[on]
             left = CV.screen_x(sc, cam, CG.world_of(K['arm'], 'spine', 0)) < CV.screen_x(sc, cam, CG.world_of(M['arm'], 'spine', 0))
             json.dump(dict(part=st['part'], base=st['part'].split('_')[0], name=seg['name'], tech=seg['id'], contact_index=OFFSETS.index(0.0),
-                           offsets=OFFSETS, attacker='掛かり手', attacker_side='L' if left else 'R',
-                           boxes=[{'attacker': b['掛かり手'], 'opponent': b['元立ち']} for b in boxes],
+                           cat=cat_of(seg, st), offsets=OFFSETS, attacker=an, attacker_side='L' if left else 'R',
+                           boxes=[{'attacker': b[an], 'opponent': b[on]} for b in boxes],
                            camera=info, shutter=sc.render.motion_blur_shutter),
                       open(os.path.join(d, 'clip.json'), 'w', encoding='utf-8'), ensure_ascii=False)
             for o in venue:
                 bpy.data.objects.remove(o)
             n += 1
-            print('c%06d %s %s' % (cid, seg['name'], st['part']), flush=True)
+            print('c%06d %s %s %s' % (cid, seg['name'], st['role'], st['part']), flush=True)
     print('できた', n)
 
 

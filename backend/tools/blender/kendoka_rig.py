@@ -218,9 +218,13 @@ def dress(motion_arm, ref_blend, scale=None):
     for b in ('hips', 'spine', 'head', 'thigh.L', 'thigh.R', 'shin.L', 'shin.R', 'foot.L', 'foot.R'):
         c = PB[b].constraints.new('DAMPED_TRACK'); c.target = motion_arm; c.subtarget = b; c.head_tail = 1.0
     # 腕: 肘と手首の目印（空のオブジェクト）に向ける。目印の位置は bake_arms で全コマ分を計算して入れる
+    markers = {}
     for s in ('L', 'R'):
         for b, key in (('upperarm.', '肘'), ('forearm.', '手首')):
-            e = bpy.data.objects.new('%s_%s%s' % (tag, key, s), None)
+            # 名前は人形の部品（「掛かり手_肘R」など）と重ならないようにする。重なると別の物に動きが入り、
+            # 上腕が原点を向いて肘が曲がったままになった（2026-11-25 に見つけた不具合）
+            e = bpy.data.objects.new('%s_%sの目印%s' % (tag, key, s), None)
+            markers[(key, s)] = e
             e.empty_display_size = 0.03
             col.objects.link(e)
             if b == 'forearm.':
@@ -236,11 +240,11 @@ def dress(motion_arm, ref_blend, scale=None):
     root.hide_render = True
     motion_arm.data.pose_position = 'POSE'
     bpy.context.view_layer.update()
-    bake_arms(rig, motion_arm, tag)
+    bake_arms(rig, motion_arm, tag, markers=markers, wrist_marks=wrist_marks)
     return rig, shinai, col, tip_along
 
 
-def bake_arms(rig, motion_arm, tag, frames=None):
+def bake_arms(rig, motion_arm, tag, frames=None, markers=None, wrist_marks=None):
     """全コマで、見た目の腕の肘と手首の位置を計算して目印に入れる。
     手首 = 動きの人形の手首（竹刀の柄の上）。肘 = 見た目の腕の長さで届く位置のうち、動きの人形の肘の側。
     届かないときは、手首を肩から腕の長さいっぱいの所に置く（柄から少し離れる）"""
@@ -253,7 +257,7 @@ def bake_arms(rig, motion_arm, tag, frames=None):
         sc.frame_set(fr)
         for s in ('L', 'R'):
             S = rig.matrix_world @ rig.pose.bones['upperarm.' + s].head
-            W = bpy.data.objects['%s_手首の的%s' % (tag, s)].matrix_world.translation.copy()
+            W = wrist_marks[s].matrix_world.translation.copy()
             P = motion_arm.matrix_world @ motion_arm.pose.bones['forearm.' + s].head
             a, b = lens[s]
             d = W - S; dist = max(d.length, 1e-4); n = d / dist
@@ -266,7 +270,7 @@ def bake_arms(rig, motion_arm, tag, frames=None):
             keys[s][0].append((fr, E)); keys[s][1].append((fr, W))
     for s in ('L', 'R'):
         for key, data in (('肘', keys[s][0]), ('手首', keys[s][1])):
-            e = bpy.data.objects['%s_%s%s' % (tag, key, s)]
+            e = markers[(key, s)]
             ad = e.animation_data_create()
             act = bpy.data.actions.new(e.name + '_動き'); ad.action = act
             if hasattr(act, 'slots'):
