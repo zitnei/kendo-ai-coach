@@ -9,6 +9,7 @@
     いつも「面」と答える（いちばん多い答え） / CG だけで学ぶ / 本物の試合だけで学ぶ（試合ごとに学びに使わず採点） / CG＋本物の試合
 """
 import json
+import os
 import sys
 from collections import Counter
 
@@ -64,7 +65,23 @@ def main():
         label = '本物の演武' if name == '--kihon' else '本物の試合'
         print('\n######## %s %d本 %s' % (label, len(real), dict(Counter(r['part'] for r in real))))
         report('いつも「面」と答える', real, ['men'] * len(real))
-        report('CG だけで学ぶ', real, fit_predict(cg, real))
+        if name == '--kihon':
+            # CG の動きはこの演武から作ったので、技を2組に分け、学びに使っていない組で採点する
+            seg = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'blender', 'kihon_segments.json'), encoding='utf-8'))
+            def kihon_of(t):
+                return next((x['id'] for x in seg['techniques'] if x['start'] - seg['t0'] <= t < x['end'] - seg['t0']), None)
+            A = {'kihon1', 'kihon2', 'kihon3', 'kihon4', 'kihon5'}
+            pred = [None] * len(real)
+            for test in (A, None):
+                te_set = A if test else {'kihon%d' % i for i in range(1, 10)} - A
+                tr = [r for r in cg if r.get('kihon') not in te_set]
+                idx = [i for i, r in enumerate(real) if kihon_of(r['t']) in te_set]
+                if idx and tr:
+                    for i, p in zip(idx, fit_predict(tr, [real[i] for i in idx])): pred[i] = p
+            keep = [i for i, p in enumerate(pred) if p]
+            report('CG だけで学ぶ（学びに使っていない技で採点）', [real[i] for i in keep], [pred[i] for i in keep])
+        else:
+            report('CG だけで学ぶ', real, fit_predict(cg, real))
         if name == '--match':
             vids = sorted({r['video'] for r in real})
             pr_real, pr_both = [None] * len(real), [None] * len(real)

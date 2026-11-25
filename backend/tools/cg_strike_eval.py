@@ -82,7 +82,14 @@ def main():
     cg, cg_lab = load(arg('--cg'))
     cams_root = arg('--cg-cams')
     # CG の候補に技を付ける（cameras.json の from_frame から）
+    lab_dir = arg('--cg-labels')
+    cache = {}
     for r in cg:
+        if r['video'].startswith('clip'):              # 短いクリップ: 答えのファイルにどの技かが書いてある
+            if r['video'] not in cache:
+                cache[r['video']] = json.load(open(os.path.join(lab_dir, r['video'] + '.json'), encoding='utf-8'))['camera']['kihon']
+            r['kihon'] = cache[r['video']]
+            continue
         p = r['video'].replace('cg_', '')
         cams = json.load(open(os.path.join(cams_root, p, 'cameras.json'), encoding='utf-8'))
         fi = round(r['t'] * 10)
