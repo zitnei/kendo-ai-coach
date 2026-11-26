@@ -18,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 $Backend = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $Stamp   = Get-Date -Format 'yyyyMMdd-HHmmss'
 $Remote  = '/root/kendo-ai-coach/backend'
-$Files   = @('main.py', 'tracking.py', 'stabilize.py', 'accounts.py', 'ground_truth.py', 'gt_worker.py', 'gt_eval.py', 'gt_tune.py', 'gt_completeness.py', 'gt_scorer.bundle.js', 'shinai_detect.py', 'llm_comment.py', 'chat_ai.py', 'player_reid.py', 'drive_export.py')
+$Files   = @('main.py', 'tracking.py', 'stabilize.py', 'accounts.py', 'ground_truth.py', 'gt_worker.py', 'gt_eval.py', 'gt_tune.py', 'gt_completeness.py', 'gt_scorer.bundle.js', 'shinai_detect.py', 'llm_comment.py', 'chat_ai.py', 'player_reid.py', 'drive_export.py', 'scene_cuts.py')
 # 選手の見た目を覚えて追う仕組みの部品（大きいので git に入れていない。このPCにあれば送る）
 $ModelFiles = @('models/reid/r18_trunk.onnx', 'models/reid/men_lr.npz')
 # 指示文（AIコーチのコメントの書き方）。文章の調子を変えるときはこのファイルを直す

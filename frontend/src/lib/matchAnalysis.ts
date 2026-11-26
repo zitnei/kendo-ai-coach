@@ -6,6 +6,7 @@
 // 比較的確実に出せるのは「打突（振り）の回数・タイミング」。相手（2人目の骨格）が写っていれば推定精度が上がる。
 import type { Frame, Pose } from './types';
 import { judgePart, PART_JP, type PartJudgement, type PartHint } from './strikePart';
+import { STRIKE_MODEL, scoredStrikePeaks } from './strikeScore';
 
 const mid = (a: any, b: any) => (a && b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null);
 const vis = (p: any) => !!p && typeof p.x === 'number' && (p.visibility == null || p.visibility > 0.3);
@@ -296,6 +297,21 @@ export const STRIKE_TUNING = {
   oppRetreat: 0.13,   // これを超えて退がったら「下がったところ」
 };
 
+/**
+ * 打突を数えてはいけない場面か。バックエンド（scene_cuts.py）がコマに付ける印を見る。
+ * 切り替え（cut）は前後0.5秒（選手の位置が飛ぶので、その前後の拳の動きは当てにならない）、
+ * 暗転（dark）・スロー再生（slow）はそのコマ。印の無い古い分析は今までどおり。
+ */
+function badSceneNear(frames: Frame[], i: number, fps: number): boolean {
+  const f = frames[i] as any;
+  if (f?.dark || f?.slow) return true;
+  const w = Math.max(1, Math.round(fps * 0.5));
+  for (let j = Math.max(0, i - w); j <= Math.min(frames.length - 1, i + w); j++) {
+    if ((frames[j] as any)?.cut) return true;
+  }
+  return false;
+}
+
 /** 前後2コマ（±0.2秒）に、追跡の乗り換えがあったか。 */
 function jumpedNear(jumped: boolean[], i: number, half = 2): boolean {
   for (let j = Math.max(0, i - half); j <= Math.min(jumped.length - 1, i + half); j++) {
@@ -369,7 +385,9 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0, hints: Pa
   const hasOpponent = opp.seen;
   const durationSec = frames.length / (fps || 10);
 
-  const skPeaks = detectStrikePeaks(s.wristY, s.scale, fps);
+  // 学習した点数（strikeScore.ts）があればそれで選ぶ。距離・乗り換えも点数の中で見ている
+  const learned = STRIKE_MODEL.coef.length > 0 && STRIKE_MODEL.threshold <= 1;
+  const skPeaks = learned ? scoredStrikePeaks(frames, playerIdx, fps) : detectStrikePeaks(s.wristY, s.scale, fps);
   let peaks = skPeaks;
   if (extraFrames) {
     const sep = Math.max(3, Math.round(fps * STRIKE_TUNING.minSepSec));
@@ -379,7 +397,7 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0, hints: Pa
     const merged = (onlyExtra ? snapped : [...skPeaks, ...snapped]).sort((a, b) => a - b);
     peaks = merged.filter((f, i) => i === 0 || f - merged[i - 1] >= sep);
   }
-  const oppPeaks = hasOpponent ? detectStrikePeaks(opp.wristY, opp.scale, fps) : [];
+  const oppPeaks = !hasOpponent ? [] : learned ? scoredStrikePeaks(frames, 1 - playerIdx, fps) : detectStrikePeaks(opp.wristY, opp.scale, fps);
 
   // 相手に向かう向き（前進=仕掛け方向）。相手がいればその位置、無ければ画面中央を仮定。
   const facing = (i: number): number => {
@@ -397,14 +415,18 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0, hints: Pa
     //   2分の試合で28〜31本、最短0.5秒間隔という非現実的な数になっていた）。
     // 音で見つけたコマは、骨格のコマとぴったり合うとは限らないので、前後0.2秒まで見る
     const fromExtra = !!extraFrames && !skPeaks.includes(i);
-    const inRange = fromExtra
-      ? [0, -1, 1, -2, 2].some((d) => i + d >= 0 && i + d < frames.length && withinStrikingRange(frames, s, opp, i + d, playerIdx))
-      : withinStrikingRange(frames, s, opp, i, playerIdx);
-    if (!inRange) continue;
+    // 映像の切り替え・暗転・スロー再生（バックエンドが付けた印）の近くは、打突として数えない
+    if (badSceneNear(frames, i, fps)) continue;
+    if (!(learned && !fromExtra)) {
+      const inRange = fromExtra
+        ? [0, -1, 1, -2, 2].some((d) => i + d >= 0 && i + d < frames.length && withinStrikingRange(frames, s, opp, i + d, playerIdx))
+        : withinStrikingRange(frames, s, opp, i, playerIdx);
+      if (!inRange) continue;
 
-    // 追跡が別人に乗り換えた前後のコマは、拳の動きが本人のものではない。
-    // 前後2コマ（±0.2秒）に乗り換えがあれば打突として数えない。
-    if (jumpedNear(s.jumped, i)) continue;
+      // 追跡が別人に乗り換えた前後のコマは、拳の動きが本人のものではない。
+      // 前後2コマ（±0.2秒）に乗り換えがあれば打突として数えない。
+      if (jumpedNear(s.jumped, i)) continue;
+    }
 
     // 部位は、前後0.3秒の竹刀と相手の的から候補ごとに点を付けて決める（strikePart.ts）。
     // 「確定」したときだけ tech に入れる。推定候補・不明は tech=null のまま（数に混ぜない）。
