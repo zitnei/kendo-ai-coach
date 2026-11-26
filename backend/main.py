@@ -53,6 +53,7 @@ from tap_track import track_taps, appearance_similarity, blend_appearance  # noq
 from tracking import run_tracking, select_player_pair, emit_frames, score_track, missing_boxes
 from stabilize import stabilize as stabilize_frames
 import shinai_detect
+import scene_cuts
 import player_reid
 import llm_comment
 import chat_ai
@@ -985,6 +986,8 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         idx = 0
         truncated = False
         t_start = time.monotonic()
+        # 映像の切り替え・暗転・スロー再生の印（打突を数えない場面。scene_cuts.py）
+        scene_watch = scene_cuts.SceneWatch()
         while True:
             ok, frame = cap.read()
             if not ok:
@@ -994,7 +997,12 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
             if POSE_TIME_BUDGET > 0 and (time.monotonic() - t_start) > POSE_TIME_BUDGET:
                 truncated = True  # 処理時間の上限に到達。ここまでの結果を返す
                 break
+            try:
+                scene_watch.feed(frame)
+            except Exception:
+                pass
             if idx % step == 0:
+                scene_watch.mark()
                 pts_ms = cap.get(cv2.CAP_PROP_POS_MSEC)
                 sampled_times.append((pts_ms / 1000.0) if pts_ms and pts_ms >= 0 else (idx / vfps))
                 h, w = frame.shape[:2]
@@ -1225,6 +1233,18 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
 
         for i, fr in enumerate(frames_out):
             fr["source_time_sec"] = float(sampled_times[i] if i < len(sampled_times) else i / fps)
+
+        # 切り替え・暗転・スローの印をコマに付ける（立っている印だけ。アプリはこのコマの近くの打突を数えない）
+        try:
+            scene_marks = scene_watch.finish()
+            for i, fr in enumerate(frames_out):
+                if i < len(scene_marks):
+                    for k, v in scene_marks[i].items():
+                        if v:
+                            fr[k] = True
+            diagnostics["scene"] = scene_cuts.summary(scene_marks)
+        except Exception as e:
+            diagnostics["scene"] = {"error": str(e)}
 
         # 竹刀の位置を足す（動画を読み直す第2パス）。既定では無効。
         # 竹刀の検出はまだ実用水準に達しておらず、誤った線を出す方が害が大きい。

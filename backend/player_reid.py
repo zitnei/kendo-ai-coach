@@ -33,6 +33,8 @@ STEP_MAX = 1.2      # 1コマで動ける距離（体の高さの倍）
 SIZE = (0.6, 1.6)   # 1コマでの大きさの変化
 ENTER = 2.0         # 出ていない ⇔ 出ているの切り替えの費用
 WB = 2.0            # ①②の見分けの重み（2人が近づいたあとに入れ替わらないように）
+WN = 0.0            # 面をかぶっていない人（審判など）を選ぶ費用の重み
+MEN_NO = 0.3        # 面の確率がこれ未満の人に、その費用をかける
 WR = 2.0            # 見失った場所から遠い所に再登場する費用の重み
 REENTER_SPEED = 0.15  # 見失っている間に1コマで動けるとみなす距離（体の高さの倍）
 ROUNDS = 2          # ①②を交互に選び直す回数
@@ -356,6 +358,12 @@ def viterbi(per_frame, prob, seed_frame, seed_j, banned, role_q=None):
             # ①②のどちらに見えるか（2人を見分ける）。迷う人（0.5）と出さないときは同じ費用
             em[:K] += WB * (1 - role_q[f])
             em[K] += WB * 0.5
+        if WN > 0:
+            # 面をかぶっていない人（審判・観客）は選手にしない。面の確率を計算したコマだけ効く
+            for j, d in enumerate(dets):
+                mp = d.get("menp")
+                if mp is not None and mp < MEN_NO:
+                    em[j] += WN * (MEN_NO - mp) / MEN_NO
         for j in banned.get(f, ()):
             if j < K:
                 em[j] = INF
