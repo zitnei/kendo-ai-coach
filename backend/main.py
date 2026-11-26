@@ -49,6 +49,7 @@ import numpy as np
 from rtmlib import YOLOX, RTMPose
 from rtmlib.tools.pose_estimation.post_processings import get_simcc_maximum
 
+from tap_track import track_taps, appearance_similarity, blend_appearance  # noqa: F401
 from tracking import run_tracking, select_player_pair, emit_frames, score_track, missing_boxes
 from stabilize import stabilize as stabilize_frames
 import shinai_detect
@@ -398,36 +399,6 @@ def appearance_feature(frame, bbox_px, w, h):
 
 
 # 見た目（色ヒストグラム）の一致判定パラメータ
-APPEARANCE_MIN_SIM = 0.35    # これ未満は「明らかな別人」として弾く
-APPEARANCE_WEIGHT = 0.10     # 割当コストで見た目をどれだけ重視するか（距離と同じ尺度に換算）
-APPEARANCE_BLEND = 0.85      # 見た目の更新率（大きいほど過去を重視＝急な乗り移りに強い）
-TAP_RADIUS_SCALE = 0.8
-TAP_RADIUS_MIN = 0.05
-TAP_RADIUS_MAX = 0.15
-TAP_INITIAL_RADIUS = 0.20
-TAP_SIZE_RATIO = (0.5, 2.2)
-
-
-def appearance_similarity(a, b):
-    """2つの色ヒストグラムの一致度（0〜1）。どちらか無ければ None（判定不能）。
-
-    バタチャリヤ係数（重なり具合の総和）を使う。同一人物なら概ね 0.5 以上、
-    別人だと下がる。剣道は全員が似た黒い防具なので、絶対値での断定はせず
-    「明らかに違う相手を弾く」用途に留める。
-    """
-    if not a or not b or len(a) != len(b):
-        return None
-    return float(sum((x * y) ** 0.5 for x, y in zip(a, b)))
-
-
-def blend_appearance(prev, cur):
-    """見た目の指紋を緩やかに更新する（急に別人へ引っ張られないように）。"""
-    if not cur:
-        return prev
-    if not prev or len(prev) != len(cur):
-        return list(cur)
-    k = APPEARANCE_BLEND
-    return [k * p + (1.0 - k) * c for p, c in zip(prev, cur)]
 
 
 def _mean(values, default=0.0):
@@ -1133,70 +1104,8 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         frames_out = []
         tracking_info = {"mode": "tap_targets"}  # 追跡・選手選定の結果（診断用）
         if tgts:
-            state = [
-                {"pos": (tg["x"], tg["y"]), "size": None, "last": None, "miss": 0, "appear": None}
-                for tg in tgts
-            ]
-            appear_rejects = 0   # 見た目が違うとして弾いた回数（診断用）
-            for det in per_frame:
-                # 各選手(①②)×各検出の候補ペアを作り、「近さ＋見た目の一致度」で重複なく割り当てる。
-                # これにより2つの骨格が同じ人物に重ならず、競合時は良い方が取り、もう一方は保持で待つ。
-                pairs = []
-                for ti, st in enumerate(state):
-                    # 探索範囲は選手の体格（画面上の高さ）に比例させる。固定値だと、会場全体を映す
-                    # 引きの画角で選手が小さく写る場合、その人の身長ほどの範囲を毎フレーム探すことになり、
-                    # 隣で別の試合をしている人を誤って掴みやすい。
-                    radius = TAP_INITIAL_RADIUS if st["size"] is None else max(TAP_RADIUS_MIN, min(TAP_RADIUS_MAX, st["size"] * TAP_RADIUS_SCALE))
-                    # 見失っている間は少しずつ探索を広げる（本人が動いた先で拾い直せるように）
-                    if st["miss"] > 0:
-                        radius = min(0.25, radius * (1.0 + 0.15 * st["miss"]))
-                    for di, info in enumerate(det):
-                        if st["size"] and st["size"] > 0:
-                            ratio = info["h"] / st["size"]
-                            if ratio < TAP_SIZE_RATIO[0] or ratio > TAP_SIZE_RATIO[1]:  # 極端に大きさが違う人物のみ除外
-                                continue
-                        d = ((info["cx"] - st["pos"][0]) ** 2 + (info["cy"] - st["pos"][1]) ** 2) ** 0.5
-                        if d >= radius:
-                            continue
-                        # 見た目（服装の色分布）の一致度で「明らかな別人」を弾く。
-                        # 混雑した映像では、近いだけの別人を掴むのが誤追跡の主因。
-                        sim = appearance_similarity(st["appear"], info.get("appearance"))
-                        if sim is not None and sim < APPEARANCE_MIN_SIM:
-                            appear_rejects += 1
-                            continue
-                        # 距離が近いほど、見た目が似ているほど良い割当（小さいほど良いコスト）
-                        cost = d - (sim if sim is not None else 0.0) * APPEARANCE_WEIGHT
-                        pairs.append((cost, ti, di))
-                pairs.sort()
-                assigned = {}
-                used_det = set()
-                for cost, ti, di in pairs:
-                    if ti in assigned or di in used_det:
-                        continue
-                    assigned[ti] = di
-                    used_det.add(di)
-                # poses[0]=選手① / poses[1]=選手② と位置を固定する（見失った方は None）。
-                # 以前は見つかった分だけ詰めて並べていたため、選手①を見失ったコマで
-                # 選手②の骨格が①として読まれ、①②が入れ替わっていた（2026-10-16 修正）
-                poses = [None] * len(state)
-                for ti, st in enumerate(state):
-                    if ti in assigned:
-                        di = assigned[ti]
-                        st["pos"] = (det[di]["cx"], det[di]["cy"])
-                        st["size"] = det[di]["h"]
-                        st["last"] = det[di]["joints"]
-                        st["miss"] = 0
-                        # 見た目は少しずつ更新（照明や向きの変化に追随しつつ、急な乗り移りは防ぐ）
-                        st["appear"] = blend_appearance(st["appear"], det[di].get("appearance"))
-                        poses[ti] = det[di]["joints"]
-                    else:
-                        # 見失い中は骨格を出さない。直前の骨格をその場に残すと、選手が動いた後も
-                        # 古い位置に取り残される。抜けは後で stabilize が前後からつないで埋める
-                        st["miss"] += 1
-                status = ["tracked" if p else "undetected" for p in poses]
-                first = next((p for p in poses if p), None)
-                frames_out.append({**first, "poses": poses, "status": status} if first else {"poses": poses, "status": status})
-            tracking_info["appearance_rejects"] = appear_rejects
+            frames_out, tap_info = track_taps(per_frame, tgts)
+            tracking_info.update(tap_info)
         else:
             # 指定なし：全員にIDを付けて追跡し、履歴から「対戦しているペア」を選んで固定する。
             # フレームごとに選び直さないので、選手が途中で入れ替わらない。
