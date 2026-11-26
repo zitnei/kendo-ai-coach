@@ -225,9 +225,10 @@ def train(cg, real, tests, steps, out):
         if hit.any(): loss = loss + 0.5 * F.cross_entropy(lc[hit], yc[hit], label_smoothing=0.05)
         # 打った人の左右: 半分を左右反転して、どちらが打ったかを当てる（打突だけ）
         strikes = [c for c in src if c['part'] != PARTS.index('none')]
-        pk = random.sample(strikes, min(bs // 2, len(strikes))); mir = [random.random() < 0.5 for _ in pk]
-        _, _, ls = net(to_tensor([frames_of(c, True, m) for c, m in zip(pk, mir)]))
-        loss = loss + 0.5 * F.cross_entropy(ls, torch.tensor([int(m) for m in mir], device=dev))
+        if strikes:                                                 # 本物が「打突なし」だけのときは飛ばす
+            pk = random.sample(strikes, min(bs // 2, len(strikes))); mir = [random.random() < 0.5 for _ in pk]
+            _, _, ls = net(to_tensor([frames_of(c, True, m) for c, m in zip(pk, mir)]))
+            loss = loss + 0.5 * F.cross_entropy(ls, torch.tensor([int(m) for m in mir], device=dev))
         opt.zero_grad(); loss.backward(); opt.step(); sched.step()
         if step % 200 == 0 or step == steps:
             print('step %d/%d loss %.3f（%.0f秒）' % (step, steps, loss.item(), time.time() - t0), flush=True)
