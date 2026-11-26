@@ -251,11 +251,14 @@ def main():
             n_hold = max(1, len(cg) // 10)
             tests = {'学んでいないCG': cg[:n_hold]}
             cg = cg[n_hold:]
-        real = load(arg('--real')) if arg('--real') else []
+        real = sum((load(f) for f in arg('--real').split(',')), []) if arg('--real') else []
         tv = set((arg('--test-video') or '').split(',')) - {''}
         if tv:
             tests['本物（学びに使っていない動画）'] = [c for c in real if c['video'] in tv]
             real = [c for c in real if c['video'] not in tv]
+        if ht and real:                                              # 本物も同じ技を学ばせない。打突なしは --test-video の動画のものを採点に
+            tests['本物（学んでいない技）'] = [c for c in real if c.get('tech') in ht]
+            real = [c for c in real if c.get('tech') not in ht]
         if arg('--test'):
             tests['本物（採点用）'] = load(arg('--test'))
         print('学ぶ: CG %d / 本物 %d   採点: %s' % (len(cg), len(real), {k: len(v) for k, v in tests.items()}))
