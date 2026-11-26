@@ -199,6 +199,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   const [kind, setKind] = useState<'all' | '面' | '小手' | '胴' | 'tsuba'>('all');
   const [openId, setOpenId] = useState<string | null>(null);
   const [soundOnly, setSoundOnly] = useState(true);
+  const [hideDoubt, setHideDoubt] = useState(true);
   // 直す
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Frame[] | null>(null);
@@ -260,7 +261,9 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     return marked;
   }, [allEvents, marks, fps]);
   const markCount = countMarks(marks);
+  const doubtN = events.filter((e) => e.kind === 'strike' && e.doubt && !(e as MarkedStrike).added).length;
   const filtered = events.filter((e) => {
+    if (hideDoubt && e.kind === 'strike' && e.doubt && !(e as MarkedStrike).added) return false;
     if (who !== 'all' && (e.kind === 'tsuba' || e.player !== who)) return false;
     if (kind === 'tsuba') return e.kind === 'tsuba';
     if (kind !== 'all') return e.kind === 'strike' && e.tech === kind;
@@ -710,6 +713,12 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
             {sound === 'fail' && <span className="text-xs text-stone-400">この動画では音を調べられませんでした（大きすぎる・音が無いなど）</span>}
             {sound === 'big' && <span className="text-xs text-stone-400">10分より長い動画は、音を調べません</span>}
           </div>
+          {doubtN > 0 && (
+            <label className="flex items-center gap-1 text-xs text-stone-600" data-testid="hide-doubt">
+              <input type="checkbox" checked={hideDoubt} onChange={(e) => setHideDoubt(e.target.checked)} />
+              打突でない可能性が高い候補を隠す（{doubtN}・鍔ぜり合いの最中など）
+            </label>
+          )}
           <p className="flex gap-1 text-[11px] leading-snug text-stone-500"><Info className="mt-0.5 h-3 w-3 shrink-0" />{DISCLAIMER}</p>
 
           <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto max-h-[50vh] lg:max-h-none pr-0.5">
@@ -726,6 +735,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-bold text-stone-900">{e.name}</span>
                           <span className="block truncate text-[11px] text-stone-500">{CAT_LABEL[e.cat]}{e.chance ? `・${CHANCE_LABEL[e.chance] || e.chance}` : ''}{e.checks.stop === 'ok' ? '・打った後に止まった' : ''}</span>
+                          {e.doubt && <span className="block text-[11px] text-red-700">打突でない可能性: {e.doubt}</span>}
                           {!e.tech && (
                             <span className="block text-[11px] text-amber-700">部位が分からない理由: {e.part?.unknownReasonText || READ_JP[readCode(frames?.[e.frame], e.player, !!frames?.length)] || '竹刀の先が取れていない'}</span>
                           )}

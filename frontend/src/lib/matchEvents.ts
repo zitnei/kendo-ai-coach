@@ -15,6 +15,8 @@ export interface StrikeEvent {
   checks: { part: Mark; sound: Mark; stop: Mark };
   /** 部位の候補ごとの点・根拠・不明の理由（古い分析には無い） */
   part?: PartJudgement;
+  /** 打突ではない可能性が高い理由（例: 鍔ぜり合いの最中で、引いて打っていない） */
+  doubt?: string | null;
 }
 export interface TsubaEvent { kind: 'tsuba'; id: string; t: number; end: number }
 export type MatchEvent = StrikeEvent | TsubaEvent;
@@ -70,8 +72,10 @@ export function tsubaSpans(frames: Frame[], fps: number): { t: number; end: numb
     if (st?.[0] === 'clinch' && st?.[1] === 'clinch') return true;
     const a = f?.poses?.[0], b = f?.poses?.[1];
     const ha = hip(a), hb = hip(b), ta = torso(a), tb = torso(b);
-    if (!ha || !hb || !ta || !tb) return false;
-    return Math.hypot(ha[0] - hb[0], ha[1] - hb[1]) < 0.7 * ((ta + tb) / 2);
+    // 相手が「位置だけ（腰だけ）」のときは、自分の胴の長さで測る
+    const t = ta && tb ? (ta + tb) / 2 : ta || tb;
+    if (!ha || !hb || !t) return false;
+    return Math.hypot(ha[0] - hb[0], ha[1] - hb[1]) < 0.7 * t;
   });
   const out: { t: number; end: number }[] = [];
   let start = -1, last = -1;
@@ -91,10 +95,16 @@ export function buildMatchEvents(input: {
   left?: MatchAnalysis | null; right?: MatchAnalysis | null; frames?: Frame[] | null; fps?: number; onsets?: number[] | null;
 }): MatchEvent[] {
   const fps = input.fps || 10, onsets = input.onsets ?? null;
+  const spans = input.frames ? tsubaSpans(input.frames, fps) : [];
+  const strikes = [...strikesOf(input.left, 0, fps, onsets), ...strikesOf(input.right, 1, fps, onsets)];
+  // 鍔ぜり合いの最中（始まりと終わりの0.3秒を除く）で、引いて打っていない候補は、打突でない可能性が高い。
+  // 本番の試合で目で確かめた19候補のうち、鍔ぜり合いの3つはどれも打っていなかった（引き面は打っていた）。
+  for (const st of strikes) {
+    if (st.cat !== 'hiki' && spans.some((sp) => st.t > sp.t + 0.3 && st.t < sp.end - 0.3)) st.doubt = '鍔ぜり合いの最中で、引いて打っていない';
+  }
   const ev: MatchEvent[] = [
-    ...strikesOf(input.left, 0, fps, onsets),
-    ...strikesOf(input.right, 1, fps, onsets),
-    ...(input.frames ? tsubaSpans(input.frames, fps).map((s, i) => ({ kind: 'tsuba' as const, id: `t${i}`, ...s })) : []),
+    ...strikes,
+    ...spans.map((s, i) => ({ kind: 'tsuba' as const, id: `t${i}`, ...s })),
   ];
   return ev.sort((a, b) => a.t - b.t || (a.kind === 'strike' && b.kind === 'strike' ? a.player - b.player : 0));
 }
