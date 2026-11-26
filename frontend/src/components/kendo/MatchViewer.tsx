@@ -16,6 +16,7 @@ import { targetZones, PARTS, PART_JP, type Part } from '@/lib/strikePart';
 import { buildMatchEvents, summarize, fmtTime, CAT_LABEL, CHANCE_LABEL, type MatchEvent, type Mark } from '@/lib/matchEvents';
 import { audioLevels, audioOnsets } from '@/lib/strikeCandidates';
 import StrikeMasterPanel from '@/components/kendo/StrikeMasterPanel';
+import { readCode, readSummary, readBands, READ_JP, READ_COLOR } from '@/lib/readReason';
 import { saveEditedSkeleton, getOriginalAnalysisSkeleton, restoreOriginalSkeleton } from '@/lib/store';
 import {
   CAT_RULE, DISCLAIMER, FLAG_RULE, REFEREE_CHECKS, RENZOKU_RULE, TECH_RULE, TSUBA_RULE, YUKO_DATOTSU,
@@ -218,6 +219,11 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
 
   const shown = editing ? draft : frames;
   const frameIdx = Math.max(0, Math.round(time * fps));
+  // 技を読めない理由（今のコマ・動画全体・時間の帯）
+  const readNow = [0, 1].map((k) => readCode(shown?.[Math.min(frameIdx, (shown?.length ?? 1) - 1)], k as 0 | 1, !!shown?.length));
+  const readAll = useMemo(() => [readSummary(frames, 0), readSummary(frames, 1)], [frames]);
+  const bands = useMemo(() => readBands(frames, 0, fps), [frames, fps]);
+  const [showWhy, setShowWhy] = useState(false);
 
   // 音を調べたあとは、音の立ち上がりを打突の候補にする（骨格の動きだけの候補は7つに1つしか本当の打突でない。
   // 正解186本で、骨格＋音 正確さ36% → 音＋二人が打てる距離 46%。拾えた割合は同じ約27%）
@@ -552,6 +558,14 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                   <div key={e.id} className="absolute top-0 h-5 w-0.5" style={{ left: `${(e.t / duration) * 100}%`, background: POSE_COLORS[e.player], opacity: activeId === e.id ? 1 : 0.7 }} />
                 ))}
               </div>
+              {/* ①の技を読めていない区間（色で理由） */}
+              {duration > 0 && bands.length > 0 && (
+                <div className="relative mt-0.5 h-1.5" data-testid="read-bands" title="①の技を読めていない区間（色は理由）">
+                  {bands.map((b, i) => (
+                    <div key={i} className="absolute top-0 h-1.5" style={{ left: `${(b.from / duration) * 100}%`, width: `${Math.max(0.3, ((b.to - b.from) / duration) * 100)}%`, background: READ_COLOR[b.code] }} />
+                  ))}
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-1 pt-1 text-white">
                 <button onClick={toggle} disabled={editing} className="grid h-9 w-9 place-items-center rounded hover:bg-stone-800 disabled:opacity-40" aria-label={playing ? '止める' : '再生'}>
                   {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
@@ -610,6 +624,40 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
               )
             ) : <p className="text-xs text-stone-400">この端末には骨格が保存されていません（骨格の表示・直しはできません）。</p>}
           </div>
+          {/* 今の時刻で技を読めているか・読めない理由 */}
+          {!editing && (
+            <div className="mt-1.5 rounded-xl border border-stone-200 bg-stone-50 p-2 text-xs text-stone-700" data-testid="read-why">
+              {[0, 1].map((k) => (
+                <p key={k} className="flex gap-1.5">
+                  <b className="shrink-0" style={{ color: TEXT_COLORS[k] }}>{PLAYER[k]}</b>
+                  <span className={readNow[k] === 'ok' ? 'text-emerald-700' : 'text-amber-800'}>
+                    {readNow[k] === 'ok' ? '' : '技を読めていない理由: '}{READ_JP[readNow[k]]}
+                  </span>
+                </p>
+              ))}
+              <button onClick={() => setShowWhy((v) => !v)} className="mt-1 text-[11px] text-brand-700 underline">
+                {showWhy ? '動画全体のまとめを閉じる' : '動画全体で、技を読めなかった理由のまとめを見る'}
+              </button>
+              {showWhy && (
+                <div className="mt-1 grid gap-2 sm:grid-cols-2">
+                  {[0, 1].map((k) => (
+                    <div key={k}>
+                      <p className="font-bold" style={{ color: TEXT_COLORS[k] }}>{PLAYER[k]}</p>
+                      <ul className="space-y-0.5">
+                        {readAll[k].map((r) => (
+                          <li key={r.code} className="flex gap-1.5">
+                            <span className="mt-1 h-2 w-2 shrink-0 rounded-sm border border-stone-300" style={{ background: READ_COLOR[r.code] === 'transparent' ? '#fff' : READ_COLOR[r.code] }} />
+                            <span><b className="tabular-nums">{r.pct}%</b> {READ_JP[r.code]}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                  <p className="sm:col-span-2 text-[11px] text-stone-500">時間の帯の下の細い線は、①の技を読めていない区間です（色は上の四角と同じ理由）。</p>
+                </div>
+              )}
+            </div>
+          )}
           {msg && <p className={`pt-1 text-xs ${msg.ok ? 'text-emerald-700' : 'text-red-600'}`}>{msg.text}</p>}
           {!editing && (
             <div className="flex flex-wrap items-center gap-1.5 pt-1.5 text-xs text-stone-600" data-testid="add-strike">
@@ -678,6 +726,9 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-bold text-stone-900">{e.name}</span>
                           <span className="block truncate text-[11px] text-stone-500">{CAT_LABEL[e.cat]}{e.chance ? `・${CHANCE_LABEL[e.chance] || e.chance}` : ''}{e.checks.stop === 'ok' ? '・打った後に止まった' : ''}</span>
+                          {!e.tech && (
+                            <span className="block text-[11px] text-amber-700">部位が分からない理由: {e.part?.unknownReasonText || READ_JP[readCode(frames?.[e.frame], e.player, !!frames?.length)] || '竹刀の先が取れていない'}</span>
+                          )}
                         </span>
                       </>
                     ) : (
