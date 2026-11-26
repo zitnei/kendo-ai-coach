@@ -93,7 +93,7 @@ def degrade(img):
 _cache = {}
 
 
-def frames_of(c, train):
+def frames_of(c, train, mirror=False):
     out = []
     first = cv2.imread(os.path.join(c['dir'], '%02d.jpg' % USE[0]))
     H, W = first.shape[:2]
@@ -104,7 +104,7 @@ def frames_of(c, train):
     for j in USE:
         img = first if j == USE[0] else cv2.imread(os.path.join(c['dir'], '%02d.jpg' % j))
         im = cv2.warpAffine(img, M, (SIZE, SIZE), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
-        if c['flip']: im = cv2.flip(im, 1)
+        if c['flip'] != mirror: im = cv2.flip(im, 1)               # mirror=True: 打った人が右に来る
         if train:
             st = random.getstate(); random.seed(seed); im = degrade(im); random.setstate(st)   # 4コマ同じ荒さ
         out.append(im)
@@ -144,12 +144,13 @@ class WazaNet(nn.Module):
         self.mix = nn.Sequential(nn.Linear(512 * len(USE), 256), nn.ReLU(inplace=True), nn.Dropout(0.3))
         self.part = nn.Linear(256, len(PARTS))
         self.cat = nn.Linear(256, len(CATS))
+        self.side = nn.Linear(256, 2)                                # 打った人は 0=左 1=右（左右を知らない動画のため）
 
     def forward(self, x):                                            # (B, T, 3, H, W)
         B, T = x.shape[:2]
         f = self.body(x.flatten(0, 1)).view(B, T * 512)
         h = self.mix(f)
-        return self.part(h), self.cat(h)
+        return self.part(h), self.cat(h), self.side(h)
 
 
 def batches(data, n, train, balance=True):
@@ -164,11 +165,23 @@ def batches(data, n, train, balance=True):
 
 
 @torch.no_grad()
+def side_acc(net, data, bs=16):
+    net.eval(); ok = n = 0
+    for i in range(0, len(data), bs):
+        for m in (False, True):
+            chunk = data[i:i + bs]
+            _, _, ls = net(to_tensor([frames_of(c, False, m) for c in chunk]))
+            ok += int((ls.argmax(1) == int(m)).sum()); n += len(chunk)
+    net.train()
+    return ok / max(1, n)
+
+
+@torch.no_grad()
 def predict(net, data, bs=16):
     net.eval(); P, C = [], []
     for i in range(0, len(data), bs):
         chunk = data[i:i + bs]
-        lp, lc = net(to_tensor([frames_of(c, False) for c in chunk]))
+        lp, lc, _ = net(to_tensor([frames_of(c, False) for c in chunk]))
         P += lp.argmax(1).tolist(); C += lc.argmax(1).tolist()
     net.train()
     return P, C
@@ -197,14 +210,18 @@ def train(cg, real, tests, steps, out):
     for step in range(1, steps + 1):
         src = real if real and random.random() < 0.5 else cg          # 本物があれば半分は本物から
         pick, x = batches(src, bs, True)
-        lp, lc = net(x)
+        lp, lc, _ = net(x)
         yp = torch.tensor([c['part'] for c in pick], device=dev); yc = torch.tensor([c['cat'] for c in pick], device=dev)
         loss = F.cross_entropy(lp, yp, label_smoothing=0.05) + 0.5 * F.cross_entropy(lc, yc, label_smoothing=0.05)
+        # 打った人の左右: 半分を左右反転して、どちらが打ったかを当てる
+        pk = random.sample(src, min(bs // 2, len(src))); mir = [random.random() < 0.5 for _ in pk]
+        _, _, ls = net(to_tensor([frames_of(c, True, m) for c, m in zip(pk, mir)]))
+        loss = loss + 0.5 * F.cross_entropy(ls, torch.tensor([int(m) for m in mir], device=dev))
         opt.zero_grad(); loss.backward(); opt.step(); sched.step()
         if step % 200 == 0 or step == steps:
             print('step %d/%d loss %.3f（%.0f秒）' % (step, steps, loss.item(), time.time() - t0), flush=True)
             for name, d in tests.items():
-                if d: report(name, d, *predict(net, d))
+                if d: report(name, d, *predict(net, d)); print('     打った人の左右 %d%%' % round(100 * side_acc(net, d)))
     torch.save({'state': net.state_dict(), 'USE': USE, 'SIZE': SIZE, 'PARTS': PARTS, 'CATS': CATS}, out)
     print('保存:', out)
     return net
@@ -236,7 +253,7 @@ def main():
         ck = torch.load(arg('--model'), map_location='cpu', weights_only=True)
         net = WazaNet().to(dev); net.load_state_dict(ck['state'])
         data = load(arg('--data'))
-        report('採点', data, *predict(net, data))
+        report('採点', data, *predict(net, data)); print('  打った人の左右 %d%%' % round(100 * side_acc(net, data)))
 
 
 if __name__ == '__main__':
