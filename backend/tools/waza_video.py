@@ -6,6 +6,9 @@
     python waza_video.py <動画> --model waza_net.pt --times 7.45:R,17.85:L               打った時刻:打った人の側（L/R）
     python waza_video.py <動画> --model waza_net.pt --times 7.45,17.85                   側はモデルが決める（知らない選手）
     --auto-side を付けると、正解の json に側があってもモデルに決めさせる（採点用）
+    python waza_video.py <動画> --model waza_net.pt --scan [--labels …] [--thr 0.5]
+        打突の時刻も知らないとき: 0.1秒ごとに「打突か・どの部位か」を見て、打突らしさの山を打突とする。
+        --labels があれば、見つけた打突を正解（±0.3秒）と比べて 見逃し・まちがい・部位 を採点する
 
 骨格検出は ultralytics の YOLO pose（--pose に重みかフォルダ。既定 yolov8x-pose.pt）。
 """
@@ -38,12 +41,81 @@ def two_players(people, W, H):
 AUTO_SIDE = '--auto-side' in sys.argv
 
 
+def side_and_part(net, raw_list):
+    """二人を囲んだ4コマ（反転なし）の束 → [(打突らしさ, 側, 部位の確率, 分類)]"""
+    out = []
+    with torch.no_grad():
+        for i in range(0, len(raw_list), 32):
+            ch = raw_list[i:i + 32]
+            a = net(WN.to_tensor(ch))
+            b = net(WN.to_tensor([[cv2.flip(f, 1) for f in fs] for fs in ch]))
+            for j in range(len(ch)):
+                sa, sb = a[2][j].softmax(0), b[2][j].softmax(0)
+                side = 'R' if (sa[1] + sb[0]) > (sa[0] + sb[1]) else 'L'
+                lp, lc = (b if side == 'R' else a)[0][j].softmax(0), (b if side == 'R' else a)[1][j]
+                pn = (a[0][j].softmax(0) + b[0][j].softmax(0)) / 2
+                out.append((1 - pn[WN.PARTS.index('none')].item(), side, lp, WN.CATS[lc.argmax().item()]))
+    return out
+
+
+def scan(video, net, pose):
+    """動画を 10コマ/秒で読み、二人の枠を取り、0.1秒ごとの窓で打突らしさと部位を出す"""
+    cap = cv2.VideoCapture(video); vfps = cap.get(cv2.CAP_PROP_FPS) or 30
+    W, H = cap.get(3), cap.get(4)
+    step = max(1, round(vfps / 10)); small_w = 320; k0 = small_w / W
+    frames, boxes, i = [], [], 0
+    while True:
+        ok, im = cap.read()
+        if not ok: break
+        if i % step == 0:
+            r = pose(im, verbose=False, conf=0.25, imgsz=(384, 640))[0]
+            boxes.append(two_players(r.boxes.xyxy.tolist(), W, H))
+            frames.append(cv2.resize(im, (small_w, int(H * k0)), interpolation=cv2.INTER_AREA))
+        i += 1
+    fps = vfps / step
+    sh, sw = frames[0].shape[:2]
+    idx = [int(round(o * fps)) for o in OFFSETS]
+    ts, raws = [], []
+    for c in range(-idx[0], len(frames) - idx[-1]):
+        bx = [{'attacker': boxes[c + d][0], 'opponent': boxes[c + d][1]} for d in idx if len(boxes[c + d]) == 2]
+        if len(bx) < 3: continue
+        x0, y0, x1, y1 = WN.crop_box(dict(boxes=bx), sw, sh)
+        k = WN.SIZE / max(1.0, x1 - x0)
+        M = np.float32([[k, 0, -x0 * k], [0, k, -y0 * k]])
+        raws.append([cv2.warpAffine(frames[c + idx[j]], M, (WN.SIZE, WN.SIZE), flags=cv2.INTER_AREA) for j in WN.USE])
+        ts.append(c / fps)
+    res = side_and_part(net, raws)
+    thr = float(arg('--thr', '0.5'))
+    found = []
+    for n, (t, r) in enumerate(zip(ts, res)):
+        near = [res[m][0] for m in range(len(ts)) if abs(ts[m] - t) <= 0.4]
+        if r[0] >= thr and r[0] >= max(near):
+            found.append(dict(t=round(t, 2), score=round(r[0], 2), side=r[1], part=WN.PARTS[r[2][:4].argmax().item()], cat=r[3]))
+    for f in found:
+        print('%7.2f秒 打突らしさ %3.0f%%  %s が打った  %s  %s' % (f['t'], 100 * f['score'], '左' if f['side'] == 'L' else '右', WN.JP[f['part']], WN.JP[f['cat']]))
+    if arg('--labels'):
+        L = json.load(open(arg('--labels'), encoding='utf-8'))
+        marks = L['marks']; used = set(); tp = okp = oks = 0
+        for f in found:
+            m = min((m for m in range(len(marks)) if m not in used), key=lambda m: abs(marks[m]['t'] - f['t']), default=None)
+            if m is not None and abs(marks[m]['t'] - f['t']) <= 0.3:
+                used.add(m); tp += 1
+                okp += PART.get(marks[m].get('tech')) == f['part']; oks += marks[m].get('side') == f['side']
+        print('正解 %d本  見つけた %d本  当たり %d本  見逃し %d%%  まちがい %d%%  部位 %d%%（当たりのうち）  打った人の左右 %d%%' % (
+            len(marks), len(found), tp, round(100 * (1 - tp / max(1, len(marks)))), round(100 * (1 - tp / max(1, len(found)))),
+            round(100 * okp / max(1, tp)), round(100 * oks / max(1, tp))))
+    if arg('--out'):
+        json.dump(found, open(arg('--out'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+
+
 def main():
     from ultralytics import YOLO
     video = sys.argv[1]
     ck = torch.load(arg('--model'), map_location='cpu', weights_only=True)
     net = WN.WazaNet().to(WN.dev); net.load_state_dict(ck['state']); net.eval()
     pose = YOLO(arg('--pose', 'yolov8x-pose.pt'), task='pose')
+    if '--scan' in sys.argv:
+        return scan(video, net, pose)
     if arg('--labels'):
         L = json.load(open(arg('--labels'), encoding='utf-8'))
         marks = [m for m in L['marks'] if PART.get(m.get('tech'))]
@@ -80,10 +152,10 @@ def main():
         with torch.no_grad():
             lp, lc, _ = net(WN.to_tensor([frames]))
         p, q = lp.softmax(1)[0], lc.argmax(1).item()
-        part = WN.PARTS[p.argmax().item()]
+        part = WN.PARTS[p[:4].argmax().item()]                       # 時刻は分かっているので「打突なし」は選ばない
         truth = PART.get(m.get('tech'))
-        rows.append(dict(t=m['t'], side=side, side_truth=m.get('side'), part=part, conf=round(p.max().item(), 2), cat=WN.CATS[q], truth=truth, truth_cat=m.get('cat')))
-        print('%7.2f秒 %s%s 答え %-3s(%.0f%%) %-4s  %s' % (m['t'], side, '?' if guessed else ' ', WN.JP[part], 100 * p.max().item(), WN.JP[WN.CATS[q]],
+        rows.append(dict(t=m['t'], side=side, side_truth=m.get('side'), part=part, conf=round(p[:4].max().item(), 2), cat=WN.CATS[q], truth=truth, truth_cat=m.get('cat')))
+        print('%7.2f秒 %s%s 答え %-3s(%.0f%%) %-4s  %s' % (m['t'], side, '?' if guessed else ' ', WN.JP[part], 100 * p[:4].max().item(), WN.JP[WN.CATS[q]],
                                                     ('正解 ' + WN.JP[truth] + (' ○' if truth == part else ' ×')) if truth else ''))
     scored = [r for r in rows if r['truth']]
     if scored:

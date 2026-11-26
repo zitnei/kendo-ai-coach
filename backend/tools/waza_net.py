@@ -25,9 +25,9 @@ import torch.nn.functional as F
 import torchvision
 
 sys.stdout.reconfigure(encoding='utf-8')
-PARTS = ['men', 'kote', 'dou', 'tsuki']
+PARTS = ['men', 'kote', 'dou', 'tsuki', 'none']      # none = 打突ではない場面（打突を見つけるため）
 CATS = ['shikake', 'oji', 'hiki']
-JP = {'men': '面', 'kote': '小手', 'dou': '胴', 'tsuki': '突き', 'shikake': '仕掛け', 'oji': '応じ', 'hiki': '引き'}
+JP = {'men': '面', 'kote': '小手', 'dou': '胴', 'tsuki': '突き', 'none': '打突なし', 'shikake': '仕掛け', 'oji': '応じ', 'hiki': '引き'}
 USE = [1, 3, 5, 6]          # 使うコマ（OFFSETS の番号）
 SIZE = int(os.environ.get('WAZA_SIZE', '128'))
 dev = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -166,6 +166,7 @@ def batches(data, n, train, balance=True):
 
 @torch.no_grad()
 def side_acc(net, data, bs=16):
+    data = [c for c in data if c['part'] != PARTS.index('none')]
     net.eval(); ok = n = 0
     for i in range(0, len(data), bs):
         for m in (False, True):
@@ -191,7 +192,14 @@ def report(title, data, P, C):
     n = len(data)
     if not n: return
     ok = sum(p == c['part'] for p, c in zip(P, data))
-    okc = sum(q == c['cat'] for q, c in zip(C, data))
+    NONE = PARTS.index('none')
+    hits = [(q, c) for q, c in zip(C, data) if c['part'] != NONE]
+    okc = sum(q == c['cat'] for q, c in hits) * n / max(1, len(hits))
+    tp = sum(1 for p, c in zip(P, data) if p != NONE and c['part'] != NONE)
+    fp = sum(1 for p, c in zip(P, data) if p != NONE and c['part'] == NONE)
+    fn = sum(1 for p, c in zip(P, data) if p == NONE and c['part'] != NONE)
+    if any(c['part'] == NONE for c in data):
+        print('  %s: 打突を見つける  見逃し %d%%  まちがい %d%%' % (title, round(100 * fn / max(1, tp + fn)), round(100 * fp / max(1, tp + fp))))
     print('  %s: 部位 %d%%（%d/%d）  分類 %d%%' % (title, round(100 * ok / n), ok, n, round(100 * okc / n)))
     present = sorted({c['part'] for c in data} | set(P))
     print('     正解＼答え ' + ''.join('%6s' % JP[PARTS[p]] for p in present))
@@ -212,9 +220,12 @@ def train(cg, real, tests, steps, out):
         pick, x = batches(src, bs, True)
         lp, lc, _ = net(x)
         yp = torch.tensor([c['part'] for c in pick], device=dev); yc = torch.tensor([c['cat'] for c in pick], device=dev)
-        loss = F.cross_entropy(lp, yp, label_smoothing=0.05) + 0.5 * F.cross_entropy(lc, yc, label_smoothing=0.05)
-        # 打った人の左右: 半分を左右反転して、どちらが打ったかを当てる
-        pk = random.sample(src, min(bs // 2, len(src))); mir = [random.random() < 0.5 for _ in pk]
+        hit = yp != PARTS.index('none')                             # 打突ではない場面には分類の答えが無い
+        loss = F.cross_entropy(lp, yp, label_smoothing=0.05)
+        if hit.any(): loss = loss + 0.5 * F.cross_entropy(lc[hit], yc[hit], label_smoothing=0.05)
+        # 打った人の左右: 半分を左右反転して、どちらが打ったかを当てる（打突だけ）
+        strikes = [c for c in src if c['part'] != PARTS.index('none')]
+        pk = random.sample(strikes, min(bs // 2, len(strikes))); mir = [random.random() < 0.5 for _ in pk]
         _, _, ls = net(to_tensor([frames_of(c, True, m) for c, m in zip(pk, mir)]))
         loss = loss + 0.5 * F.cross_entropy(ls, torch.tensor([int(m) for m in mir], device=dev))
         opt.zero_grad(); loss.backward(); opt.step(); sched.step()
@@ -230,7 +241,7 @@ def train(cg, real, tests, steps, out):
 def main():
     cmd = sys.argv[1]
     if cmd == 'train':
-        cg = load(arg('--cg')) if arg('--cg') else []
+        cg = sum((load(f) for f in arg('--cg').split(',')), []) if arg('--cg') else []   # フォルダはカンマで複数
         random.seed(1); random.shuffle(cg)
         ht = set((arg('--hold-tech') or '').split(',')) - {''}
         if ht:                                                       # 技（動き）ごと学びに使わない＝見たことのない動き

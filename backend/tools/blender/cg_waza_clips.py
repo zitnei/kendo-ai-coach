@@ -8,6 +8,7 @@
     コマごとの二人の枠（画面の割合 x0,y0,x1,y1）、当たった瞬間のコマ番号。
 画質の荒さ（縮小・圧縮）は、学習のときに毎回変えて足す（描き直さなくてよいように）。
 
+    CG_NEG=4 python cg_waza_clips.py <出力> …   打突ではない場面（見つける学習の「打突ではない」側）
     CG_BLEND=<作った打突の.blend> python cg_waza_clips.py <出力フォルダ> [1本の打突を描く回数=2] [始めの番号=0]
 """
 import json
@@ -27,6 +28,7 @@ argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [a for a in 
 OUT = argv[0] if argv else os.path.join(HERE, 'cg_waza_clips')
 REPEAT = int(argv[1]) if len(argv) > 1 else 2
 START = int(argv[2]) if len(argv) > 2 else 0
+NEG = int(os.environ.get('CG_NEG', '0'))      # >0: 打突ではない場面を、技の動画1本につきこの数ずつ描く（part='none'）
 sys.argv = [sys.argv[0]]
 import cg_shinai_data as CG  # noqa: E402
 import cg_kihon_video as CV  # noqa: E402
@@ -100,7 +102,7 @@ def box_of(sc, cam, F):
 
 def cat_of(seg, st):
     """仕掛け・応じ・引き（動画の技の名前と、打った人から）"""
-    if st['role'] != 'kakarite': return 'shikake'
+    if st['role'] != 'kakarite' or st['part'] == 'none': return 'shikake'
     if '引き' in seg['name'] and st['part'].startswith('dou'): return 'hiki'
     if any(k in seg['name'] for k in ('抜き', 'すり上げ', '返し', '打ち落とし')): return 'oji'
     return 'shikake'
@@ -115,9 +117,19 @@ def main():
     sc.render.image_settings.quality = 90
     sc.cycles.samples = 4
     ranges = CV.strike_list(sc)
+    fps_src = sc.render.fps / sc.render.fps_base
     # 動画の技そのまま: 掛かり手・元立ちの打突を全部（打った人を答えにする）
     items = [(seg, st) for seg in ranges for st in seg['strikes']]
-    fps_src = sc.render.fps / sc.render.fps_base
+    if NEG:
+        # 打突ではない場面: 構え・攻め・振りかぶり・つばぜり・打った後など。どの打突からも 0.35秒以上はなれた時刻
+        rng = random.Random(START + 99)
+        items = []
+        for seg in ranges:
+            hits = [s['frame'] for s in seg['strikes']]
+            cand = [f for f in range(seg['start'] + 20, seg['end'] - 10) if all(abs(f - h) > 0.35 * fps_src for h in hits)]
+            for _ in range(NEG):
+                f = rng.choice(cand)
+                items.append((seg, dict(frame=f, part='none', role=rng.choice(['kakarite', 'motodachi']))))
     n = 0
     for rep in range(REPEAT):
         for ri, (seg, st) in enumerate(items):
