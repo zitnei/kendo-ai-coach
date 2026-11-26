@@ -31,7 +31,7 @@ ok(j.top === 'do' || j.top === 'kote', `胴の横で止まる → 胴か小手�
 j = m.judgePart(mk(swing({ x: 0.55, y: 0.85 })), 10, 0, 3);
 ok(j.status === 'unknown' && j.unknownReason === 'far' && j.top === null, 'どの的からも遠い → 不明（理由: 遠い）。無理に割り当てない');
 j = m.judgePart(mk([null, null, null, null, null, null, null]), 10, 0, 3);
-ok(j.status === 'unknown' && j.unknownReason === 'no_shinai' && j.shinaiConfidence === 0, '竹刀の先が無い → 不明（理由: 竹刀の先が取れていない）');
+ok(j.status === 'unknown' && j.unknownReason === 'shinai_off' && j.shinaiConfidence === 0, '竹刀の先が無い → 不明（理由: 竹刀を見つける機能が動いていない）');
 j = m.judgePart(mk([null, null, null, { x: 0.7, y: 0.24 }, null, null, null]), 10, 0, 3);
 ok(j.status === 'unknown' && j.unknownReason === 'few_shinai', '竹刀の先が1コマだけ → 不明（1コマでは決めない）');
 j = m.judgePart(mk(swing({ x: 0.70, y: 0.24 }), { noDef: true }), 10, 0, 3);
@@ -46,6 +46,6 @@ ok(j.attacker === 0 && j.defender === 1 && typeof j.t === 'number' && Array.isAr
 // analyzeMatch: 竹刀が無い骨格では、打突は出ても tech は null・理由つき
 const fr = []; for (let i = 0; i < 40; i++) { const a = me(), b = def(); const up = i >= 18 && i <= 20 ? 0.18 : 0.42; a.left_wrist.y = up; a.right_wrist.y = up; if (i === 21) { a.left_wrist.y = 0.3; a.right_wrist.y = 0.3; } fr.push({ poses: [a, b] }); }
 const r = m.analyzeMatch(fr, 10, 0);
-ok(r.strikes.length >= 1 && r.strikes.every((s) => s.tech === null && s.part?.unknownReason === 'no_shinai'), `竹刀なしの打突は 部位不明・理由つき（${r.strikes.length}本）`);
+ok(r.strikes.length >= 1 && r.strikes.every((s) => s.tech === null && s.part?.unknownReason === 'shinai_off'), `竹刀なしの打突は 部位不明・理由つき（${r.strikes.length}本）`);
 ok(r.bySimple.unknown === r.strikes.length && r.bySimple.do === 0, '拳の高さだけで「胴」とはしない');
 console.log(bad ? `\n${bad} 件 NG` : '\nすべて ok'); process.exit(bad ? 1 : 0);

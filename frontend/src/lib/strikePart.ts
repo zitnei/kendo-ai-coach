@@ -20,6 +20,7 @@ export const PART_JP: Record<Part, string> = { men: '面', kote: '小手', do: '
 
 export type PartStatus = 'confirmed' | 'estimated' | 'unknown';
 export type UnknownReason =
+  | 'shinai_off'       // 動画全体で竹刀の情報が無い（サーバーで竹刀を見つける機能が止めてある）
   | 'no_shinai'        // 竹刀の先が1コマも取れていない
   | 'few_shinai'       // 取れたコマが少なすぎる
   | 'no_defender'      // 相手の骨格が無い
@@ -29,6 +30,7 @@ export type UnknownReason =
   | 'tracking_jump';   // 追跡が別人に乗り換えた前後
 
 export const REASON_JP: Record<UnknownReason, string> = {
+  shinai_off: '竹刀を見つける機能が、いまは止めてある（まだ精度が低く、まちがった竹刀を描かないため）。この動画では竹刀の情報が1コマも無い',
   no_shinai: '竹刀の先が取れていない',
   few_shinai: '竹刀の先が取れたコマが少ない',
   no_defender: '相手の骨格が取れていない',
@@ -144,6 +146,17 @@ function decide(base: Omit<PartJudgement, 'status' | 'top' | 'second' | 'unknown
   return { ...base, status: 'estimated', top: a, second, unknownReason: why, unknownReasonText: REASON_JP[why] };
 }
 
+const anyShinai = new WeakMap<Frame[], boolean>();
+/** 動画のどこかに竹刀の情報があるか（無ければ、竹刀を見つける処理そのものが動いていない） */
+function hasAnyShinai(frames: Frame[]): boolean {
+  let v = anyShinai.get(frames);
+  if (v === undefined) {
+    v = frames.some((fr) => !!shinaiOf(fr, 0) || !!shinaiOf(fr, 1));
+    anyShinai.set(frames, v);
+  }
+  return v;
+}
+
 /**
  * 打突1本の部位を判定する。frame は打突候補のコマ。
  * jumped: 追跡が乗り換えた前後なら true（判定しない）。
@@ -221,7 +234,7 @@ export function judgePart(
     return decide({ ...base, scores: sc, source: 'image' });
   }
 
-  if (tipN === 0) return unknown(base, 'no_shinai');
+  if (tipN === 0) return unknown(base, hasAnyShinai(frames) ? 'no_shinai' : 'shinai_off');
   if (defN === 0) return unknown(base, 'no_defender');
   if (zoneN === 0) return unknown(base, 'defender_parts');
   if (tipN < PART_TUNING.minTipFrames) return unknown(base, 'few_shinai', `（${tipN}コマ）`);
