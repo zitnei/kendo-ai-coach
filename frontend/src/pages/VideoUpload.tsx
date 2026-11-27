@@ -34,7 +34,7 @@ import { SCIENCE_REFS } from '@/lib/kendoScience';
 const TECH_LABELS = { men: '面', kote: '小手', do: '胴', tsuki: '突き' };
 import { createAnalysis, putAnalysisMedia } from '@/lib/store';
 import { useAuth } from '@/lib/AuthContext';
-import PlayerConfirmDialog from '@/components/kendo/PlayerConfirmDialog';
+import { useAnalysisJob, updateJob, runAnalysisJob, askConfirm, clearJobResult } from '@/lib/analysisJob';
 import type { ReidInfo } from '@/lib/poseBackend';
 import type { Frame } from '@/lib/types';
 import kendokaRight from '@/assets/kendoka-right.webp';
@@ -70,8 +70,11 @@ export default function VideoUpload() {
   const [pickConsent, setPickConsent] = useState(false);
   const [technique, setTechnique] = useState('none');
   const [ageCategory, setAgeCategory] = useState('adult');
-  const [analyzing, setAnalyzing] = useState(false);
-  const [analyzeStatus, setAnalyzeStatus] = useState('');
+  // 分析の状態はページの外（lib/analysisJob.ts）に置く。別のページへ移っても裏で続き、戻ってきても続きが見える
+  const job = useAnalysisJob();
+  const analyzing = job.running;
+  const analyzeStatus = job.status;
+  const setAnalyzeStatus = (status: string) => updateJob({ status });
   // メンタル12要素は映像から測れないので、フォームで答えていただいた値を使う。
   // 無ければ「判定不能」として出す（それらしい点数を出さない）。
   const [mental, setMental] = useState<Mental12Answer | null>(() => loadMental12());
@@ -223,14 +226,12 @@ export default function VideoUpload() {
   const clearTargets = (id) => setTargets((prev) => ({ ...prev, [id]: [] }));
 
   // 「この2人で合っていますか？」の確かめ（サーバーが選手を選んだときだけ出す）
-  const [confirm, setConfirm] = useState<{ url: string; title: string; reid: ReidInfo; resolve: (f: any[] | null, self: 0 | 1 | null) => void } | null>(null);
+  // 選手の確認は、どのページにいても出せるよう入れ物で待つ（画面は BackgroundJobBar が出す）
   /** 骨格に AI が選んだ2人の情報があれば確かめてもらい、選び直したら新しい骨格を返す */
   const confirmPlayers = async (video, frames) => {
     const reid = (frames as any)?.reid as ReidInfo | undefined;
     if (!reid || (frames as any).reidConfirmed || !reid.candidates?.length) return frames;
-    const [picked, self] = await new Promise<[any[] | null, 0 | 1 | null]>((resolve) =>
-      setConfirm({ url: video.url, title: video.title, reid, resolve: (f, s) => resolve([f, s]) }));
-    setConfirm(null);
+    const [picked, self] = await askConfirm({ url: video.url, title: video.title, reid });
     const out = picked || frames;
     (out as any).reidConfirmed = true;
     (out as any).selfRole = self;     // 自分はどちらか（八段のお手本と比べる人）
@@ -251,8 +252,9 @@ export default function VideoUpload() {
       toast({ title: '動画を追加してください', variant: 'destructive' });
       return;
     }
-    setAnalyzing(true);
+    if (job.running) return;
     try {
+     await runAnalysisJob(async () => {
       let lastId: string | null = null;
       for (let i = 0; i < videos.length; i++) {
         const video = videos[i];
@@ -372,13 +374,17 @@ export default function VideoUpload() {
       }
 
       toast({ title: `${videos.length}件の分析が完了しました` });
-      navigate(lastId ? `/analysis/${lastId}` : '/analyses');
+      // まだこのページを見ていれば結果へ進む。別のページにいれば、画面の下の帯に「結果を見る」を出す
+      if (window.location.pathname.startsWith('/upload')) {
+        clearJobResult();
+        navigate(lastId ? `/analysis/${lastId}` : '/analyses');
+      }
+      return { lastId, count: videos.length };
+     });
     } catch (err) {
       console.error(err);
       toast({ title: '分析に失敗しました', description: err.message, variant: 'destructive' });
     }
-    setAnalyzing(false);
-    setAnalyzeStatus('');
   };
 
   const mobileStep = analyzing ? 3 : videos.length > 0 ? 2 : 1;
@@ -530,7 +536,6 @@ export default function VideoUpload() {
   }
 
   return (<>
-    {confirm && <PlayerConfirmDialog videoUrl={confirm.url} title={confirm.title} reid={confirm.reid} onDone={confirm.resolve} />}
     {usePhoneLayout && <div className="phone-mobile-only mx-auto max-w-md space-y-5 md:hidden">
       <div>{stepper}{shinTaiStatus}</div>
       <div className="flex items-start justify-between px-1">

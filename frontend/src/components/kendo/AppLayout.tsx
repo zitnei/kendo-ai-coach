@@ -1,6 +1,7 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
+import BackgroundJobBar from '@/components/kendo/BackgroundJobBar';
 import { useAuth } from '@/lib/AuthContext';
 import { ROLE_LABEL } from '@/lib/api';
 import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, ClipboardList, ShieldCheck, House, BookOpen, ArrowLeft, MoreHorizontal, X, Settings } from 'lucide-react';
@@ -178,6 +179,7 @@ export default function AppLayout() {
           </Suspense>
         </div>
       </main>
+      <BackgroundJobBar />
 
       {createPortal(<><nav aria-label="メインメニュー" className="mobile-tab-bar fixed inset-x-0 bottom-0 z-[100] grid grid-cols-5 border-t border-stone-200 bg-white/95 px-1 pb-[var(--mobile-safe-bottom)] shadow-[0_-4px_18px_rgba(0,0,0,0.08)] backdrop-blur-md md:hidden">
         {mobileMainItems.map((item) => {
