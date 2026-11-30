@@ -21,6 +21,7 @@ function doPost(e) {
     var d = JSON.parse(e.postData.contents);
     var token = PropertiesService.getScriptProperties().getProperty('TOKEN');
     if (!token || d.token !== token) return out({ ok: false, error: '合言葉が違います' });
+    if (d.kind === 'backup') return out(saveBackup(d));
     var name = String(d.player || '').replace(/[\\/:*?"<>|]/g, '').slice(0, 60);
     if (!name) return out({ ok: false, error: '選手の名前がありません' });
     var ss = sheetFor(name, String(d.playerId || ''));
@@ -30,6 +31,29 @@ function doPost(e) {
   } catch (err) {
     return out({ ok: false, error: String(err) });
   }
+}
+
+/**
+ * サーバーの毎日のバックアップ（データベースを gzip したもの）を、個人データの中の「サーバーのバックアップ」に置く。
+ * サーバー（KAGOYA）が壊れてもデータが残るようにするため。新しい30日分を残し、古いものはゴミ箱へ（30日は戻せる）。
+ */
+var BACKUP_FOLDER = 'サーバーのバックアップ';
+var BACKUP_KEEP = 30;
+function saveBackup(d) {
+  var name = String(d.name || '').replace(/[^A-Za-z0-9_.-]/g, '');
+  if (!/^app-\d{8}\.db\.gz$/.test(name)) return { ok: false, error: 'ファイル名が正しくありません' };
+  var parent = DriveApp.getFolderById(FOLDER_ID);
+  var it = parent.getFoldersByName(BACKUP_FOLDER);
+  var folder = it.hasNext() ? it.next() : parent.createFolder(BACKUP_FOLDER);
+  var same = folder.getFilesByName(name);
+  while (same.hasNext()) same.next().setTrashed(true);       // 同じ日のものは置き換える
+  var blob = Utilities.newBlob(Utilities.base64Decode(String(d.data || '')), 'application/gzip', name);
+  var f = folder.createFile(blob);
+  var files = [], all = folder.getFiles();
+  while (all.hasNext()) { var x = all.next(); if (/^app-\d{8}\.db\.gz$/.test(x.getName())) files.push(x); }
+  files.sort(function (a, b) { return a.getName() < b.getName() ? 1 : -1; });
+  for (var i = BACKUP_KEEP; i < files.length; i++) files[i].setTrashed(true);
+  return { ok: true, name: name, size: f.getSize(), kept: Math.min(files.length, BACKUP_KEEP) };
 }
 
 function out(o) {

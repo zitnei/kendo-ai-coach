@@ -13,7 +13,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $url = (Read-Host 'Apps Script のウェブアプリの URL（https://script.google.com/macros/s/.../exec）').Trim()
-if ($url -notmatch '^https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec$') { Write-Host 'URL の形が正しくありません（最後が /exec のもの）' -ForegroundColor Red; exit 1 }
+if ($url -notmatch '^https://script\.google\.com/(a/macros/[A-Za-z0-9.-]+|macros)/s/[A-Za-z0-9_-]+/exec$') { Write-Host 'URL の形が正しくありません（最後が /exec のもの）' -ForegroundColor Red; exit 1 }
 
 # 合言葉（48文字のランダムな英数字）
 $bytes = New-Object byte[] 36; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
