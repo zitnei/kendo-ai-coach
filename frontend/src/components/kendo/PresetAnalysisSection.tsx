@@ -26,11 +26,12 @@ export default function PresetAnalysisSection({ onDone }: { onDone?: () => void 
       const file = new File([blob], `${preset.name}.mp4`, { type: 'video/mp4' });
       const url = URL.createObjectURL(blob);
 
+      let where = '';
       const frames = await extractPose({
         file,
         url,
-        onStage: (s: string) => setStatus(s === 'server' ? 'サーバーで解析中...' : s === 'model' ? 'AIモデル読込中...' : '骨格抽出中...'),
-        onProgress: (p: number) => setStatus(`骨格抽出中... ${p}%`),
+        onStage: (s: string) => { where = s === 'server' ? 'サーバーで' : 'ブラウザで'; setStatus(s === 'model' ? 'ブラウザでAIモデル読込中...' : `${where}骨格抽出中...`); },
+        onProgress: (p: number) => setStatus(`${where}骨格抽出中... ${p}%`),
       });
       setStatus('心技体を分析中...');
       const result = analyzeSkeleton(frames, { ageCategory: preset.ageCategory });

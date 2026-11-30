@@ -258,18 +258,24 @@ export default function VideoUpload() {
       let lastId: string | null = null;
       for (let i = 0; i < videos.length; i++) {
         const video = videos[i];
-        setAnalyzeStatus(`(${i + 1}/${videos.length}) ${video.title} を解析中...`);
+        setAnalyzeStatus(`${videos.length > 1 ? `(${i + 1}/${videos.length}) ` : ''}${video.title} を解析中...`);
 
         // 骨格が未抽出なら自動で抽出
         let frames = skeletonData[video.id];
         if (!frames) {
           const tg = targets[video.id];
+          // 動画が2本以上のときだけ「(1/3)」のように何本目かを出す。骨格はサーバーかブラウザのどちらで取っているかも出す
+          const head = videos.length > 1 ? `(${i + 1}/${videos.length}) ` : '';
+          let where: 'サーバーで' | 'ブラウザで' | '' = '';
           frames = await extractPose({
             file: video.file,
             url: video.url,
             targets: tg && tg.length ? tg : null,
-            onStage: (s) => setAnalyzeStatus(`(${i + 1}/${videos.length}) ${s === 'server' ? 'サーバーで解析中' : s === 'model' ? 'モデル読込中' : '骨格抽出中'}...`),
-            onProgress: (p) => setAnalyzeStatus(`(${i + 1}/${videos.length}) 骨格抽出中... ${p}%`),
+            onStage: (s) => {
+              where = s === 'server' ? 'サーバーで' : 'ブラウザで';
+              setAnalyzeStatus(`${head}${s === 'model' ? 'ブラウザでモデル読込中' : `${where}骨格抽出中`}...`);
+            },
+            onProgress: (p) => setAnalyzeStatus(`${head}${where}骨格抽出中... ${p}%`),
           });
           setSkeletonData((prev) => ({ ...prev, [video.id]: frames }));
           if ((frames as any).truncated) {
@@ -283,7 +289,7 @@ export default function VideoUpload() {
 
         // AI が選んだ2人を確かめてもらう（違えば選び直して追い直す）
         if ((frames as any)?.reid && !(frames as any).reidConfirmed) {
-          setAnalyzeStatus(`(${i + 1}/${videos.length}) 選手の確認を待っています…`);
+          setAnalyzeStatus(`${videos.length > 1 ? `(${i + 1}/${videos.length}) ` : ''}選手の確認を待っています…`);
           frames = await confirmPlayers(video, frames);
           setSkeletonData((prev) => ({ ...prev, [video.id]: frames }));
         }
