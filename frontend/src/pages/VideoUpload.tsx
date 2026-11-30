@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
-import PoseExtractor from '@/components/kendo/PoseExtractor';
 import PoseModelSelector from '@/components/kendo/PoseModelSelector';
 import MentalCheckCard from '@/components/kendo/MentalCheckCard';
 import FitnessTestCard from '@/components/kendo/FitnessTestCard';
@@ -236,10 +235,6 @@ export default function VideoUpload() {
     (out as any).reidConfirmed = true;
     (out as any).selfRole = self;     // 自分はどちらか（八段のお手本と比べる人）
     return out;
-  };
-
-  const handleSkeletonExtracted = (id, frames) => {
-    setSkeletonData((prev) => ({ ...prev, [id]: frames }));
   };
 
   const startAnalysis = async (mentalOverride?: Mental12Answer | null) => {
@@ -700,15 +695,10 @@ export default function VideoUpload() {
                     )}
                   </p>
                   <PlayerPickPanel mode={pickMode} consent={pickConsent} onMode={setPickMode} onConsent={setPickConsent} disabled={analyzing} />
-                  <div className="flex items-center justify-between gap-2 px-1">
-                    <PoseExtractor
-                      videoUrl={video.url}
-                      file={video.file}
-                      targets={picked}
-                      onComplete={(data) => handleSkeletonExtracted(video.id, data)}
-                      buttonLabel={skeletonData[video.id] ? '骨格を再抽出' : '骨格を抽出'} />
-                    <button onClick={() => removeVideo(video.id)} aria-label={`${video.title}を削除`} className="grid h-11 w-11 place-items-center text-stone-400 hover:text-red-500">
-                      <X className="h-3.5 w-3.5" />
+                  {/* 骨格の抽出は「○件を骨格から分析する」でまとめて行う（カードごとのボタンは置かない） */}
+                  <div className="flex items-center justify-end gap-2 px-1">
+                    <button onClick={() => removeVideo(video.id)} aria-label={`${video.title}を削除`} className="flex min-h-11 items-center gap-1 px-2 text-xs text-stone-400 hover:text-red-500">
+                      <X className="h-3.5 w-3.5" />この動画を外す
                     </button>
                   </div>
                 </div>
