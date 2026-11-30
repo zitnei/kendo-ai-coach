@@ -1,0 +1,32 @@
+# サーバー（KAGOYA）が動いているかを10分ごとに確かめる。
+# 3回続けて答えが無いときだけ「失敗」にする（一瞬の混雑で知らせない）。
+# 失敗すると、GitHub がリポジトリの持ち主にメールで知らせる（お金はかからない）。
+name: サーバーの見張り
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: /health に聞く
+        run: |
+          url="https://133-18-141-81.sslip.io/health"
+          for i in 1 2 3; do
+            body=$(curl -fsS --max-time 20 "$url" || true)
+            if echo "$body" | grep -q '"ok":true'; then
+              echo "動いています（$i 回目）"
+              exit 0
+            fi
+            echo "答えがありません（$i 回目）。30秒後にもう一度"
+            sleep 30
+          done
+          echo "::error::サーバー（KAGOYA）が3回続けて答えませんでした: $url"
+          exit 1
