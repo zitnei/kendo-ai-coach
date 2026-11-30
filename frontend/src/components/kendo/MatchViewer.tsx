@@ -12,6 +12,7 @@ import { analyzeMatch, type MatchAnalysis } from '@/lib/matchAnalysis';
 import { soundStrikeFrames, SOUND_STRIKE_RISE_DB } from '@/lib/soundStrikes';
 import { applyMarks, parseMarks, setBy, setMark, addStrike, setAddedPart, removeAdded, countMarks, type StrikeMarks, type MarkedStrike, type UserPart } from '@/lib/strikeMarks';
 import { updateAnalysis } from '@/lib/store';
+import { syncStrikeLabels } from '@/lib/strikeLabelSync';
 import { targetZones, PARTS, PART_JP, type Part } from '@/lib/strikePart';
 import { buildMatchEvents, summarize, fmtTime, CAT_LABEL, CHANCE_LABEL, type MatchEvent, type Mark } from '@/lib/matchEvents';
 import { audioLevels, audioOnsets } from '@/lib/strikeCandidates';
@@ -253,6 +254,8 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
       sdRef.current = text;
       await updateAnalysis(analysis, { score_details: text });
       setMarkMsg(null);
+      // 正解データとしても集める（竹刀と部位の見分け方を学び直す材料。骨格の数字だけで動画は送らない）
+      if (frames) syncStrikeLabels(analysis.id, next, frames, fps);
     } catch { setMarkMsg('印を保存できませんでした。画面には残っていますが、開き直すと消えます。'); }
   };
   const events = useMemo(() => {

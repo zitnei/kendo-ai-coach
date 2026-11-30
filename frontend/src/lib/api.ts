@@ -37,6 +37,14 @@ export const notes = {
   remove: (aid: string, nid: string) => api('DELETE', `/analyses/${aid}/notes/${nid}`),
 };
 
+// 人が決めた打突の部位（正解データ）。試合ビューアの印を分析ごとに丸ごと送る
+export type StrikeLabel = { t: number; part: 'men' | 'kote' | 'do' | 'tsuki' | 'none'; striker: 0 | 1; added: boolean; pose: unknown[] | null };
+export type StrikeLabelSummary = { analyses: number; parts: Record<string, number>; with_pose: number; added: number; goal: Record<string, number> };
+export const strikeLabels = {
+  put: (aid: string, fps: number, labels: StrikeLabel[]) => api<{ ok: boolean; saved: number }>('PUT', `/analyses/${aid}/strike-labels`, { fps, labels }),
+  summary: () => api<StrikeLabelSummary>('GET', '/strike-labels/summary'),
+};
+
 export const ROLE_LABEL: Record<Role, string> = { admin: '管理者', staff: 'スタッフ', parent: '親', child: '子ども（選手）' };
 
 export function getToken(): string | null {

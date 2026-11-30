@@ -142,6 +142,10 @@ def init_db() -> None:
             author_id TEXT, author_name TEXT, author_role TEXT, body TEXT NOT NULL,
             created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
         c.execute("CREATE INDEX IF NOT EXISTS analysis_notes_a ON analysis_notes(analysis_id)")
+        # 人が押して決めた打突の部位（正解データ）。分析ごとに1行（打突の一覧と、前後の骨格の数字。動画は持たない）
+        c.execute("""CREATE TABLE IF NOT EXISTS strike_labels (
+            analysis_id TEXT PRIMARY KEY, player_id TEXT, updated_by TEXT, updated_date TEXT NOT NULL,
+            data TEXT NOT NULL)""")
         # わたしの師匠動画（親・子どもが自分の家族だけのために登録する動画。ほかの家族には見えない）
         c.execute("""CREATE TABLE IF NOT EXISTS my_refs (
             id TEXT PRIMARY KEY, family_id TEXT, created_by TEXT, data TEXT NOT NULL,
@@ -809,7 +813,83 @@ def delete_analysis(aid: str, user: dict = Depends(current_user)):
     with db() as c:
         _get_analysis(c, user, aid)
         c.execute("DELETE FROM analyses WHERE id=?", (aid,))
+        c.execute("DELETE FROM strike_labels WHERE analysis_id=?", (aid,))
     return {"ok": True}
+
+
+# ---- 人が決めた打突の部位（正解データ）----
+# 試合ビューアで部位・「打っていない」・打った選手・見逃した打突を押すと、その分析の印を丸ごと送ってくる。
+# 竹刀と部位の見分け方を学び直すための材料。見てよい分析にだけ書ける。動画は受け取らない（骨格の数字だけ）。
+LABEL_PARTS = ("men", "kote", "do", "tsuki", "none")
+LABEL_MAX = 500
+LABEL_MAX_BYTES = 4_000_000
+
+
+@router.put("/analyses/{aid}/strike-labels")
+async def put_strike_labels(aid: str, request: Request, user: dict = Depends(current_user)):
+    raw = await request.body()
+    if len(raw) > LABEL_MAX_BYTES:
+        raise HTTPException(413, "印の量が多すぎます")
+    b = json.loads(raw or b"{}")
+    labels = b.get("labels") if isinstance(b, dict) else None
+    if not isinstance(labels, list) or len(labels) > LABEL_MAX:
+        raise HTTPException(400, "印の形が正しくありません")
+    clean = []
+    for x in labels:
+        if not isinstance(x, dict) or x.get("part") not in LABEL_PARTS:
+            continue
+        try:
+            t = float(x["t"]); striker = int(x["striker"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if striker not in (0, 1) or not (0 <= t < 36000):
+            continue
+        pose = x.get("pose") if isinstance(x.get("pose"), list) else None
+        clean.append({"t": round(t, 2), "part": x["part"], "striker": striker, "added": bool(x.get("added")),
+                      "pose": pose[:40] if pose else None})
+    fps = b.get("fps") if isinstance(b.get("fps"), (int, float)) else 10
+    with db() as c:
+        r = _get_analysis(c, user, aid)    # 見てよい分析だけ
+        if not clean:
+            c.execute("DELETE FROM strike_labels WHERE analysis_id=?", (aid,))
+        else:
+            c.execute("INSERT INTO strike_labels(analysis_id,player_id,updated_by,updated_date,data) VALUES(?,?,?,?,?) "
+                      "ON CONFLICT(analysis_id) DO UPDATE SET player_id=excluded.player_id, updated_by=excluded.updated_by, "
+                      "updated_date=excluded.updated_date, data=excluded.data",
+                      (aid, r["player_id"], user["id"], now_iso(), json.dumps({"fps": fps, "labels": clean}, ensure_ascii=False)))
+    return {"ok": True, "saved": len(clean)}
+
+
+@router.get("/strike-labels/summary")
+def strike_labels_summary(user: dict = Depends(current_user)):
+    """集まった正解の数（管理者・スタッフ）。学び直しに足りるかの目安も返す"""
+    if user["role"] not in ("admin", "staff"):
+        raise HTTPException(403, "管理者とスタッフだけが見られます")
+    parts = {p: 0 for p in LABEL_PARTS}
+    n_an = with_pose = added = 0
+    with db() as c:
+        for (d,) in c.execute("SELECT data FROM strike_labels"):
+            n_an += 1
+            for x in json.loads(d).get("labels", []):
+                parts[x["part"]] = parts.get(x["part"], 0) + 1
+                with_pose += bool(x.get("pose"))
+                added += bool(x.get("added"))
+    return {"analyses": n_an, "parts": parts, "with_pose": with_pose, "added": added,
+            "goal": STRIKE_LABEL_GOAL}
+
+
+# 学び直しの目安: 面・小手・胴それぞれこの本数（今ある試合6本の正解は 面118・小手49・胴19）
+STRIKE_LABEL_GOAL = {"men": 300, "kote": 150, "do": 80}
+
+
+@router.get("/strike-labels/export")
+def strike_labels_export(user: dict = Depends(current_user)):
+    """学び直し用に書き出す（管理者だけ）。名前は入れない"""
+    if user["role"] != "admin":
+        raise HTTPException(403, "管理者だけが書き出せます")
+    with db() as c:
+        return [{"analysis_id": r["analysis_id"], "player_id": r["player_id"], "updated_date": r["updated_date"],
+                 **json.loads(r["data"])} for r in c.execute("SELECT * FROM strike_labels ORDER BY updated_date")]
 
 
 # ---- お手本動画（ログインしている人は誰でも見られる。登録・変更は管理者とスタッフ） ----
