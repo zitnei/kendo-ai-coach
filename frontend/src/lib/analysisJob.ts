@@ -34,13 +34,14 @@ export function useAnalysisJob(): AnalysisJob {
 const warnLeave = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
 
 /** 分析を裏で走らせる。同時に1つだけ。終わると doneId / error が入る */
-export async function runAnalysisJob(work: () => Promise<{ lastId: string | null; count: number }>): Promise<{ lastId: string | null; count: number } | null> {
+export async function runAnalysisJob(work: () => Promise<{ lastId: string | null; count: number; shown?: boolean }>): Promise<{ lastId: string | null; count: number } | null> {
   if (job.running) return null;
   updateJob({ running: true, status: '分析を準備しています…', confirm: null, doneId: null, doneCount: 0, error: null });
   window.addEventListener('beforeunload', warnLeave);
   try {
     const r = await work();
-    updateJob({ running: false, status: '', confirm: null, doneId: r.lastId, doneCount: r.count });
+    // shown=true（結果のページへもう進めた）ときは「終わりました」のお知らせを出さない
+    updateJob({ running: false, status: '', confirm: null, doneId: r.shown ? null : r.lastId, doneCount: r.shown ? 0 : r.count });
     return r;
   } catch (e: any) {
     updateJob({ running: false, status: '', confirm: null, error: e?.message || String(e) });

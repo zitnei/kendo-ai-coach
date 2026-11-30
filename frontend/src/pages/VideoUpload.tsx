@@ -376,11 +376,12 @@ export default function VideoUpload() {
 
       toast({ title: `${videos.length}件の分析が完了しました` });
       // まだこのページを見ていれば結果へ進む。別のページにいれば、画面の下の帯に「結果を見る」を出す
-      if (window.location.pathname.startsWith('/upload')) {
+      const shown = window.location.pathname.startsWith('/upload');
+      if (shown) {
         clearJobResult();
         navigate(lastId ? `/analysis/${lastId}` : '/analyses');
       }
-      return { lastId, count: videos.length };
+      return { lastId, count: videos.length, shown };
      });
     } catch (err) {
       console.error(err);
