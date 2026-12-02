@@ -128,6 +128,17 @@ function seekTo(video, time) {
   });
 }
 
+/** 見えている関節を囲む四角を、上下左右に2割広げたもの（押した点が人に当たったかを見るため） */
+function bodyBox(p: any): { x0: number; y0: number; x1: number; y1: number } | null {
+  const pts = Object.values(p).filter((q: any) => q && q.visibility > 0.3) as any[];
+  if (pts.length < 4) return null;
+  const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const mx = (x1 - x0) * 0.2 + 0.01, my = (y1 - y0) * 0.2 + 0.01;
+  x0 -= mx; x1 += mx; y0 -= my; y1 += my;
+  return { x0, y0, x1, y1 };
+}
+
 /**
  * 押した人だけを、押したコマから前後に追って骨格を取り直す（「骨格を直す」の「この人に骨格を付ける」）。
  * times[i] は骨格のコマ i の動画上の秒。tapIdx のコマで tap（正規化座標）に一番近い人から始め、
@@ -148,8 +159,10 @@ export async function trackPersonFromTap(videoUrl: string, times: number[], tapI
   const W = video.videoWidth || 640, H = video.videoHeight || 480;
   const det = document.createElement('canvas'); det.width = 384; det.height = 384;
   const dctx = det.getContext('2d')!;
-  const side = Math.max(64, Math.min(W, Math.round(H * 0.55)));
-  const cands = (pos: { x: number; y: number }) => {
+  const maxSide = Math.min(W, H);
+  // 切り抜く大きさ（画素）。手前に大きく写る人は、体が入りきる大きさで切り抜く
+  const sideFor = (bodyH: number) => Math.max(64, Math.min(maxSide, Math.round(Math.max(0.45 * H, bodyH * H * 1.6))));
+  const cands = (pos: { x: number; y: number }, side = sideFor(0)) => {
     const sx = Math.max(0, Math.min(Math.round(pos.x * W - side / 2), W - side));
     const sy = Math.max(0, Math.min(Math.round(pos.y * H - side / 2), H - side));
     dctx.clearRect(0, 0, det.width, det.height);
@@ -167,21 +180,27 @@ export async function trackPersonFromTap(videoUrl: string, times: number[], tapI
   const out = new Map<number, any>();
   const total = 1 + 2 * span; let doneN = 0;
   const tick = () => onProgress?.(Math.round((100 * ++doneN) / total));
-  // 押したコマ: 押した点に一番近い人（体の中心が押した点から0.12以内）
+  // 押したコマ: 押した点のまわりを小・中・大の3つの大きさで切り抜き、画面全体とあわせて人を探す。
+  // 押した点が体の枠（見えている関節を囲む四角を2割広げたもの）に入っている人を選ぶ。
+  // 入っている人がいなければ、体の中心が押した点から0.15以内の一番近い人
   await seekTo(video, times[tapIdx] ?? tapIdx / 10);
-  const first: any = [...cands(tap), ...candsFull()].map((p: any) => ({ p, c: poseCenter(p) })).filter((x: any) => x.c)
-    .sort((a: any, b: any) => Math.hypot(a.c.x - tap.x, a.c.y - tap.y) - Math.hypot(b.c.x - tap.x, b.c.y - tap.y))[0];
+  const all = [...cands(tap, sideFor(0)), ...cands(tap, Math.round(maxSide * 0.75)), ...cands(tap, maxSide), ...candsFull()];
+  const scored = all.map((p: any) => ({ p, c: poseCenter(p), b: bodyBox(p) })).filter((x: any) => x.c && x.b);
+  const dist = (x: any) => Math.hypot(x.c.x - tap.x, x.c.y - tap.y);
+  const inside = scored.filter((x: any) => tap.x >= x.b.x0 && tap.x <= x.b.x1 && tap.y >= x.b.y0 && tap.y <= x.b.y1).sort((a: any, b: any) => dist(a) - dist(b));
+  const first: any = inside[0] || scored.filter((x: any) => dist(x) <= 0.15).sort((a: any, b: any) => dist(a) - dist(b))[0];
   tick();
-  if (!first || Math.hypot(first.c.x - tap.x, first.c.y - tap.y) > 0.12) return out;
+  if (!first) return out;
   out.set(tapIdx, first.p);
   for (const dir of [1, -1]) {
     let pos: { x: number; y: number } = first.c, scale = poseScale(first.p), misses = 0;
+    let bodyH = first.b.y1 - first.b.y0;
     for (let s = 1; s <= span; s++) {
       const i = tapIdx + dir * s;
       if (i < 0 || i >= times.length) break;
       await seekTo(video, times[i]);
       let best: any = null, bestScore = Infinity;
-      let list = cands(pos);
+      let list = cands(pos, sideFor(bodyH));
       if (!list.length) list = candsFull();
       for (const p of list) {
         const c = poseCenter(p); if (!c) continue;
@@ -191,7 +210,10 @@ export async function trackPersonFromTap(videoUrl: string, times: number[], tapI
         if (sc < bestScore) { bestScore = sc; best = p; }
       }
       tick();
-      if (best) { out.set(i, best); pos = poseCenter(best) || pos; scale = poseScale(best) || scale; misses = 0; }
+      if (best) {
+        out.set(i, best); pos = poseCenter(best) || pos; scale = poseScale(best) || scale; misses = 0;
+        const bb = bodyBox(best); if (bb) bodyH = bb.y1 - bb.y0;
+      }
       else if (++misses > 5) break;      // 見失いが続いたら、この向きは終わり（違う人に付けない）
     }
   }

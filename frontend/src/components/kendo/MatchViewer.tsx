@@ -339,6 +339,11 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
         const x = r.x + h.x * r.w, y = r.y + h.y * r.h - 14;
         ctx.strokeText(PLAYER[k], x - 8, y); ctx.fillText(PLAYER[k], x - 8, y);
       });
+      if (tapMark) {   // 押した所（人が見つからなかったときに、押した位置がずれていないか確かめる）
+        const x = r.x + tapMark.x * r.w, y = r.y + tapMark.y * r.h;
+        ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.lineWidth = 3; ctx.strokeStyle = '#ef4444'; ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fillStyle = '#ef4444'; ctx.fill();
+      }
     }
     ctx.restore();
   });
@@ -418,7 +423,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     setMsg(null);
     setEditing(true);
   };
-  const cancelEdit = () => { setEditing(false); setDraft(null); setHistory([]); setAttachTo(null); };
+  const cancelEdit = () => { setEditing(false); setDraft(null); setHistory([]); setAttachTo(null); setTapMark(null); };
   const toNorm = (ev: React.PointerEvent) => {
     const b = boxRef.current!.getBoundingClientRect(), r = rectRef.current;
     return { x: (ev.clientX - b.left - r.x) / r.w, y: (ev.clientY - b.top - r.y) / r.h };
@@ -427,14 +432,16 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   // 押したコマの前後3秒だけ、ブラウザの中でその人の骨格を取り直して付ける（動画はどこにも送らない）
   const [attachTo, setAttachTo] = useState<0 | 1 | null>(null);
   const [attaching, setAttaching] = useState<number | null>(null);   // 進み具合（%）
+  const [tapMark, setTapMark] = useState<{ x: number; y: number } | null>(null);   // 押した所（見つからなかったとき確かめる）
   const attachAt = async (p: { x: number; y: number }, k: 0 | 1) => {
     if (!draft) return;
     const tapIdx = Math.min(frameIdx, draft.length - 1);
     const times = draft.map((f, i) => (typeof (f as any).source_time_sec === 'number' ? (f as any).source_time_sec : i / fps));
-    setAttaching(0); setMsg(null);
+    setAttaching(0); setMsg(null); setTapMark(p);
     try {
       const got = await trackPersonFromTap(videoUrl, times, tapIdx, p, { span: Math.round(3 * fps), onProgress: setAttaching });
-      if (!got.size) { setMsg({ ok: false, text: '押した所に人が見つかりませんでした。体の真ん中（胴のあたり）を押してください。' }); return; }
+      if (!got.size) { setMsg({ ok: false, text: '押した所に人が見つかりませんでした（赤い丸が押した所です）。体の真ん中（胴のあたり）を押してください。' }); return; }
+      setTapMark(null);
       const idx = [...got.keys()], from = Math.min(...idx), to = Math.max(...idx);
       const before: { pose: Pose | null; status: any; edited: boolean; hadStatus: boolean }[] = [];
       for (let i = from; i <= to; i++) {
