@@ -325,8 +325,11 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     const ctx = cv?.getContext('2d');
     if (!cv || !ctx) return;
     const dpr = window.devicePixelRatio || 1;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // 先に倍率を戻してから全体を消す（倍率をかけたまま cv.width で消すと、
+    // ブラウザの表示倍率が100%未満のとき右と下が消えずに線が積み重なる）
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (!shown?.length || (!showSkel && !editing && !debug)) return;
     const f = shown[Math.min(frameIdx, shown.length - 1)];
     const r = rectRef.current;
