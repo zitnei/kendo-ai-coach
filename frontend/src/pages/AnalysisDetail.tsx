@@ -16,6 +16,8 @@ import FitnessResultSection from '@/components/kendo/FitnessResultSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
 import CoachNotes from '@/components/kendo/CoachNotes';
 import MatchViewer from '@/components/kendo/MatchViewer';
+import RepickPlayers from '@/components/kendo/RepickPlayers';
+import { isDemoId } from '@/lib/demoSeed';
 import MasterComparisonSection from '@/components/kendo/MasterComparisonSection';
 import KihonComparisonSection from '@/components/kendo/KihonComparisonSection';
 import KidsSummaryCard from '@/components/kendo/KidsSummaryCard';
@@ -49,6 +51,7 @@ export default function AnalysisDetail() {
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [skeleton, setSkeleton] = useState<Frame[] | null>(null);
+  const [skelVer, setSkelVer] = useState(0);   // 選手を選び直したら試合ビューアを作り直す
   const [loading, setLoading] = useState(true);
   const { user } = useAuth();
   const kidsMode = useIsKids();
@@ -237,9 +240,13 @@ export default function AnalysisDetail() {
       )}
 
       {/* 試合ビューア（動画＋①②の骨格＋時間ボタン＋審判の規則＋骨格を直す） */}
+      {videoUrl && !isDemoId(analysis.id) && (
+        <RepickPlayers analysis={analysis} videoUrl={videoUrl} skeleton={skeleton}
+          onDone={(f) => { setSkeleton(f); setSkelVer((v) => v + 1); }} />
+      )}
       {videoUrl ? (
         <MatchViewer
-          key={analysis.id}
+          key={`${analysis.id}-${skelVer}`}
           analysis={analysis}
           videoUrl={videoUrl}
           skeleton={skeleton}
