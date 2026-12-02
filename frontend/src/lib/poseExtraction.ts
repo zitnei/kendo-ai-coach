@@ -169,13 +169,13 @@ export async function trackPersonFromTap(videoUrl: string, times: number[], tapI
   const tick = () => onProgress?.(Math.round((100 * ++doneN) / total));
   // 押したコマ: 押した点に一番近い人（体の中心が押した点から0.12以内）
   await seekTo(video, times[tapIdx] ?? tapIdx / 10);
-  const first = [...cands(tap), ...candsFull()].map((p: any) => ({ p, c: poseCenter(p) })).filter((x: any) => x.c)
+  const first: any = [...cands(tap), ...candsFull()].map((p: any) => ({ p, c: poseCenter(p) })).filter((x: any) => x.c)
     .sort((a: any, b: any) => Math.hypot(a.c.x - tap.x, a.c.y - tap.y) - Math.hypot(b.c.x - tap.x, b.c.y - tap.y))[0];
   tick();
   if (!first || Math.hypot(first.c.x - tap.x, first.c.y - tap.y) > 0.12) return out;
   out.set(tapIdx, first.p);
   for (const dir of [1, -1]) {
-    let pos = first.c, scale = poseScale(first.p), misses = 0;
+    let pos: { x: number; y: number } = first.c, scale = poseScale(first.p), misses = 0;
     for (let s = 1; s <= span; s++) {
       const i = tapIdx + dir * s;
       if (i < 0 || i >= times.length) break;
