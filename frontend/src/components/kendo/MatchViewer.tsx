@@ -20,6 +20,7 @@ import StrikeMasterPanel from '@/components/kendo/StrikeMasterPanel';
 import { readCode, readSummary, readBands, READ_JP, READ_COLOR } from '@/lib/readReason';
 import { saveEditedSkeleton, getOriginalAnalysisSkeleton, restoreOriginalSkeleton } from '@/lib/store';
 import { trackPersonFromTap } from '@/lib/poseExtraction';
+import { skeletonFps, frameAtTime } from '@/lib/skeletonTime';
 import {
   CAT_RULE, DISCLAIMER, FLAG_RULE, REFEREE_CHECKS, RENZOKU_RULE, TECH_RULE, TSUBA_RULE, YUKO_DATOTSU,
 } from '@/lib/refereeRules';
@@ -174,11 +175,13 @@ const MarkIcon = ({ m }: { m: Mark }) => (
   <span className={m === 'ok' ? 'text-emerald-600' : m === 'no' ? 'text-stone-400' : 'text-stone-300'}>{m === 'ok' ? '○' : m === 'no' ? '×' : '？'}</span>
 );
 
-export default function MatchViewer({ analysis, videoUrl, skeleton, left, right, fps = 10, onSkeletonChange }: {
+export default function MatchViewer({ analysis, videoUrl, skeleton, left, right, fps: fpsProp, onSkeletonChange }: {
   analysis: Analysis; videoUrl: string; skeleton: Frame[] | null;
   left?: MatchAnalysis | null; right?: MatchAnalysis | null; fps?: number;
   onSkeletonChange?: (frames: Frame[]) => void;
 }) {
+  // 骨格の1秒あたりのコマ数。保存した骨格の時刻から求める（動画によって 8〜12コマ/秒 になる）
+  const fps = useMemo(() => fpsProp || skeletonFps(skeleton), [fpsProp, skeleton]);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -221,7 +224,8 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   }, [hasOriginal, skeleton, fps]);
 
   const shown = editing ? draft : frames;
-  const frameIdx = Math.max(0, Math.round(time * fps));
+  // 何コマ目かは、骨格に入っている動画上の秒（source_time_sec）で探す。1秒10コマとは限らない
+  const frameIdx = frameAtTime(shown, time, fps);
   // 技を読めない理由（今のコマ・動画全体・時間の帯）
   const readNow = [0, 1].map((k) => readCode(shown?.[Math.min(frameIdx, (shown?.length ?? 1) - 1)], k as 0 | 1, !!shown?.length));
   const readAll = useMemo(() => [readSummary(frames, 0), readSummary(frames, 1)], [frames]);
