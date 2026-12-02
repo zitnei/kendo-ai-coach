@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Play, Pause, ChevronLeft, ChevronRight, Repeat, Pencil, Undo2, Save, X, ArrowLeftRight, Eraser,
-  Volume2, Loader2, Flag, RotateCcw, Info, UserPlus,
+  Volume2, Loader2, Flag, RotateCcw, Info, UserPlus, Wand2,
 } from 'lucide-react';
 import type { Analysis, Frame, Pose } from '@/lib/types';
 import { analyzeMatch, type MatchAnalysis } from '@/lib/matchAnalysis';
@@ -21,6 +21,8 @@ import { readCode, readSummary, readBands, READ_JP, READ_COLOR } from '@/lib/rea
 import { saveEditedSkeleton, getOriginalAnalysisSkeleton, restoreOriginalSkeleton } from '@/lib/store';
 import { trackPersonFromTap } from '@/lib/poseExtraction';
 import { skeletonFps, frameAtTime } from '@/lib/skeletonTime';
+import { fixTracks } from '@/lib/fixTracks';
+import { opponentPositionOnly } from '@/lib/playerPick';
 import {
   CAT_RULE, DISCLAIMER, FLAG_RULE, REFEREE_CHECKS, RENZOKU_RULE, TECH_RULE, TSUBA_RULE, YUKO_DATOTSU,
 } from '@/lib/refereeRules';
@@ -44,7 +46,8 @@ type Rect = { x: number; y: number; w: number; h: number };
 type Edit =
   | { type: 'move'; i: number; k: number; joint: string; before: { x: number; y: number; visibility: number }; wasEdited: boolean }
   | { type: 'swap'; from: number; wasEdited: boolean[] }
-  | { type: 'erase'; from: number; to: number; k: number; before: { pose: Pose | null; status: any; edited: boolean; hadStatus: boolean }[] };
+  | { type: 'erase'; from: number; to: number; k: number; before: { pose: Pose | null; status: any; edited: boolean; hadStatus: boolean }[] }
+  | { type: 'whole'; before: Frame[] };
 
 /** そのコマの①②（古い1人分の形式も poses として読む） */
 const posesOf = (f: Frame | undefined): (Pose | null)[] => {
@@ -502,6 +505,20 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     dragRef.current = null;
     setHistory((h) => [...h, { type: 'move', ...d }]);
   };
+  // ①②の入れ替わり・別人への乗り移りを、前後のコマのつながりで自動で直す（fixTracks.ts）。
+  // 正解のある試合6本では①②の向きがかえって悪くなった（すれ違いでも入れ替える）ので、全員には自動でかけず、
+  // 見て良ければ保存・悪ければ「1つ戻す」で戻す使い方にする
+  const autoFix = () => {
+    if (!draft) return;
+    const before = cloneFrames(draft);
+    const fixed = fixTracks(cloneFrames(draft)) as Frame[];
+    // 「自分だけ」の分析なら、②に移った相手の骨格は腰の位置だけに戻す（同意のない相手の骨格は残さない）
+    if (before.some((f) => (posesOf(f)[1] as any)?.position_only)) opponentPositionOnly(fixed);
+    fixed.forEach((f, i) => { if (JSON.stringify(posesOf(f)) !== JSON.stringify(posesOf(before[i]))) (f as any).edited = true; });
+    setDraft(fixed);
+    setHistory((h) => [...h, { type: 'whole', before }]);
+    setMsg({ ok: true, text: '①②の入れ替わりを自動で直しました。動画を動かして確かめ、よければ「保存」、だめなら「1つ戻す」を押してください。' });
+  };
   const swapFrom = () => {
     if (!draft) return;
     const from = Math.min(frameIdx, draft.length - 1);
@@ -531,6 +548,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     const setEdited = (f: Frame, v: boolean) => { if (v) (f as any).edited = true; else delete (f as any).edited; };
     if (e.type === 'move') { Object.assign((draft[e.i].poses as any)[e.k][e.joint], e.before); setEdited(draft[e.i], e.wasEdited); }
     else if (e.type === 'swap') for (let i = e.from; i < draft.length; i++) { swapFrame(draft[i]); setEdited(draft[i], e.wasEdited[i - e.from]); }
+    else if (e.type === 'whole') setDraft(e.before);
     else e.before.forEach((b, n) => {
       const f = draft[e.from + n];
       (f.poses as any)[e.k] = b.pose;
@@ -657,6 +675,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                 <div className="w-full space-y-1.5 rounded-xl bg-amber-50 border border-amber-200 p-2.5">
                   <p className="text-xs text-amber-900">止めた画面で、関節の丸を指（マウス）で引っぱって動かします。1コマずつ ◀ ▶ で動かせます。</p>
                   <div className="flex flex-wrap gap-1.5">
+                    <button onClick={autoFix} className="flex h-8 items-center gap-1 rounded-lg bg-white border border-amber-300 px-2 text-xs"><Wand2 className="h-3.5 w-3.5" />①②の入れ替わりを自動で直す（試し）</button>
                     <button onClick={swapFrom} className="flex h-8 items-center gap-1 rounded-lg bg-white border border-amber-300 px-2 text-xs"><ArrowLeftRight className="h-3.5 w-3.5" />ここから最後まで①②を入れ替える（戻る所でもう一度押す）</button>
                     {[0, 1].map((k) => (
                       <React.Fragment key={k}>
