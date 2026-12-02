@@ -217,9 +217,10 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
 
   useEffect(() => { setFrames(skeleton); }, [skeleton]);
   useEffect(() => { getOriginalAnalysisSkeleton(analysis).then((o) => setHasOriginal(!!o)).catch(() => {}); }, [analysis]);
-  // 前に直して保存した骨格を開いたときも、その骨格で数え直す（保存してある結果は直す前の骨格のもの）
+  // 前に直して保存した骨格を開いたときも、その骨格で数え直す（保存してある結果は直す前の骨格のもの）。
+  // 骨格が10コマ/秒でない動画も数え直す（以前は10コマ/秒として数えて保存していたため、打突の時刻がずれている）
   useEffect(() => {
-    if (!hasOriginal || !skeleton?.length) return;
+    if ((!hasOriginal && Math.abs(fps - 10) < 0.3) || !skeleton?.length) return;
     try { setRecount({ left: analyzeMatch(skeleton, fps, 0), right: analyzeMatch(skeleton, fps, 1) }); } catch { /* 数え直せなければ保存した結果のまま */ }
   }, [hasOriginal, skeleton, fps]);
 
