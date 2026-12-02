@@ -140,6 +140,44 @@ function bodyBox(p: any): { x0: number; y0: number; x1: number; y1: number } | n
 }
 
 /**
+ * 人の体としてあり得る骨格か。切り抜きを小さくすると、腕や胴の一部だけに「小さな全身」を
+ * 当てはめた骨格が出ることがある（頭から足首まで全部が腕の高さに固まる）。それを落とす。
+ * 肩・腰が見えていて、腰が肩より下、見えている膝・足首は腰より下にあるものだけ通す。
+ */
+export function isPlausibleBody(p: any): boolean {
+  const ok = (q: any) => q && q.visibility > 0.3;
+  if (!ok(p.left_shoulder) || !ok(p.right_shoulder) || !ok(p.left_hip) || !ok(p.right_hip)) return false;
+  const sh = midpoint(p.left_shoulder, p.right_shoulder)!, hp = midpoint(p.left_hip, p.right_hip)!;
+  const torso = hp.y - sh.y;
+  if (torso < 0.02) return false;                                  // 腰が肩と同じ高さか上
+  const lows = ['left_knee', 'right_knee', 'left_ankle', 'right_ankle'].map((k) => p[k]).filter(ok);
+  if (lows.length && lows.some((q: any) => q.y < hp.y + torso * 0.2)) return false;   // 膝・足首が腰より上
+  const ankles = ['left_ankle', 'right_ankle'].map((k) => p[k]).filter(ok);
+  if (ankles.length && Math.max(...ankles.map((q: any) => q.y)) - hp.y < torso * 0.6) return false;   // 脚が短すぎる
+  return true;
+}
+
+/** 取れなかった短いすき間（maxGap コマまで）を、前後の骨格から直線でつないで埋める。埋めたコマは interpolated を立てる */
+export function fillShortGaps(got: Map<number, any>, maxGap = 6): Map<number, any> {
+  const idx = [...got.keys()].sort((a, b) => a - b);
+  for (let n = 0; n + 1 < idx.length; n++) {
+    const a = idx[n], b = idx[n + 1], gap = b - a - 1;
+    if (gap < 1 || gap > maxGap) continue;
+    const pa = got.get(a), pb = got.get(b);
+    for (let i = a + 1; i < b; i++) {
+      const t = (i - a) / (b - a), p: any = { interpolated: true };
+      for (const k of Object.values(LANDMARK_MAP)) {
+        const qa = pa[k], qb = pb[k];
+        if (!qa || !qb) continue;
+        p[k] = { x: qa.x + (qb.x - qa.x) * t, y: qa.y + (qb.y - qa.y) * t, z: 0, visibility: Math.min(qa.visibility ?? 1, qb.visibility ?? 1) };
+      }
+      got.set(i, p);
+    }
+  }
+  return got;
+}
+
+/**
  * 押した人だけを、押したコマから前後に追って骨格を取り直す（「骨格を直す」の「この人に骨格を付ける」）。
  * times[i] は骨格のコマ i の動画上の秒。tapIdx のコマで tap（正規化座標）に一番近い人から始め、
  * 前へ・後ろへそれぞれ span コマまで追う。見失いが続いたらその向きはそこで止める。
@@ -185,7 +223,7 @@ export async function trackPersonFromTap(videoUrl: string, times: number[], tapI
   // 入っている人がいなければ、体の中心が押した点から0.15以内の一番近い人
   await seekTo(video, times[tapIdx] ?? tapIdx / 10);
   const all = [...cands(tap, sideFor(0)), ...cands(tap, Math.round(maxSide * 0.75)), ...cands(tap, maxSide), ...candsFull()];
-  const scored = all.map((p: any) => ({ p, c: poseCenter(p), b: bodyBox(p) })).filter((x: any) => x.c && x.b);
+  const scored = all.filter(isPlausibleBody).map((p: any) => ({ p, c: poseCenter(p), b: bodyBox(p) })).filter((x: any) => x.c && x.b);
   const dist = (x: any) => Math.hypot(x.c.x - tap.x, x.c.y - tap.y);
   const inside = scored.filter((x: any) => tap.x >= x.b.x0 && tap.x <= x.b.x1 && tap.y >= x.b.y0 && tap.y <= x.b.y1).sort((a: any, b: any) => dist(a) - dist(b));
   const first: any = inside[0] || scored.filter((x: any) => dist(x) <= 0.15).sort((a: any, b: any) => dist(a) - dist(b))[0];
@@ -200,8 +238,8 @@ export async function trackPersonFromTap(videoUrl: string, times: number[], tapI
       if (i < 0 || i >= times.length) break;
       await seekTo(video, times[i]);
       let best: any = null, bestScore = Infinity;
-      let list = cands(pos, sideFor(bodyH));
-      if (!list.length) list = candsFull();
+      let list = cands(pos, sideFor(bodyH)).filter(isPlausibleBody);
+      if (!list.length) list = candsFull().filter(isPlausibleBody);
       for (const p of list) {
         const c = poseCenter(p); if (!c) continue;
         const d = Math.hypot(c.x - pos.x, c.y - pos.y); if (d > 0.18) continue;
@@ -218,7 +256,7 @@ export async function trackPersonFromTap(videoUrl: string, times: number[], tapI
     }
   }
   video.removeAttribute('src'); try { video.load(); } catch { /* ignore */ }
-  return out;
+  return fillShortGaps(out);
 }
 
 // videoUrl から骨格フレーム配列を返す。各フレームは先頭の人を従来形式で持ち、全員分を poses に格納。

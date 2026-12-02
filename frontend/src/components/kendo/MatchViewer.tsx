@@ -447,11 +447,12 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
       for (let i = from; i <= to; i++) {
         const f = draft[i];
         before.push({ pose: (f.poses as any)[k], status: Array.isArray(f.status) ? f.status[k] : undefined, edited: !!(f as any).edited, hadStatus: Array.isArray(f.status) });
-        const pose = got.get(i);
-        if (!pose) continue;                       // 取れなかったコマは今のまま
+        const got1 = got.get(i);
+        if (!got1) continue;                       // 取れなかったコマは今のまま
+        const { interpolated, ...pose } = got1;    // 短いすき間を前後からつないだコマは「推定」にする
         (f.poses as any)[k] = pose;
         if (!Array.isArray(f.status)) f.status = ['tracked', 'tracked'] as any;
-        (f.status as any)[k] = 'tracked';
+        (f.status as any)[k] = interpolated ? 'interpolated' : 'tracked';
         (f as any).edited = true;
       }
       setHistory((h) => [...h, { type: 'erase', from, to, k, before }]);
