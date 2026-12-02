@@ -17,7 +17,7 @@ import { targetZones, PARTS, PART_JP, type Part } from '@/lib/strikePart';
 import { buildMatchEvents, summarize, fmtTime, CAT_LABEL, CHANCE_LABEL, type MatchEvent, type Mark } from '@/lib/matchEvents';
 import { audioLevels, audioOnsets } from '@/lib/strikeCandidates';
 import StrikeMasterPanel from '@/components/kendo/StrikeMasterPanel';
-import { readCode, readSummary, readBands, READ_JP, READ_COLOR } from '@/lib/readReason';
+import { readCode, readSummary, readBands, opponentEstimated, isReadable, READ_JP, READ_COLOR } from '@/lib/readReason';
 import { saveEditedSkeleton, getOriginalAnalysisSkeleton, restoreOriginalSkeleton } from '@/lib/store';
 import { trackPersonFromTap } from '@/lib/poseExtraction';
 import { skeletonFps, frameAtTime } from '@/lib/skeletonTime';
@@ -234,8 +234,11 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   // 骨格が別の選手へ移って見えるコマは、その人の骨格を描かない（表示だけ。直している間は全部見せる）
   const guard = useMemo(() => (editing ? null : guardTracks(shown)), [editing, shown]);
   // 技を読めない理由（今のコマ・動画全体・時間の帯）
-  const readNow = [0, 1].map((k) => readCode(shown?.[Math.min(frameIdx, (shown?.length ?? 1) - 1)], k as 0 | 1, !!shown?.length));
-  const readAll = useMemo(() => [readSummary(frames, 0), readSummary(frames, 1)], [frames]);
+  // 相手の骨格が無いコマでも、前後の位置からつなげれば「打てる距離か」は見られる（lib/positionEstimate.ts）
+  const oppEst = useMemo(() => [opponentEstimated(shown, 0, fps), opponentEstimated(shown, 1, fps)], [shown, fps]);
+  const nowIdx = Math.min(frameIdx, (shown?.length ?? 1) - 1);
+  const readNow = [0, 1].map((k) => readCode(shown?.[nowIdx], k as 0 | 1, !!shown?.length, !!oppEst[k][nowIdx]));
+  const readAll = useMemo(() => [readSummary(frames, 0, fps), readSummary(frames, 1, fps)], [frames, fps]);
   const bands = useMemo(() => readBands(frames, 0, fps), [frames, fps]);
   const [showWhy, setShowWhy] = useState(false);
 
@@ -718,8 +721,8 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
               {[0, 1].map((k) => (
                 <p key={k} className="flex gap-1.5">
                   <b className="shrink-0" style={{ color: TEXT_COLORS[k] }}>{PLAYER[k]}</b>
-                  <span className={readNow[k] === 'ok' ? 'text-emerald-700' : 'text-amber-800'}>
-                    {readNow[k] === 'ok' ? '' : '技を読めていない理由: '}{READ_JP[readNow[k]]}
+                  <span className={isReadable(readNow[k]) ? 'text-emerald-700' : 'text-amber-800'}>
+                    {isReadable(readNow[k]) ? '' : '技を読めていない理由: '}{READ_JP[readNow[k]]}
                   </span>
                 </p>
               ))}

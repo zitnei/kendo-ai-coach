@@ -7,6 +7,7 @@
 import type { Frame, Pose } from './types';
 import { judgePart, PART_JP, type PartJudgement, type PartHint } from './strikePart';
 import { STRIKE_MODEL, scoredStrikePeaks } from './strikeScore';
+import { estimatePositions, type PositionTrack } from './positionEstimate';
 
 const mid = (a: any, b: any) => (a && b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null);
 const vis = (p: any) => !!p && typeof p.x === 'number' && (p.visibility == null || p.visibility > 0.3);
@@ -323,7 +324,7 @@ function jumpedNear(jumped: boolean[], i: number, half = 2): boolean {
 /**
  * その瞬間、相手が打てる距離にいるか。
  *
- * 相手がそのコマで実際に写っていることを必須にする。buildSignals は骨格が
+ * 相手がそのコマで実際に写っている（または、前後に写っていて間をつなげる）ことを必須にする。buildSignals は骨格が
  * 取れないコマで直前の値を持ち越すため、それだけを見ると「相手が画面外なのに
  * すぐ近くにいる」と誤判定する（入場中の腕の動きが打突として残っていた原因）。
  */
@@ -333,11 +334,19 @@ function withinStrikingRange(
   opp: ReturnType<typeof buildSignals>,
   i: number,
   playerIdx: number,
+  oppPos: PositionTrack | null = null,
 ): boolean {
   const me = poseAt(frames[i], playerIdx);
   const other = poseAt(frames[i], 1 - playerIdx);
-  if (!me || !other) return false;          // 二人そろって写っている時だけ
+  if (!me) return false;
   const sc = s.scale[i] > 0.01 ? s.scale[i] : 0.15;
+  if (!other) {
+    // 相手の骨格が無いコマ。前にも後ろにも相手が写っていて、その間をつなげるときだけ、つないだ位置で見る
+    // （positionEstimate.ts。正解の枠と比べて、距離の判定は25件すべて一致）。片側だけのときは今までどおり数えない。
+    const e = oppPos?.estimated[i] ? oppPos.pos[i] : null;
+    if (!e) return false;
+    return Math.hypot(e.x - s.hipX[i], e.y - s.hipY[i]) / sc <= STRIKE_TUNING.rangeBody;
+  }
   const dx = Math.abs(opp.hipX[i] - s.hipX[i]);
   const dy = Math.abs(opp.hipY[i] - s.hipY[i]);
   return Math.hypot(dx, dy) / sc <= STRIKE_TUNING.rangeBody;
@@ -383,6 +392,7 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0, hints: Pa
   const s = buildSignals(frames, playerIdx);
   const opp = buildSignals(frames, 1 - playerIdx);
   const hasOpponent = opp.seen;
+  const oppPos = estimatePositions(frames, (1 - playerIdx) as 0 | 1, fps || 10);
   const durationSec = frames.length / (fps || 10);
 
   // 学習した点数（strikeScore.ts）があればそれで選ぶ。距離・乗り換えも点数の中で見ている
@@ -419,8 +429,8 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0, hints: Pa
     if (badSceneNear(frames, i, fps)) continue;
     if (!(learned && !fromExtra)) {
       const inRange = fromExtra
-        ? [0, -1, 1, -2, 2].some((d) => i + d >= 0 && i + d < frames.length && withinStrikingRange(frames, s, opp, i + d, playerIdx))
-        : withinStrikingRange(frames, s, opp, i, playerIdx);
+        ? [0, -1, 1, -2, 2].some((d) => i + d >= 0 && i + d < frames.length && withinStrikingRange(frames, s, opp, i + d, playerIdx, oppPos))
+        : withinStrikingRange(frames, s, opp, i, playerIdx, oppPos);
       if (!inRange) continue;
 
       // 追跡が別人に乗り換えた前後のコマは、拳の動きが本人のものではない。
