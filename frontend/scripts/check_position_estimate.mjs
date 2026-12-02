@@ -73,6 +73,19 @@ ok(m.analyzeMatch(far, 10, 0, null, [15], true).strikes.length === 1, '近けれ
 const veryFar = F.map((f, i) => { const s = (x) => { const p = pose(x); p.left_shoulder.y = p.right_shoulder.y = 0.47; return p; }; return fr(s(0.1), i < 10 ? s(0.6) : i >= 20 ? s(0.8) : null); });
 ok(m.analyzeMatch(veryFar, 10, 0, null, [15], true).strikes.length === 0, 'つないだ位置が遠ければ数えない（胴の長さの7倍より遠い）');
 
+// 見失いの場面（人が押して付け直すときに順に飛ぶ）
+const L = [];
+for (let i = 0; i < 60; i++) {
+  const gone = (i >= 10 && i < 13) || (i >= 20 && i < 30) || i >= 55;      // 0.3秒・1秒・最後の0.5秒
+  const clinch = i >= 40 && i < 45;
+  L.push(clinch ? fr(null, null, ['clinch', 'clinch']) : fr(gone ? null : pose(0.3), pose(0.7)));
+}
+const runs = m.lostRuns(L, 0, 10);
+ok(JSON.stringify(runs) === JSON.stringify([{ from: 20, to: 29 }, { from: 55, to: 59 }]), '見失いは0.5秒以上だけ・重なりは入れない');
+ok(m.lostRuns(L, 1, 10).length === 0 && m.lostRuns(null, 0).length === 0, '見失っていない選手は0か所');
+ok(m.nextLostRun(runs, 0).from === 20 && m.nextLostRun(runs, 25).from === 55 && m.nextLostRun(runs, 57).from === 20, '次の場面へ（中に居れば次、最後なら最初へ）');
+ok(m.nextLostRun([], 3) === null, '無ければ null');
+
 const src = process.argv[2];
 if (src) {
   const tot = [new Map(), new Map()]; let n = 0;

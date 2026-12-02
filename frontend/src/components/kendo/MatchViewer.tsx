@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Play, Pause, ChevronLeft, ChevronRight, Repeat, Pencil, Undo2, Save, X, ArrowLeftRight, Eraser,
   Volume2, Loader2, Flag, RotateCcw, Info, UserPlus, Wand2,
+  SkipForward,
 } from 'lucide-react';
 import type { Analysis, Frame, Pose } from '@/lib/types';
 import { analyzeMatch, type MatchAnalysis } from '@/lib/matchAnalysis';
@@ -17,7 +18,7 @@ import { targetZones, PARTS, PART_JP, type Part } from '@/lib/strikePart';
 import { buildMatchEvents, summarize, fmtTime, CAT_LABEL, CHANCE_LABEL, type MatchEvent, type Mark } from '@/lib/matchEvents';
 import { audioLevels, audioOnsets } from '@/lib/strikeCandidates';
 import StrikeMasterPanel from '@/components/kendo/StrikeMasterPanel';
-import { readCode, readSummary, readBands, opponentEstimated, isReadable, READ_JP, READ_COLOR } from '@/lib/readReason';
+import { readCode, readSummary, readBands, opponentEstimated, isReadable, lostRuns, nextLostRun, READ_JP, READ_COLOR } from '@/lib/readReason';
 import { saveEditedSkeleton, getOriginalAnalysisSkeleton, restoreOriginalSkeleton } from '@/lib/store';
 import { trackPersonFromTap } from '@/lib/poseExtraction';
 import { skeletonFps, frameAtTime } from '@/lib/skeletonTime';
@@ -444,6 +445,21 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     setEditing(true);
   };
   const cancelEdit = () => { setEditing(false); setDraft(null); setHistory([]); setAttachTo(null); setTapMark(null); };
+  // 見失っている場面（0.5秒以上）。直している間は、直している途中の骨格で数え直す
+  const lost = useMemo(() => [lostRuns(shown, 0, fps), lostRuns(shown, 1, fps)], [shown, fps, history.length]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 次の見失いの場面へ飛び、その選手を「押して付ける」状態にする（あとは画面の人を1回押すだけ）
+  const goLost = (k: 0 | 1) => {
+    const src = editing ? draft : frames;
+    if (!src?.length) return;
+    const r = nextLostRun(lostRuns(src, k, fps), Math.min(frameIdx, src.length - 1));
+    if (!r) return;
+    if (!editing) startEdit();
+    const mid = Math.round((r.from + r.to) / 2), t = (src[mid] as any)?.source_time_sec;
+    videoRef.current?.pause();
+    seek(typeof t === 'number' ? t : mid / fps);
+    setTapMark(null); setAttachTo(k);
+    setMsg({ ok: true, text: `${PLAYER[k]}を見失っている場面です（${((r.to - r.from + 1) / fps).toFixed(1)}秒間）。${PLAYER[k]}の体を押してください。写っていなければ ▶ で進めるか、もう一度「次の見失いへ」を押してください。` });
+  };
   const toNorm = (ev: React.PointerEvent) => {
     const b = boxRef.current!.getBoundingClientRect(), r = rectRef.current;
     return { x: (ev.clientX - b.left - r.x) / r.w, y: (ev.clientY - b.top - r.y) / r.h };
@@ -458,9 +474,10 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     const tapIdx = Math.min(frameIdx, draft.length - 1);
     const times = draft.map((f, i) => (typeof (f as any).source_time_sec === 'number' ? (f as any).source_time_sec : i / fps));
     setAttaching(0); setMsg(null); setTapMark(p);
+    let again = false;   // 人が見つからなかったときは、そのままもう一度押せるようにする
     try {
       const got = await trackPersonFromTap(videoUrl, times, tapIdx, p, { span: times.length, onProgress: setAttaching });
-      if (!got.size) { setMsg({ ok: false, text: '押した所に人が見つかりませんでした（赤い丸が押した所です）。体の真ん中（胴のあたり）を押してください。' }); return; }
+      if (!got.size) { setMsg({ ok: false, text: '押した所に人が見つかりませんでした（赤い丸が押した所です）。体の真ん中（胴のあたり）を押してください。' }); again = true; return; }
       setTapMark(null);
       const idx = [...got.keys()], from = Math.min(...idx), to = Math.max(...idx);
       const before: { pose: Pose | null; status: any; edited: boolean; hadStatus: boolean }[] = [];
@@ -479,7 +496,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
       setMsg({ ok: true, text: `${PLAYER[k]}に骨格を付けました（${((to - from + 1) / fps).toFixed(1)}秒分）。よければ「保存」を押してください。` });
     } catch (e: any) {
       setMsg({ ok: false, text: `骨格を取れませんでした（${e?.message || 'このブラウザでは動きませんでした'}）。` });
-    } finally { setAttaching(null); setAttachTo(null); force((n) => n + 1); }
+    } finally { setAttaching(null); if (!again) setAttachTo(null); force((n) => n + 1); }
   };
 
   const onDown = (ev: React.PointerEvent) => {
@@ -696,6 +713,14 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                       </React.Fragment>
                     ))}
                   </div>
+                  <div className="flex flex-wrap items-center gap-1.5" data-testid="lost-jump">
+                    {[0, 1].map((k) => (
+                      <button key={k} disabled={attaching != null || !lost[k].length} onClick={() => goLost(k as 0 | 1)}
+                        className="flex h-8 items-center gap-1 rounded-lg border border-red-300 bg-white px-2 text-xs disabled:opacity-40">
+                        <SkipForward className="h-3.5 w-3.5" />{PLAYER[k]}の次の見失いへ（残り {lost[k].length} か所）
+                      </button>
+                    ))}
+                  </div>
                   <div className="flex flex-wrap items-center gap-1.5" data-testid="attach-pose">
                     {[0, 1].map((k) => (
                       <button key={k} disabled={attaching != null} onClick={() => setAttachTo(attachTo === k ? null : (k as 0 | 1))}
@@ -725,6 +750,11 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                   <b className="shrink-0" style={{ color: TEXT_COLORS[k] }}>{PLAYER[k]}</b>
                   <span className={isReadable(readNow[k]) ? 'text-emerald-700' : 'text-amber-800'}>
                     {isReadable(readNow[k]) ? '' : '技を読めていない理由: '}{READ_JP[readNow[k]]}
+                    {readNow[k] === 'lost' && hasSkel && (
+                      <button onClick={() => { startEdit(); setTapMark(null); setAttachTo(k as 0 | 1); }} className="ml-1.5 rounded border border-red-300 bg-white px-1.5 py-0.5 text-[11px] font-bold text-red-700" data-testid="fix-lost-here">
+                        押して付け直す
+                      </button>
+                    )}
                   </span>
                 </p>
               ))}

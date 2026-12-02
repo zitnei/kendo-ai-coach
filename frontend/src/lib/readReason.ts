@@ -84,6 +84,29 @@ export function readSummary(frames: Frame[] | null | undefined, k: 0 | 1, fps = 
     .sort((a, b) => b.n - a.n);
 }
 
+/**
+ * 選手 k を見失っている場面（骨格が無く、重なり・画面の外などの理由も付いていないコマの続き）。
+ * 人が押して付け直すときに、順に飛ぶために使う。minSec より短いものは出さない（一瞬の抜けは数に入れない）。
+ */
+export function lostRuns(frames: Frame[] | null | undefined, k: 0 | 1, fps = 10, minSec = 0.5): { from: number; to: number }[] {
+  const out: { from: number; to: number }[] = [];
+  if (!frames?.length) return out;
+  const min = Math.max(1, Math.round(minSec * (fps || 10)));
+  let start = -1;
+  for (let i = 0; i <= frames.length; i++) {
+    const lost = i < frames.length && readCode(frames[i], k) === 'lost';
+    if (lost && start < 0) start = i;
+    if (!lost && start >= 0) { if (i - start >= min) out.push({ from: start, to: i - 1 }); start = -1; }
+  }
+  return out;
+}
+
+/** 今のコマ cur の次に直す見失いの場面（今その中に居るなら、その次。最後まで行ったら最初に戻る）。無ければ null */
+export function nextLostRun(runs: { from: number; to: number }[], cur: number): { from: number; to: number } | null {
+  if (!runs.length) return null;
+  return runs.find((r) => r.from > cur) ?? runs[0];
+}
+
 /** 時間の帯に塗る区間（同じ理由が続く所をまとめる）。ok と位置だけは塗らない */
 export function readBands(frames: Frame[] | null | undefined, k: 0 | 1, fps: number): { from: number; to: number; code: ReadCode }[] {
   const out: { from: number; to: number; code: ReadCode }[] = [];
