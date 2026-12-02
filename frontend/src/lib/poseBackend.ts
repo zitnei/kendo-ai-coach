@@ -116,7 +116,13 @@ export async function retrackPose(token: string, frame: number, idx: [number, nu
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token, frame, idx }),
   });
-  if (!res.ok) throw new Error(res.status === 404 ? '時間がたって選び直しの情報が消えました。もう一度アップロードしてください' : `骨格サーバーエラー: ${res.status}`);
+  if (!res.ok) {
+    if (res.status === 404) throw new Error('時間がたって選び直しの情報が消えました。もう一度アップロードしてください');
+    // サーバーが返した理由（例: 「選んだ人が小さすぎて…」）をそのまま見せる。読めなければ番号だけ
+    let why = '';
+    try { why = String((await res.json())?.error || ''); } catch { /* 読めない */ }
+    throw new Error(why ? `選び直せませんでした: ${why}。別の場面で2人を押してみてください` : `骨格サーバーエラー: ${res.status}`);
+  }
   return toFrames(await res.json());
 }
 

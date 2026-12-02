@@ -242,16 +242,17 @@ def _apart(q, p):
     return math.hypot(q["cx"] - p["cx"], q["cy"] - p["cy"]) / max(p["h"], 1e-6) > 0.5
 
 
-def learn_examples(per_frame, feats, seed_frame, seeds, by_role=None):
+def learn_examples(per_frame, feats, seed_frame, seeds, by_role=None, span=None):
     """出発点の2人を前後 SPAN コマだけ位置で追い、本人たち＝選手、離れた人＝それ以外の例を集める。
     by_role（[[], []]）を渡すと、①・②それぞれの例も入れる（2人を見分けるため）。"""
     pos, neg = [], []
     n = len(per_frame)
+    SPAN_ = SPAN if span is None else span
     for step in (1, -1):
         cur = {r: per_frame[seed_frame][j] for r, j in enumerate(seeds)}
         curj = {r: j for r, j in enumerate(seeds)}
         f = seed_frame
-        while 0 <= f < n and abs(f - seed_frame) <= SPAN and cur:
+        while 0 <= f < n and abs(f - seed_frame) <= SPAN_ and cur:
             if f != seed_frame:
                 nxt = {}
                 for r, p in cur.items():
@@ -503,8 +504,14 @@ def track(per_frame, feats, seed_frame, seeds, id_feats=None):
     else:
         rfeats = feats
     by_role = [[], []]
-    pos, neg = learn_examples(per_frame, feats, seed_frame, seeds)
-    learn_examples(per_frame, rfeats, seed_frame, seeds, by_role)
+    # 出発点の前後 SPAN コマで、選手とそれ以外の例を集める。人の少ない動画（画面に3人ほど）では
+    # 「それ以外」が足りないことがあるので、足りなければ範囲を3倍・10倍に広げて集め直す
+    for mult in (1, 3, 10):
+        span = SPAN * mult
+        pos, neg = learn_examples(per_frame, feats, seed_frame, seeds, span=span)
+        if len(pos) >= 2 and len(neg) >= 2:
+            break
+    learn_examples(per_frame, rfeats, seed_frame, seeds, by_role, span=span)
     if len(pos) < 2 or len(neg) < 2:
         raise ValueError("選手とそれ以外の例が足りません")
     w, b = fit_logreg(pos + neg, [1] * len(pos) + [0] * len(neg))
