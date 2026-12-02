@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Play, Pause, ChevronLeft, ChevronRight, Repeat, Pencil, Undo2, Save, X, ArrowLeftRight, Eraser,
-  Volume2, Loader2, Flag, RotateCcw, Info,
+  Volume2, Loader2, Flag, RotateCcw, Info, UserPlus,
 } from 'lucide-react';
 import type { Analysis, Frame, Pose } from '@/lib/types';
 import { analyzeMatch, type MatchAnalysis } from '@/lib/matchAnalysis';
@@ -19,6 +19,7 @@ import { audioLevels, audioOnsets } from '@/lib/strikeCandidates';
 import StrikeMasterPanel from '@/components/kendo/StrikeMasterPanel';
 import { readCode, readSummary, readBands, READ_JP, READ_COLOR } from '@/lib/readReason';
 import { saveEditedSkeleton, getOriginalAnalysisSkeleton, restoreOriginalSkeleton } from '@/lib/store';
+import { trackPersonFromTap } from '@/lib/poseExtraction';
 import {
   CAT_RULE, DISCLAIMER, FLAG_RULE, REFEREE_CHECKS, RENZOKU_RULE, TECH_RULE, TSUBA_RULE, YUKO_DATOTSU,
 } from '@/lib/refereeRules';
@@ -417,13 +418,45 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     setMsg(null);
     setEditing(true);
   };
-  const cancelEdit = () => { setEditing(false); setDraft(null); setHistory([]); };
+  const cancelEdit = () => { setEditing(false); setDraft(null); setHistory([]); setAttachTo(null); };
   const toNorm = (ev: React.PointerEvent) => {
     const b = boxRef.current!.getBoundingClientRect(), r = rectRef.current;
     return { x: (ev.clientX - b.left - r.x) / r.w, y: (ev.clientY - b.top - r.y) / r.h };
   };
+  // この人に骨格を付ける: ①②どちらに付けるかを選んでから、止めた画面の人を押す。
+  // 押したコマの前後3秒だけ、ブラウザの中でその人の骨格を取り直して付ける（動画はどこにも送らない）
+  const [attachTo, setAttachTo] = useState<0 | 1 | null>(null);
+  const [attaching, setAttaching] = useState<number | null>(null);   // 進み具合（%）
+  const attachAt = async (p: { x: number; y: number }, k: 0 | 1) => {
+    if (!draft) return;
+    const tapIdx = Math.min(frameIdx, draft.length - 1);
+    const times = draft.map((f, i) => (typeof (f as any).source_time_sec === 'number' ? (f as any).source_time_sec : i / fps));
+    setAttaching(0); setMsg(null);
+    try {
+      const got = await trackPersonFromTap(videoUrl, times, tapIdx, p, { span: Math.round(3 * fps), onProgress: setAttaching });
+      if (!got.size) { setMsg({ ok: false, text: '押した所に人が見つかりませんでした。体の真ん中（胴のあたり）を押してください。' }); return; }
+      const idx = [...got.keys()], from = Math.min(...idx), to = Math.max(...idx);
+      const before: { pose: Pose | null; status: any; edited: boolean; hadStatus: boolean }[] = [];
+      for (let i = from; i <= to; i++) {
+        const f = draft[i];
+        before.push({ pose: (f.poses as any)[k], status: Array.isArray(f.status) ? f.status[k] : undefined, edited: !!(f as any).edited, hadStatus: Array.isArray(f.status) });
+        const pose = got.get(i);
+        if (!pose) continue;                       // 取れなかったコマは今のまま
+        (f.poses as any)[k] = pose;
+        if (!Array.isArray(f.status)) f.status = ['tracked', 'tracked'] as any;
+        (f.status as any)[k] = 'tracked';
+        (f as any).edited = true;
+      }
+      setHistory((h) => [...h, { type: 'erase', from, to, k, before }]);
+      setMsg({ ok: true, text: `${PLAYER[k]}に骨格を付けました（${((to - from + 1) / fps).toFixed(1)}秒分）。よければ「保存」を押してください。` });
+    } catch (e: any) {
+      setMsg({ ok: false, text: `骨格を取れませんでした（${e?.message || 'このブラウザでは動きませんでした'}）。` });
+    } finally { setAttaching(null); setAttachTo(null); force((n) => n + 1); }
+  };
+
   const onDown = (ev: React.PointerEvent) => {
     if (!editing || !draft) return;
+    if (attachTo != null) { if (attaching == null) void attachAt(toNorm(ev), attachTo); return; }
     const i = Math.min(frameIdx, draft.length - 1), f = draft[i], r = rectRef.current, p = toNorm(ev);
     let best: { k: number; joint: string; d: number } | null = null;
     posesOf(f).forEach((pose, k) => {
@@ -545,7 +578,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
               <video ref={videoRef} src={videoUrl} className="absolute inset-0 w-full h-full object-contain" playsInline preload="metadata" onClick={toggle} />
               <canvas
                 ref={canvasRef}
-                className={`absolute inset-0 ${editing ? 'cursor-grab touch-none' : 'pointer-events-none'}`}
+                className={`absolute inset-0 ${editing ? (attachTo != null ? 'cursor-crosshair touch-none' : 'cursor-grab touch-none') : 'pointer-events-none'}`}
                 onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
               />
               {editing && <span className="absolute left-2 top-2 rounded bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">骨格を直しています</span>}
@@ -619,8 +652,18 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                       </React.Fragment>
                     ))}
                   </div>
+                  <div className="flex flex-wrap items-center gap-1.5" data-testid="attach-pose">
+                    {[0, 1].map((k) => (
+                      <button key={k} disabled={attaching != null} onClick={() => setAttachTo(attachTo === k ? null : (k as 0 | 1))}
+                        className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs disabled:opacity-40 ${attachTo === k ? 'border-brand-600 bg-brand-600 text-white' : 'border-amber-300 bg-white'}`}>
+                        <UserPlus className="h-3.5 w-3.5" />この人を{PLAYER[k]}にする
+                      </button>
+                    ))}
+                    {attachTo != null && attaching == null && <span className="text-xs font-bold text-brand-700">止めた画面で、{PLAYER[attachTo]}にしたい人の体を押してください（前後3秒の骨格を取り直します）</span>}
+                    {attaching != null && <span className="flex items-center gap-1 text-xs text-stone-700"><Loader2 className="h-3.5 w-3.5 animate-spin" />骨格を取っています… {attaching}%</span>}
+                  </div>
                   <div className="flex flex-wrap gap-1.5">
-                    <button onClick={undo} disabled={!history.length} className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-stone-700 disabled:opacity-40"><Undo2 className="h-3.5 w-3.5" />1つ戻す</button>
+                    <button onClick={undo} disabled={!history.length || attaching != null} className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-stone-700 disabled:opacity-40"><Undo2 className="h-3.5 w-3.5" />1つ戻す</button>
                     <button onClick={cancelEdit} className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-stone-700"><X className="h-3.5 w-3.5" />やめる</button>
                     <button onClick={save} disabled={saving || !history.length} className="ml-auto flex h-8 items-center gap-1 rounded-lg bg-brand-600 px-3 text-xs font-bold text-white disabled:opacity-40">
                       {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}保存

@@ -128,6 +128,77 @@ function seekTo(video, time) {
   });
 }
 
+/**
+ * 押した人だけを、押したコマから前後に追って骨格を取り直す（「骨格を直す」の「この人に骨格を付ける」）。
+ * times[i] は骨格のコマ i の動画上の秒。tapIdx のコマで tap（正規化座標）に一番近い人から始め、
+ * 前へ・後ろへそれぞれ span コマまで追う。見失いが続いたらその向きはそこで止める。
+ * 戻り値: コマ番号 → 骨格（取れたコマだけ）。押した所に人がいなければ空。
+ */
+export async function trackPersonFromTap(videoUrl: string, times: number[], tapIdx: number, tap: { x: number; y: number },
+  { span = 30, onProgress }: { span?: number; onProgress?: (p: number) => void } = {}): Promise<Map<number, any>> {
+  const landmarker: any = await withTimeout(getLandmarker(), 60000, 'AIモデルの読み込みがタイムアウトしました。通信環境をご確認のうえ、再試行してください。');
+  const video = document.createElement('video');
+  video.src = videoUrl; video.muted = true; video.playsInline = true; video.preload = 'auto';
+  await new Promise<void>((resolve, reject) => {
+    let done = false; const fin = () => { if (!done) { done = true; resolve(); } };
+    video.addEventListener('loadeddata', fin); video.addEventListener('canplay', fin);
+    video.addEventListener('error', () => reject(new Error('動画を読み込めませんでした')));
+    setTimeout(fin, 8000); video.load();
+  });
+  const W = video.videoWidth || 640, H = video.videoHeight || 480;
+  const det = document.createElement('canvas'); det.width = 384; det.height = 384;
+  const dctx = det.getContext('2d')!;
+  const side = Math.max(64, Math.min(W, Math.round(H * 0.55)));
+  const cands = (pos: { x: number; y: number }) => {
+    const sx = Math.max(0, Math.min(Math.round(pos.x * W - side / 2), W - side));
+    const sy = Math.max(0, Math.min(Math.round(pos.y * H - side / 2), H - side));
+    dctx.clearRect(0, 0, det.width, det.height);
+    dctx.drawImage(video, sx, sy, side, side, 0, 0, det.width, det.height);
+    return (landmarker.detect(det)?.landmarks || []).map((lms: any) => {
+      const p: any = mapPose(lms);
+      for (const k of Object.keys(p)) p[k] = { x: (sx + p[k].x * side) / W, y: (sy + p[k].y * side) / H, z: p[k].z, visibility: p[k].visibility };
+      return p;
+    });
+  };
+  // 画面全体でも探す（拡大した切り出しだけだと、端の人や大きく写る人を取りこぼす）
+  const full = document.createElement('canvas'); full.width = W; full.height = H;
+  const fctx = full.getContext('2d')!;
+  const candsFull = () => { fctx.drawImage(video, 0, 0, W, H); return (landmarker.detect(full)?.landmarks || []).map(mapPose); };
+  const out = new Map<number, any>();
+  const total = 1 + 2 * span; let doneN = 0;
+  const tick = () => onProgress?.(Math.round((100 * ++doneN) / total));
+  // 押したコマ: 押した点に一番近い人（体の中心が押した点から0.12以内）
+  await seekTo(video, times[tapIdx] ?? tapIdx / 10);
+  const first = [...cands(tap), ...candsFull()].map((p: any) => ({ p, c: poseCenter(p) })).filter((x: any) => x.c)
+    .sort((a: any, b: any) => Math.hypot(a.c.x - tap.x, a.c.y - tap.y) - Math.hypot(b.c.x - tap.x, b.c.y - tap.y))[0];
+  tick();
+  if (!first || Math.hypot(first.c.x - tap.x, first.c.y - tap.y) > 0.12) return out;
+  out.set(tapIdx, first.p);
+  for (const dir of [1, -1]) {
+    let pos = first.c, scale = poseScale(first.p), misses = 0;
+    for (let s = 1; s <= span; s++) {
+      const i = tapIdx + dir * s;
+      if (i < 0 || i >= times.length) break;
+      await seekTo(video, times[i]);
+      let best: any = null, bestScore = Infinity;
+      let list = cands(pos);
+      if (!list.length) list = candsFull();
+      for (const p of list) {
+        const c = poseCenter(p); if (!c) continue;
+        const d = Math.hypot(c.x - pos.x, c.y - pos.y); if (d > 0.18) continue;
+        const r = (poseScale(p) || 1e-4) / (scale || 1e-4); if (scale && (r < 0.55 || r > 1.8)) continue;
+        const sc = d + Math.abs(Math.log(r)) * 0.05;
+        if (sc < bestScore) { bestScore = sc; best = p; }
+      }
+      tick();
+      if (best) { out.set(i, best); pos = poseCenter(best) || pos; scale = poseScale(best) || scale; misses = 0; }
+      else if (++misses > 5) break;      // 見失いが続いたら、この向きは終わり（違う人に付けない）
+    }
+  }
+  video.removeAttribute('src'); try { video.load(); } catch { /* ignore */ }
+  return out;
+}
+
 // videoUrl から骨格フレーム配列を返す。各フレームは先頭の人を従来形式で持ち、全員分を poses に格納。
 // targets（[{x,y}...] 正規化座標）を渡すと、その位置の選手をタップ指定として追跡する。
 export async function extractPoseFrames(videoUrl, { fps = 10, maxSeconds = 30, onProgress, onStage, targets = null }: any = {}) {
