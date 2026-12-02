@@ -22,6 +22,7 @@ import { saveEditedSkeleton, getOriginalAnalysisSkeleton, restoreOriginalSkeleto
 import { trackPersonFromTap } from '@/lib/poseExtraction';
 import { skeletonFps, frameAtTime } from '@/lib/skeletonTime';
 import { fixTracks } from '@/lib/fixTracks';
+import { guardTracks } from '@/lib/guardTracks';
 import { opponentPositionOnly } from '@/lib/playerPick';
 import {
   CAT_RULE, DISCLAIMER, FLAG_RULE, REFEREE_CHECKS, RENZOKU_RULE, TECH_RULE, TSUBA_RULE, YUKO_DATOTSU,
@@ -230,6 +231,8 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   const shown = editing ? draft : frames;
   // 何コマ目かは、骨格に入っている動画上の秒（source_time_sec）で探す。1秒10コマとは限らない
   const frameIdx = frameAtTime(shown, time, fps);
+  // 骨格が別の選手へ移って見えるコマは、その人の骨格を描かない（表示だけ。直している間は全部見せる）
+  const guard = useMemo(() => (editing ? null : guardTracks(shown)), [editing, shown]);
   // 技を読めない理由（今のコマ・動画全体・時間の帯）
   const readNow = [0, 1].map((k) => readCode(shown?.[Math.min(frameIdx, (shown?.length ?? 1) - 1)], k as 0 | 1, !!shown?.length));
   const readAll = useMemo(() => [readSummary(frames, 0), readSummary(frames, 1)], [frames]);
@@ -325,8 +328,11 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     const ctx = cv?.getContext('2d');
     if (!cv || !ctx) return;
     const dpr = window.devicePixelRatio || 1;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // 先に倍率を戻してから全体を消す（倍率をかけたまま cv.width で消すと、
+    // ブラウザの表示倍率が100%未満のとき右と下が消えずに線が積み重なる）
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (!shown?.length || (!showSkel && !editing && !debug)) return;
     const f = shown[Math.min(frameIdx, shown.length - 1)];
     const r = rectRef.current;
@@ -336,8 +342,9 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     ctx.save();
     ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
     // 相手が「位置だけ」（自分だけ選んだとき）なら描かない
-    posesOf(f).forEach((p, k) => { if (p && !(p as any).position_only) drawPose(ctx, p, r, POSE_COLORS[k], editing); });
-    if (!editing && Array.isArray((f as any)?.shinai)) (f as any).shinai.forEach((s: any, k: number) => s && drawShinai(ctx, s, r, POSE_COLORS[k % 2]));
+    const hid = guard?.[Math.min(frameIdx, shown.length - 1)];
+    posesOf(f).forEach((p, k) => { if (p && !(p as any).position_only && !hid?.[k]) drawPose(ctx, p, r, POSE_COLORS[k], editing); });
+    if (!editing && Array.isArray((f as any)?.shinai)) (f as any).shinai.forEach((s: any, k: number) => s && !hid?.[k % 2] && drawShinai(ctx, s, r, POSE_COLORS[k % 2]));
     if (editing) {
       // 番号を腰の上に出す（どちらが①か分かるように）
       posesOf(f).forEach((p, k) => {
