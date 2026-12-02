@@ -4,9 +4,9 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
 const dir = await mkdtemp(path.join(os.tmpdir(), 'kendo-guard-'));
 const entry = path.join(dir, 'e.ts'), out = path.join(dir, 'b.mjs');
-await writeFile(entry, `export { guardTracks } from ${JSON.stringify(path.resolve('src/lib/guardTracks.ts'))};`);
+await writeFile(entry, `export { guardTracks, displayPoses } from ${JSON.stringify(path.resolve('src/lib/guardTracks.ts'))};`);
 await build({ entryPoints: [entry], outfile: out, bundle: true, platform: 'node', format: 'esm', logLevel: 'error' });
-const { guardTracks } = await import(pathToFileURL(out));
+const { guardTracks, displayPoses } = await import(pathToFileURL(out));
 const pose = (x) => ({ left_hip: { x, y: .6 }, right_hip: { x, y: .6 } });
 const mk = (xs) => xs.map(([a, b], i) => ({ source_time_sec: i / 12, poses: [a == null ? null : pose(a), b == null ? null : pose(b)], status: ['tracked', 'tracked'] }));
 const fail = (m) => { console.error('NG:', m); process.exit(1); };
@@ -33,4 +33,12 @@ f = mk([...Array(6).fill([.2, .8]), ...Array(20).fill([.45, .8])]);
 h = guardTracks(f);
 if (!h[6][0]) fail('飛んだ直後は隠すはず');
 if (h[25][0]) fail('続いている所を受け入れ直していない');
+// 5) 一瞬（3コマ）だけ相手に乗った①は、前後の①をつないで出す（消さない）
+f = mk([[.2, .7], [.21, .7], [.7, .7], [.7, .7], [.7, .7], [.24, .7], [.25, .7]]);
+let d = displayPoses(f, guardTracks(f));
+for (const i of [2, 3, 4]) { const x = d[i][0]?.left_hip?.x; if (!(x > .2 && x < .25)) fail('短い抜けがつながっていない ' + i + ' ' + x); }
+// 6) 長い抜け（1秒以上）は出さない
+f = mk([[.2, .7], ...Array(14).fill([.7, .7]), [.2, .7]]);
+d = displayPoses(f, guardTracks(f));
+if (d[5][0]) fail('長い抜けまでつないでいる');
 console.log('OK guardTracks');

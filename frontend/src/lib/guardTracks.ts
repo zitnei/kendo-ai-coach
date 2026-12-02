@@ -68,3 +68,47 @@ export function guardTracks(frames: Frame[] | null | undefined, opt: GuardOption
   }
   return hide;
 }
+
+/**
+ * 画面に描く①②の骨格。guardTracks で隠したコマのうち、短い抜け（maxGapSec 秒まで）で、
+ * 前後の描けるコマが同じ人として続いている（間の時間に見合う距離しか離れていない）ときだけ、
+ * 前後の骨格を時間でつないで出す。サーバーが一瞬だけ相手を①として出したコマで、骨格が消えないようにするため。
+ * 長い抜けは、その人の骨格がデータに無いので出さない。
+ */
+export function displayPoses(
+  frames: Frame[] | null | undefined,
+  hide: [boolean, boolean][],
+  { maxGapSec = 0.5, stepPerFrame = 0.12, speed = 0.8 }: { maxGapSec?: number; stepPerFrame?: number; speed?: number } = {},
+): [any, any][] {
+  if (!Array.isArray(frames)) return [];
+  const n = frames.length;
+  const tAt = (i: number) => { const f: any = frames[i]; return typeof f?.source_time_sec === 'number' ? f.source_time_sec : i / 10; };
+  const poseAt = (i: number, k: number) => { const f: any = frames[i]; return Array.isArray(f?.poses) ? f.poses[k] ?? null : null; };
+  const out: [any, any][] = frames.map((_, i) => [hide[i]?.[0] ? null : poseAt(i, 0), hide[i]?.[1] ? null : poseAt(i, 1)]);
+  for (const k of [0, 1]) {
+    let i = 0;
+    while (i < n) {
+      if (!hide[i]?.[k]) { i++; continue; }
+      let j = i; while (j < n && hide[j]?.[k]) j++;   // i..j-1 が隠したコマ
+      const a = i - 1, b = j;
+      const A = a >= 0 ? out[a][k] : null, B = b < n ? out[b][k] : null;
+      const ca = center(A), cb = center(B);
+      const gap = b < n && a >= 0 ? tAt(b) - tAt(a) : Infinity;
+      if (A && B && ca && cb && !A.position_only === !B.position_only && gap <= maxGapSec
+        && dist(ca, cb) <= stepPerFrame + speed * gap) {
+        for (let m = i; m < j; m++) {
+          const w = (tAt(m) - tAt(a)) / gap, P: any = {};
+          for (const key of Object.keys(A)) {
+            const pa = A[key], pb = B[key];
+            if (pa && pb && typeof pa.x === 'number' && typeof pb.x === 'number') {
+              P[key] = { ...pa, x: pa.x + (pb.x - pa.x) * w, y: pa.y + (pb.y - pa.y) * w, visibility: Math.min(pa.visibility ?? 1, pb.visibility ?? 1) };
+            } else if (typeof pa === 'boolean') P[key] = pa;
+          }
+          out[m][k] = P;
+        }
+      }
+      i = j;
+    }
+  }
+  return out;
+}
