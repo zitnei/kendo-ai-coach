@@ -1,6 +1,6 @@
 // 試合ビューアの「細かく直す」の操作パネル。計算は lib/poseEdit.ts、状態は MatchViewer が持つ。
 import React from 'react';
-import { ArrowUp, ArrowDown, ArrowLeft, ArrowRight, ZoomIn, ZoomOut, Maximize, Crosshair, Copy, Eye, EyeOff, Spline, UserPlus } from 'lucide-react';
+import { ArrowUp, ArrowDown, ArrowLeft, ArrowRight, ZoomIn, ZoomOut, Maximize, Crosshair, Copy, Eye, EyeOff, Spline, UserPlus, ArrowLeftRight } from 'lucide-react';
 import type { Pose } from '@/lib/types';
 import { EDIT_JOINTS, JOINT_JP } from '@/lib/poseEdit';
 
@@ -28,6 +28,7 @@ export default function FineEditPanel(p: {
   onStand: () => void;
   ghost: boolean; onGhost: (v: boolean) => void;
   tweenFrom: string | null; onTweenStart: () => void; onTween: () => void; onTweenClear: () => void;
+  lrSec: number; onLrSec: (n: number) => void; onSwapLR: (part: 'arms' | 'legs' | 'all') => void;
 }) {
   const pose = p.poses[p.k];
   const joint: any = p.sel && p.sel.k === p.k ? pose?.[p.sel.joint] : null;
@@ -100,6 +101,17 @@ export default function FineEditPanel(p: {
       ) : (
         <p className="text-xs text-amber-900">このコマには{PLAYER[p.k]}の骨格がありません。下の「前のコマの形を写す」か「立った形を置く」で骨格を出してから直します。</p>
       )}
+
+      {/* 左右の取り違え */}
+      <div className="flex flex-wrap items-center gap-1.5" data-testid="fine-lr">
+        <span className="text-xs font-bold text-stone-700">左右の取り違えを直す</span>
+        <button className={btn} disabled={!pose} onClick={() => p.onSwapLR('arms')}><ArrowLeftRight className="h-3.5 w-3.5" />腕の左右</button>
+        <button className={btn} disabled={!pose} onClick={() => p.onSwapLR('legs')}><ArrowLeftRight className="h-3.5 w-3.5" />脚の左右</button>
+        <button className={btn} disabled={!pose} onClick={() => p.onSwapLR('all')}><ArrowLeftRight className="h-3.5 w-3.5" />腕と脚</button>
+        {([[0, 'このコマだけ'], [1, 'ここから1秒'], [3, 'ここから3秒']] as const).map(([v, l]) => (
+          <button key={v} className={pick(p.lrSec === v)} onClick={() => p.onLrSec(v)}>{l}</button>
+        ))}
+      </div>
 
       {/* コマをまたぐ */}
       <div className="flex flex-wrap items-center gap-1.5">

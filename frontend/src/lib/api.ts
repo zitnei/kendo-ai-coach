@@ -45,6 +45,14 @@ export const strikeLabels = {
   summary: () => api<StrikeLabelSummary>('GET', '/strike-labels/summary'),
 };
 
+// 人が直した骨格（骨格のAIを学び直す材料）。直したコマの、直す前と後の骨格の数字だけを分析ごとに丸ごと送る
+export type PoseFix = { i: number; t: number; k: 0 | 1; hand: boolean; before: number[] | null; after: number[] | null };
+export type PoseFixSummary = { analyses: number; frames: number; hand: number };
+export const poseFixes = {
+  put: (aid: string, fps: number, fixes: PoseFix[]) => api<{ ok: boolean; saved: number }>('PUT', `/analyses/${aid}/pose-fixes`, { fps, fixes }),
+  summary: () => api<PoseFixSummary>('GET', '/pose-fixes/summary'),
+};
+
 export const ROLE_LABEL: Record<Role, string> = { admin: '管理者', staff: 'スタッフ', parent: '親', child: '子ども（選手）' };
 
 export function getToken(): string | null {

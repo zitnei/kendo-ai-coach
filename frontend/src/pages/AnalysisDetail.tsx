@@ -252,7 +252,7 @@ export default function AnalysisDetail() {
           skeleton={skeleton}
           left={scoreDetails?.matchAnalysis}
           right={scoreDetails?.playerB?.matchAnalysis}
-          onSkeletonChange={setSkeleton} />
+          onSkeletonChange={setSkeleton} onAnalysisChange={setAnalysis} />
       ) : (
         <p className="text-sm text-stone-500 bg-white rounded-2xl border border-stone-100 p-4">
           動画はこの端末に保存されていません。試合ビューア（時間ボタン・骨格の表示と直し）は、分析した端末で見られます。

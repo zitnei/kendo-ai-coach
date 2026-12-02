@@ -17,7 +17,11 @@ export const JOINT_JP: Record<string, string> = {
 export type Rect = { x: number; y: number; w: number; h: number };
 type Before = { pose: Pose | null; status: any; edited: boolean; hadStatus: boolean };
 /** 「1つ戻す」用の記録（試合ビューアの「線を消す」と同じ形） */
-export type RangeEdit = { type: 'erase'; from: number; to: number; k: number; before: Before[] };
+export type RangeEdit = {
+  type: 'erase'; from: number; to: number; k: number; before: Before[];
+  /** このコマを「人が直したコマ」にした（戻すときに印も戻す） */
+  keyAt?: number; keyWas?: boolean;
+};
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const isJoint = (j: any): j is { x: number; y: number; visibility?: number } => !!j && typeof j.x === 'number' && typeof j.y === 'number';
@@ -131,7 +135,7 @@ export function poseHeight(p: Pose | null | undefined): number | null {
  */
 export function editRange(
   frames: Frame[], k: number, from: number, to: number,
-  fn: (pose: Pose | null, i: number) => { pose: Pose | null; status?: string } | undefined,
+  fn: (pose: Pose | null, i: number, status: string | undefined) => { pose: Pose | null; status?: string } | undefined,
 ): RangeEdit {
   const before: Before[] = [];
   for (let i = from; i <= to; i++) {
@@ -139,7 +143,7 @@ export function editRange(
     if (!Array.isArray(f.poses)) f.poses = [null, null];
     const cur: Pose | null = f.poses[k] ?? null;
     before.push({ pose: cur, status: Array.isArray(f.status) ? f.status[k] : undefined, edited: !!f.edited, hadStatus: Array.isArray(f.status) });
-    const next = fn(cur, i);
+    const next = fn(cur, i, Array.isArray(f.status) ? f.status[k] : undefined);
     if (!next) continue;
     f.poses[k] = next.pose;
     // 人が直した骨格は「骨格あり」にする（つないだコマだけ「推定」）
@@ -149,6 +153,100 @@ export function editRange(
     f.edited = true;
   }
   return { type: 'erase', from, to, k, before };
+}
+
+/** 人が直接直したコマか（前後のコマへ広げるとき、ここで止める） */
+export const isKeyed = (f: Frame | undefined, k: number): boolean => !!(f as any)?.keyed?.[k];
+function setKeyed(f: Frame, k: number, v: boolean) {
+  const a: boolean[] = Array.isArray((f as any).keyed) ? [...(f as any).keyed] : [false, false];
+  a[k] = v;
+  if (a[0] || a[1]) (f as any).keyed = a; else delete (f as any).keyed;
+}
+/** 「1つ戻す」のあとで、人が直したコマの印も戻す */
+export function undoKey(frames: Frame[], e: RangeEdit) {
+  if (e.keyAt != null && frames[e.keyAt]) setKeyed(frames[e.keyAt], e.k, !!e.keyWas);
+}
+
+const centerOf = (p: Pose): { x: number; y: number } | null => {
+  const names = jointsOf(p);
+  if (!names.length) return null;
+  return { x: names.reduce((s, n) => s + (p[n] as any).x, 0) / names.length, y: names.reduce((s, n) => s + (p[n] as any).y, 0) / names.length };
+};
+// となりのコマとこれより離れていたら別の人に移ったとみなし、そこから先へは広げない（画面に対する比）
+const JUMP = 0.12;
+const MAX_GAP = 3;
+
+/**
+ * 1コマ直したら、前後のコマも同じ向きに少しずつ直す（いちばん大事な機能）。
+ * i のコマを next に置き換え、動かした分（関節ごとの差）を、前後 radius コマまで、離れるほど弱くして足す。
+ *  ・人が直接直したコマ（keyed）に着いたら、そこで 0 になるように弱める（直したコマ同士の間は、なめらかにつながる）
+ *  ・骨格が4コマ以上続けて無い所・別の人に飛んだコマから先へは広げない
+ * 直したコマ i には「人が直したコマ」の印を付ける。radius 0 なら、そのコマだけ。
+ */
+export function editWithSpread(frames: Frame[], k: number, i: number, next: Pose, radius: number): RangeEdit {
+  const cur = poseAt(frames[i], k);
+  const delta: Record<string, { x: number; y: number }> = {};
+  if (cur) for (const n of EDIT_JOINTS) {
+    const p: any = cur[n], q: any = next[n];
+    if (isJoint(p) && isJoint(q) && (p.x !== q.x || p.y !== q.y)) delta[n] = { x: q.x - p.x, y: q.y - p.y };
+  }
+  // 片側ずつ、どこまで広げるか（reach）と、どこで 0 にするか（zero）を決める
+  const side = (dir: -1 | 1) => {
+    let reach = 0, zero = radius + 1, prev = cur ? centerOf(cur) : null, gap = 0;
+    if (!Object.keys(delta).length) return { reach, zero };
+    for (let d = 1; d <= radius; d++) {
+      const j = i + dir * d;
+      if (j < 0 || j >= frames.length) break;
+      if (isKeyed(frames[j], k)) { zero = d; break; }
+      const p = poseAt(frames[j], k), c = p && centerOf(p);
+      // 骨格が一瞬（3コマまで）抜けているだけなら、とばして先へ広げる
+      if (!c) { if (++gap > MAX_GAP) break; continue; }
+      if (prev && Math.hypot(c.x - prev.x, c.y - prev.y) > JUMP * (gap + 1)) break;
+      prev = c; reach = d; gap = 0;
+    }
+    return { reach, zero };
+  };
+  const L = side(-1), R = side(1);
+  const wasKeyed = isKeyed(frames[i], k);
+  const e = editRange(frames, k, i - L.reach, i + R.reach, (p, j, st) => {
+    if (j === i) return { pose: next };
+    if (!p) return undefined;
+    const d = Math.abs(j - i), zero = j < i ? L.zero : R.zero;
+    const w = 0.5 * (1 + Math.cos((Math.PI * d) / zero));     // 1 → 0 へなめらかに
+    const out = structuredClone(p);
+    for (const n of Object.keys(delta)) {
+      const q: any = out[n];
+      if (isJoint(q)) { q.x = clamp01(q.x + delta[n].x * w); q.y = clamp01(q.y + delta[n].y * w); }
+    }
+    return { pose: out, status: st ?? 'tracked' };
+  });
+  setKeyed(frames[i], k, true);
+  return { ...e, keyAt: i, keyWas: wasKeyed };
+}
+
+const SIDE_JOINTS = { arms: ['shoulder', 'elbow', 'wrist'], legs: ['hip', 'knee', 'ankle'], all: ['shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle'] } as const;
+export type SidePart = keyof typeof SIDE_JOINTS;
+
+/** 左右の取り違えを直す: 腕（肩・ひじ・手首）／脚（腰・ひざ・足首）／両方 の左と右を入れ替える */
+export function swapSides(p: Pose, part: SidePart): Pose {
+  const out: any = structuredClone(p);
+  for (const n of SIDE_JOINTS[part]) {
+    const l = out[`left_${n}`], r = out[`right_${n}`];
+    if (r === undefined) delete out[`left_${n}`]; else out[`left_${n}`] = r;
+    if (l === undefined) delete out[`right_${n}`]; else out[`right_${n}`] = l;
+  }
+  return out as Pose;
+}
+
+/** 選手 k の、元の骨格と違うコマの数（直す前・後の比較に出す） */
+export function countChanged(orig: Frame[] | null | undefined, now: Frame[] | null | undefined, k: number): number {
+  if (!orig || !now) return 0;
+  let n = 0;
+  for (let i = 0; i < Math.min(orig.length, now.length); i++) {
+    const a = (orig[i]?.poses as any)?.[k] ?? null, b = (now[i]?.poses as any)?.[k] ?? null;
+    if (a !== b && JSON.stringify(a) !== JSON.stringify(b)) n++;
+  }
+  return n;
 }
 
 /** a と b のコマ（どちらも選手 k の骨格がある）の間を、なめらかにつなぐ。つなげなければ null */
@@ -186,8 +284,8 @@ export function drawPoseFine(ctx: CanvasRenderingContext2D, pose: Pose, r: Rect,
   const P = (j: any) => [r.x + j.x * r.w, r.y + j.y * r.h];
   const seen = (j: any) => (j.visibility ?? 1) > 0.3;
   ctx.save();
-  ctx.globalAlpha = ghost ? 0.4 : 0.9;
-  ctx.strokeStyle = ghost ? '#ffffff' : color; ctx.lineWidth = ghost ? 1 : sel === '*' ? 2.5 : 1.5;
+  ctx.globalAlpha = ghost ? 0.7 : 0.9;
+  ctx.strokeStyle = ghost ? '#ffffff' : color; ctx.lineWidth = ghost ? 1.5 : sel === '*' ? 2.5 : 1.5;
   if (ghost) ctx.setLineDash([4, 3]);
   for (const [a, b] of LINKS) {
     const s: any = pose[a], e: any = pose[b];
