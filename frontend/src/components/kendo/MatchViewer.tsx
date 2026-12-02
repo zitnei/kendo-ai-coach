@@ -429,7 +429,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     return { x: (ev.clientX - b.left - r.x) / r.w, y: (ev.clientY - b.top - r.y) / r.h };
   };
   // この人に骨格を付ける: ①②どちらに付けるかを選んでから、止めた画面の人を押す。
-  // 押したコマの前後3秒だけ、ブラウザの中でその人の骨格を取り直して付ける（動画はどこにも送らない）
+  // 押したコマから前後へ、見失うまでブラウザの中でその人の骨格を取り直して付ける（動画はどこにも送らない）
   const [attachTo, setAttachTo] = useState<0 | 1 | null>(null);
   const [attaching, setAttaching] = useState<number | null>(null);   // 進み具合（%）
   const [tapMark, setTapMark] = useState<{ x: number; y: number } | null>(null);   // 押した所（見つからなかったとき確かめる）
@@ -439,7 +439,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     const times = draft.map((f, i) => (typeof (f as any).source_time_sec === 'number' ? (f as any).source_time_sec : i / fps));
     setAttaching(0); setMsg(null); setTapMark(p);
     try {
-      const got = await trackPersonFromTap(videoUrl, times, tapIdx, p, { span: Math.round(3 * fps), onProgress: setAttaching });
+      const got = await trackPersonFromTap(videoUrl, times, tapIdx, p, { span: times.length, onProgress: setAttaching });
       if (!got.size) { setMsg({ ok: false, text: '押した所に人が見つかりませんでした（赤い丸が押した所です）。体の真ん中（胴のあたり）を押してください。' }); return; }
       setTapMark(null);
       const idx = [...got.keys()], from = Math.min(...idx), to = Math.max(...idx);
@@ -667,7 +667,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                         <UserPlus className="h-3.5 w-3.5" />この人を{PLAYER[k]}にする
                       </button>
                     ))}
-                    {attachTo != null && attaching == null && <span className="text-xs font-bold text-brand-700">止めた画面で、{PLAYER[attachTo]}にしたい人の体を押してください（前後3秒の骨格を取り直します）</span>}
+                    {attachTo != null && attaching == null && <span className="text-xs font-bold text-brand-700">止めた画面で、{PLAYER[attachTo]}にしたい人の体を押してください（その人を見失うまで、前後の骨格を取り直します）</span>}
                     {attaching != null && <span className="flex items-center gap-1 text-xs text-stone-700"><Loader2 className="h-3.5 w-3.5 animate-spin" />骨格を取っています… {attaching}%</span>}
                   </div>
                   <div className="flex flex-wrap gap-1.5">

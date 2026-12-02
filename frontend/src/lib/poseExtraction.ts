@@ -216,8 +216,8 @@ export async function trackPersonFromTap(videoUrl: string, times: number[], tapI
   const fctx = full.getContext('2d')!;
   const candsFull = () => { fctx.drawImage(video, 0, 0, W, H); return (landmarker.detect(full)?.landmarks || []).map(mapPose); };
   const out = new Map<number, any>();
-  const total = 1 + 2 * span; let doneN = 0;
-  const tick = () => onProgress?.(Math.round((100 * ++doneN) / total));
+  const total = Math.min(times.length, 1 + 2 * span); let doneN = 0;
+  const tick = () => onProgress?.(Math.min(100, Math.round((100 * ++doneN) / total)));
   // 押したコマ: 押した点のまわりを小・中・大の3つの大きさで切り抜き、画面全体とあわせて人を探す。
   // 押した点が体の枠（見えている関節を囲む四角を2割広げたもの）に入っている人を選ぶ。
   // 入っている人がいなければ、体の中心が押した点から0.15以内の一番近い人
@@ -225,7 +225,11 @@ export async function trackPersonFromTap(videoUrl: string, times: number[], tapI
   const all = [...cands(tap, sideFor(0)), ...cands(tap, Math.round(maxSide * 0.75)), ...cands(tap, maxSide), ...candsFull()];
   const scored = all.filter(isPlausibleBody).map((p: any) => ({ p, c: poseCenter(p), b: bodyBox(p) })).filter((x: any) => x.c && x.b);
   const dist = (x: any) => Math.hypot(x.c.x - tap.x, x.c.y - tap.y);
-  const inside = scored.filter((x: any) => tap.x >= x.b.x0 && tap.x <= x.b.x1 && tap.y >= x.b.y0 && tap.y <= x.b.y1).sort((a: any, b: any) => dist(a) - dist(b));
+  // 押した点を含む人のうち、体が大きく（頭から足まで）取れているものを優先する。
+  // 小さい切り抜きでは、脚が途中までしか入らない縮んだ骨格が押した点のすぐ近くに出やすいため
+  const hOf = (x: any) => x.b.y1 - x.b.y0;
+  const inside = scored.filter((x: any) => tap.x >= x.b.x0 && tap.x <= x.b.x1 && tap.y >= x.b.y0 && tap.y <= x.b.y1)
+    .sort((a: any, b: any) => (hOf(b) - dist(b) * 0.5) - (hOf(a) - dist(a) * 0.5));
   const first: any = inside[0] || scored.filter((x: any) => dist(x) <= 0.15).sort((a: any, b: any) => dist(a) - dist(b))[0];
   tick();
   if (!first) return out;
@@ -244,7 +248,10 @@ export async function trackPersonFromTap(videoUrl: string, times: number[], tapI
         const c = poseCenter(p); if (!c) continue;
         const d = Math.hypot(c.x - pos.x, c.y - pos.y); if (d > 0.18) continue;
         const r = (poseScale(p) || 1e-4) / (scale || 1e-4); if (scale && (r < 0.55 || r > 1.8)) continue;
-        const sc = d + Math.abs(Math.log(r)) * 0.05;
+        // 頭から足までの高さも前のコマとそろえる（全身と、脚が途中までの骨格が交互に出て、骨格が上下に跳ねるのを防ぐ）
+        const pb = bodyBox(p); const hr = pb ? (pb.y1 - pb.y0) / (bodyH || 1e-4) : 1;
+        if (hr < 0.7 || hr > 1.45) continue;
+        const sc = d + Math.abs(Math.log(r)) * 0.05 + Math.abs(Math.log(hr)) * 0.3;
         if (sc < bestScore) { bestScore = sc; best = p; }
       }
       tick();
