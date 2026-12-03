@@ -63,8 +63,7 @@ export default function VideoPlayer({ videoUrl, label, onTimeUpdate, skeletonOve
               const rect = e.currentTarget.getBoundingClientRect();
               const x = (e.clientX - rect.left) / rect.width;
               const y = (e.clientY - rect.top) / rect.height;
-              // 止めた場面の時刻も渡す。サーバーはこの場面から前後に選手を追う
-              onPick({ x, y, t: videoRef.current ? videoRef.current.currentTime : 0 });
+              onPick({ x, y });
             }}
           >
             {!playing && markers.map((m, i) => (

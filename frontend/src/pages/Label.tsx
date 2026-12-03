@@ -2,7 +2,7 @@
 // 社内スタッフがブラウザだけで印付けとチェックを行う。
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Swords, ScanEye, ClipboardCheck, ShieldCheck, Youtube, GraduationCap, Wrench, MapPin, BookOpen, Columns2, Crosshair, UserX } from 'lucide-react';
+import { Swords, ScanEye, ClipboardCheck, ShieldCheck, Youtube, GraduationCap, Wrench, MapPin, BookOpen, Columns2, Crosshair, UserX, HardHat } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import CompletenessChecklist from '@/components/labeling/CompletenessChecklist';
 import AssignedVideos from '@/components/labeling/AssignedVideos';
@@ -12,8 +12,15 @@ const Card = ({ to, icon: Icon, title, children }: {
   to: string; icon: React.ComponentType<{ className?: string }>; title: string; children: React.ReactNode;
 }) => (
   <Link to={to} className="block border rounded-xl p-4 hover:bg-muted/50 transition-colors">
-    <div className="flex items-center gap-2 font-bold text-base"><Icon className="w-5 h-5" />{title}</div>
-    <div className="text-sm text-muted-foreground mt-1">{children}</div>
+    <div className="flex items-start gap-3">
+      <span className="shrink-0 w-12 h-12 rounded-xl bg-brand-100 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200 flex items-center justify-center">
+        <Icon className="w-7 h-7" />
+      </span>
+      <div className="min-w-0">
+        <div className="font-bold text-base">{title}</div>
+        <div className="text-sm text-muted-foreground mt-1">{children}</div>
+      </div>
+    </div>
   </Link>
 );
 
@@ -71,6 +78,9 @@ export default function Label() {
           <Card to="/label/people" icon={UserX} title="⑦ 審判・観客（骨格の乗り移りを減らす）">
             動画から選んだ30コマで、審判や選手の近くの観客など、選手以外の人をドラッグで囲みます（審判か観客かは分けません）。AIが「この人は選手ではない」と覚えます。1本10分ほど。
           </Card>
+          <Card to="/label/men" icon={HardHat} title="⑧ 面（面をかぶっているか）">
+            動画から選んだ30コマで、人の頭を押して「面あり」「面なし」を付けます。AIが選手（面をかぶった人）を見分ける力を育てます。1本10分ほど。
+          </Card>
           <Card to="/label/tracking" icon={ScanEye} title="補助: 既存の骨格を判定">
             骨格の線が、試合をしている選手に乗っているかを1コマずつ答えます。80コマで5分ほどです。
           </Card>
@@ -118,7 +128,7 @@ export default function Label() {
         </section>
 
         <section className="border rounded-xl p-4 space-y-2 text-sm">
-          <h2 className="font-bold text-base flex items-center gap-2"><ShieldCheck className="w-4 h-4" />動画の扱い</h2>
+          <h2 className="font-bold text-base flex items-center gap-2"><ShieldCheck className="w-6 h-6" />動画の扱い</h2>
           <ul className="list-disc pl-5 space-y-1">
             <li>動画と骨格は、このPCの中で開くだけです。<b>インターネットには送りません。</b></li>
             <li>試合動画には選手が写っています。作業が終わったら、受け取った動画はPCから消してください。

@@ -1,6 +1,7 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
+import BackgroundJobBar from '@/components/kendo/BackgroundJobBar';
 import { useAuth } from '@/lib/AuthContext';
 import { ROLE_LABEL } from '@/lib/api';
 import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, ClipboardList, ShieldCheck, House, BookOpen, ArrowLeft, MoreHorizontal, X, Settings } from 'lucide-react';
@@ -25,6 +26,7 @@ const NAV_ITEMS = [
   { path: '/by-age', label: 'イラストでわかる年代別剣道', lines: ['イラストでわかる', '年代別剣道'], kid: 'えで わかる けんどう', icon: PersonStanding },
   { path: '/trivia', label: '豆知識', kid: 'けんどう まめちしき', icon: Lightbulb },
   { path: '/proposals', label: '提案', kid: 'アイデアを おくろう', icon: ClipboardList },
+  { path: '/my-data', label: 'データの管理・削除', kid: 'データを けす', icon: ShieldCheck },
   // 親と子どもだけ: 家族コードと家族の人
   { path: '/family', label: '家族', kid: 'わたしの かぞく', icon: House, roles: ['parent', 'child'] },
   // 管理者だけ: 利用者・家族・スタッフの担当
@@ -177,6 +179,7 @@ export default function AppLayout() {
           </Suspense>
         </div>
       </main>
+      <BackgroundJobBar />
 
       {createPortal(<><nav aria-label="メインメニュー" className="mobile-tab-bar fixed inset-x-0 bottom-0 z-[100] grid grid-cols-5 border-t border-stone-200 bg-white/95 px-1 pb-[var(--mobile-safe-bottom)] shadow-[0_-4px_18px_rgba(0,0,0,0.08)] backdrop-blur-md md:hidden">
         {mobileMainItems.map((item) => {

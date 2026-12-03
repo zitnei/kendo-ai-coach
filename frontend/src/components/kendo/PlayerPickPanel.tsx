@@ -3,17 +3,14 @@ import type { PickMode } from '@/lib/playerPick';
 
 // 分析する選手の選び方。動画の下に出す。
 // 自分だけ（基本）／二人とも（相手の同意を押したときだけ）。
-export default function PlayerPickPanel({ mode, consent, picked, onMode, onConsent, onClear, disabled = false }: {
+export default function PlayerPickPanel({ mode, consent, onMode, onConsent, disabled = false }: {
   mode: PickMode;
   consent: boolean;
-  picked: number;
   onMode: (m: PickMode) => void;
   onConsent: (v: boolean) => void;
-  onClear: () => void;
   disabled?: boolean;
 }) {
   const both = mode === 'both';
-  const need = both && consent ? 2 : 1;
   const tab = (m: PickMode, text: string) => (
     <button
       type="button"
@@ -47,22 +44,15 @@ export default function PlayerPickPanel({ mode, consent, picked, onMode, onConse
       )}
       {both && consent && (
         <p className="text-sm text-stone-600">
-          相手の同意あり。<button type="button" disabled={disabled} onClick={() => onConsent(false)} className="min-h-11 text-[#76591f] underline">取り消す</button>
+          相手の同意あり。二人とも分析します。<button type="button" disabled={disabled} onClick={() => onConsent(false)} className="min-h-11 text-[#76591f] underline">取り消す</button>
         </p>
       )}
-      <p className="text-sm leading-relaxed text-stone-600">
-        動画を止めて、<b>2人が立って構えている場面</b>で、
-        {need === 2 ? <><b>自分 → 相手</b>の順に同じ場面でタップ</> : <><b>自分</b>をタップ</>}
-        してください。{need === 1 && '相手は間合い（距離）を測るためだけに使い、相手の骨格や点数は出しません。'}
-      </p>
-      <p className="text-sm">
-        {picked === 0
-          ? <span className="font-semibold text-red-600">まだ選んでいません</span>
-          : <span className="font-semibold text-brand-700">{picked >= need ? '選びました' : `${picked}人選択中（あと${need - picked}人）`}</span>}
-        {picked > 0 && (
-          <button type="button" disabled={disabled} onClick={onClear} className="ml-2 min-h-11 text-brand-600 underline">選び直す</button>
-        )}
-      </p>
+      {!(both && consent) && (
+        <p className="text-sm leading-relaxed text-stone-600">
+          分析するのは<b>自分だけ</b>です。分析のとちゅうで「あなたはどちらですか？」と聞かれたら、自分を選んでください。
+          相手は間合い（距離）を測るためだけに使い、相手の骨格や点数は出さず、残しません。
+        </p>
+      )}
     </div>
   );
 }

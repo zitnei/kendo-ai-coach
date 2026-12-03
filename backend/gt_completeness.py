@@ -83,4 +83,15 @@ def check_complete(label):
         if not targets: missing.append("印を付けるコマがありません")
         if left: missing.append(f"審判・観客が未確認 {left}コマ")
         if label.get("partial"): missing.append("途中データの印が付いています")
+    elif label.get("kind") == "men":
+        # 面: 選んだコマを全部確かめたか（frontend の checkComplete と同じ）
+        targets = label.get("targets") if isinstance(label.get("targets"), list) else []
+        items = label.get("items") or {}
+        left = sum(1 for t in targets if not items.get(f"{float(t):.3f}"))
+        if not targets: missing.append("印を付けるコマがありません")
+        if left: missing.append(f"面が未確認 {left}コマ")
+        if label.get("partial"): missing.append("途中データの印が付いています")
+    elif label.get("kind") == "waza":
+        # 技（動画1本＝技1つ）: 技の名前が入っていれば完成
+        if not str(label.get("waza") or "").strip(): missing.append("技の名前がありません")
     return {"complete": not missing, "missing": missing, "notes": notes}

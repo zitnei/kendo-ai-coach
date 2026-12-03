@@ -128,6 +128,144 @@ function seekTo(video, time) {
   });
 }
 
+/** 見えている関節を囲む四角を、上下左右に2割広げたもの（押した点が人に当たったかを見るため） */
+function bodyBox(p: any): { x0: number; y0: number; x1: number; y1: number } | null {
+  const pts = Object.values(p).filter((q: any) => q && q.visibility > 0.3) as any[];
+  if (pts.length < 4) return null;
+  const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const mx = (x1 - x0) * 0.2 + 0.01, my = (y1 - y0) * 0.2 + 0.01;
+  x0 -= mx; x1 += mx; y0 -= my; y1 += my;
+  return { x0, y0, x1, y1 };
+}
+
+/**
+ * 人の体としてあり得る骨格か。切り抜きを小さくすると、腕や胴の一部だけに「小さな全身」を
+ * 当てはめた骨格が出ることがある（頭から足首まで全部が腕の高さに固まる）。それを落とす。
+ * 肩・腰が見えていて、腰が肩より下、見えている膝・足首は腰より下にあるものだけ通す。
+ */
+export function isPlausibleBody(p: any): boolean {
+  const ok = (q: any) => q && q.visibility > 0.3;
+  if (!ok(p.left_shoulder) || !ok(p.right_shoulder) || !ok(p.left_hip) || !ok(p.right_hip)) return false;
+  const sh = midpoint(p.left_shoulder, p.right_shoulder)!, hp = midpoint(p.left_hip, p.right_hip)!;
+  const torso = hp.y - sh.y;
+  if (torso < 0.02) return false;                                  // 腰が肩と同じ高さか上
+  const lows = ['left_knee', 'right_knee', 'left_ankle', 'right_ankle'].map((k) => p[k]).filter(ok);
+  if (lows.length && lows.some((q: any) => q.y < hp.y + torso * 0.2)) return false;   // 膝・足首が腰より上
+  const ankles = ['left_ankle', 'right_ankle'].map((k) => p[k]).filter(ok);
+  if (ankles.length && Math.max(...ankles.map((q: any) => q.y)) - hp.y < torso * 0.6) return false;   // 脚が短すぎる
+  return true;
+}
+
+/** 取れなかった短いすき間（maxGap コマまで）を、前後の骨格から直線でつないで埋める。埋めたコマは interpolated を立てる */
+export function fillShortGaps(got: Map<number, any>, maxGap = 6): Map<number, any> {
+  const idx = [...got.keys()].sort((a, b) => a - b);
+  for (let n = 0; n + 1 < idx.length; n++) {
+    const a = idx[n], b = idx[n + 1], gap = b - a - 1;
+    if (gap < 1 || gap > maxGap) continue;
+    const pa = got.get(a), pb = got.get(b);
+    for (let i = a + 1; i < b; i++) {
+      const t = (i - a) / (b - a), p: any = { interpolated: true };
+      for (const k of Object.values(LANDMARK_MAP)) {
+        const qa = pa[k], qb = pb[k];
+        if (!qa || !qb) continue;
+        p[k] = { x: qa.x + (qb.x - qa.x) * t, y: qa.y + (qb.y - qa.y) * t, z: 0, visibility: Math.min(qa.visibility ?? 1, qb.visibility ?? 1) };
+      }
+      got.set(i, p);
+    }
+  }
+  return got;
+}
+
+/**
+ * 押した人だけを、押したコマから前後に追って骨格を取り直す（「骨格を直す」の「この人に骨格を付ける」）。
+ * times[i] は骨格のコマ i の動画上の秒。tapIdx のコマで tap（正規化座標）に一番近い人から始め、
+ * 前へ・後ろへそれぞれ span コマまで追う。見失いが続いたらその向きはそこで止める。
+ * 戻り値: コマ番号 → 骨格（取れたコマだけ）。押した所に人がいなければ空。
+ */
+export async function trackPersonFromTap(videoUrl: string, times: number[], tapIdx: number, tap: { x: number; y: number },
+  { span = 30, onProgress }: { span?: number; onProgress?: (p: number) => void } = {}): Promise<Map<number, any>> {
+  const landmarker: any = await withTimeout(getLandmarker(), 60000, 'AIモデルの読み込みがタイムアウトしました。通信環境をご確認のうえ、再試行してください。');
+  const video = document.createElement('video');
+  video.src = videoUrl; video.muted = true; video.playsInline = true; video.preload = 'auto';
+  await new Promise<void>((resolve, reject) => {
+    let done = false; const fin = () => { if (!done) { done = true; resolve(); } };
+    video.addEventListener('loadeddata', fin); video.addEventListener('canplay', fin);
+    video.addEventListener('error', () => reject(new Error('動画を読み込めませんでした')));
+    setTimeout(fin, 8000); video.load();
+  });
+  const W = video.videoWidth || 640, H = video.videoHeight || 480;
+  const det = document.createElement('canvas'); det.width = 384; det.height = 384;
+  const dctx = det.getContext('2d')!;
+  const maxSide = Math.min(W, H);
+  // 切り抜く大きさ（画素）。手前に大きく写る人は、体が入りきる大きさで切り抜く
+  const sideFor = (bodyH: number) => Math.max(64, Math.min(maxSide, Math.round(Math.max(0.45 * H, bodyH * H * 1.6))));
+  const cands = (pos: { x: number; y: number }, side = sideFor(0)) => {
+    const sx = Math.max(0, Math.min(Math.round(pos.x * W - side / 2), W - side));
+    const sy = Math.max(0, Math.min(Math.round(pos.y * H - side / 2), H - side));
+    dctx.clearRect(0, 0, det.width, det.height);
+    dctx.drawImage(video, sx, sy, side, side, 0, 0, det.width, det.height);
+    return (landmarker.detect(det)?.landmarks || []).map((lms: any) => {
+      const p: any = mapPose(lms);
+      for (const k of Object.keys(p)) p[k] = { x: (sx + p[k].x * side) / W, y: (sy + p[k].y * side) / H, z: p[k].z, visibility: p[k].visibility };
+      return p;
+    });
+  };
+  // 画面全体でも探す（拡大した切り出しだけだと、端の人や大きく写る人を取りこぼす）
+  const full = document.createElement('canvas'); full.width = W; full.height = H;
+  const fctx = full.getContext('2d')!;
+  const candsFull = () => { fctx.drawImage(video, 0, 0, W, H); return (landmarker.detect(full)?.landmarks || []).map(mapPose); };
+  const out = new Map<number, any>();
+  const total = Math.min(times.length, 1 + 2 * span); let doneN = 0;
+  const tick = () => onProgress?.(Math.min(100, Math.round((100 * ++doneN) / total)));
+  // 押したコマ: 押した点のまわりを小・中・大の3つの大きさで切り抜き、画面全体とあわせて人を探す。
+  // 押した点が体の枠（見えている関節を囲む四角を2割広げたもの）に入っている人を選ぶ。
+  // 入っている人がいなければ、体の中心が押した点から0.15以内の一番近い人
+  await seekTo(video, times[tapIdx] ?? tapIdx / 10);
+  const all = [...cands(tap, sideFor(0)), ...cands(tap, Math.round(maxSide * 0.75)), ...cands(tap, maxSide), ...candsFull()];
+  const scored = all.filter(isPlausibleBody).map((p: any) => ({ p, c: poseCenter(p), b: bodyBox(p) })).filter((x: any) => x.c && x.b);
+  const dist = (x: any) => Math.hypot(x.c.x - tap.x, x.c.y - tap.y);
+  // 押した点を含む人のうち、体が大きく（頭から足まで）取れているものを優先する。
+  // 小さい切り抜きでは、脚が途中までしか入らない縮んだ骨格が押した点のすぐ近くに出やすいため
+  const hOf = (x: any) => x.b.y1 - x.b.y0;
+  const inside = scored.filter((x: any) => tap.x >= x.b.x0 && tap.x <= x.b.x1 && tap.y >= x.b.y0 && tap.y <= x.b.y1)
+    .sort((a: any, b: any) => (hOf(b) - dist(b) * 0.5) - (hOf(a) - dist(a) * 0.5));
+  const first: any = inside[0] || scored.filter((x: any) => dist(x) <= 0.15).sort((a: any, b: any) => dist(a) - dist(b))[0];
+  tick();
+  if (!first) return out;
+  out.set(tapIdx, first.p);
+  for (const dir of [1, -1]) {
+    let pos: { x: number; y: number } = first.c, scale = poseScale(first.p), misses = 0;
+    let bodyH = first.b.y1 - first.b.y0;
+    for (let s = 1; s <= span; s++) {
+      const i = tapIdx + dir * s;
+      if (i < 0 || i >= times.length) break;
+      await seekTo(video, times[i]);
+      let best: any = null, bestScore = Infinity;
+      let list = cands(pos, sideFor(bodyH)).filter(isPlausibleBody);
+      if (!list.length) list = candsFull().filter(isPlausibleBody);
+      for (const p of list) {
+        const c = poseCenter(p); if (!c) continue;
+        const d = Math.hypot(c.x - pos.x, c.y - pos.y); if (d > 0.18) continue;
+        const r = (poseScale(p) || 1e-4) / (scale || 1e-4); if (scale && (r < 0.55 || r > 1.8)) continue;
+        // 頭から足までの高さも前のコマとそろえる（全身と、脚が途中までの骨格が交互に出て、骨格が上下に跳ねるのを防ぐ）
+        const pb = bodyBox(p); const hr = pb ? (pb.y1 - pb.y0) / (bodyH || 1e-4) : 1;
+        if (hr < 0.7 || hr > 1.45) continue;
+        const sc = d + Math.abs(Math.log(r)) * 0.05 + Math.abs(Math.log(hr)) * 0.3;
+        if (sc < bestScore) { bestScore = sc; best = p; }
+      }
+      tick();
+      if (best) {
+        out.set(i, best); pos = poseCenter(best) || pos; scale = poseScale(best) || scale; misses = 0;
+        const bb = bodyBox(best); if (bb) bodyH = bb.y1 - bb.y0;
+      }
+      else if (++misses > 5) break;      // 見失いが続いたら、この向きは終わり（違う人に付けない）
+    }
+  }
+  video.removeAttribute('src'); try { video.load(); } catch { /* ignore */ }
+  return fillShortGaps(out);
+}
+
 // videoUrl から骨格フレーム配列を返す。各フレームは先頭の人を従来形式で持ち、全員分を poses に格納。
 // targets（[{x,y}...] 正規化座標）を渡すと、その位置の選手をタップ指定として追跡する。
 export async function extractPoseFrames(videoUrl, { fps = 10, maxSeconds = 30, onProgress, onStage, targets = null }: any = {}) {

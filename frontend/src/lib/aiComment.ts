@@ -12,6 +12,8 @@ import { ITEM_DEFS, formatRecord, type FitnessResult } from './fitnessTest';
 import { BAND_TEXT, GRADE_LABEL, compareToNational, surveyGradeForAge } from './fitnessAverage';
 import type { ShinGiTai } from './coachAssessment';
 import { kokoro52Facts, type Kokoro52Answer } from './kokoro52';
+import { ageBandOf, isChildBand, toneFor, CHILD_EIGHT_DAN_NOTE } from './ageProfile';
+import { furiganaOn } from './furigana';
 
 // AIコメントはVPS（常時起動のサーバー）が作る。APIキーはそこにだけ置く。
 const COMMENT_BACKEND: string =
@@ -19,7 +21,6 @@ const COMMENT_BACKEND: string =
 
 const TIMEOUT_MS = 30000;
 // n8n は4つを順に書く（ふつう6〜10秒。AIの切り替えが起きると長くなる）
-const N8N_TIMEOUT_MS = 90000;
 
 export type CommentKey = 'mental' | 'technique' | 'fitness' | 'overall';
 
@@ -135,14 +136,29 @@ function fitnessFacts(f: FitnessResult | null | undefined) {
 
 export function buildFacts(input: FactsInput) {
   const sgt = input.shinGiTai;
+  // 年代に合わせた書き方（lib/ageProfile.ts）。年がわからなければ、これまでどおり
+  const band = ageBandOf(input.age ?? input.fitness?.age);
+  const tone = toneFor(band, furiganaOn());
+  // 子どもには八段との比較の数字を渡さない（かけ離れていて、やる気を下げるため）
+  let giDetail: Record<string, any> = input.giDetail || {};
+  if (isChildBand(band) && '八段のお手本との比較' in giDetail) {
+    giDetail = { ...giDetail, 八段のお手本との比較: CHILD_EIGHT_DAN_NOTE };
+  }
+  // 打突を1本ずつ比べた結果も、子どもには近さの数字を渡さない（直す所・直し方だけ）
+  const mcKey = '八段の先生と打突を1本ずつ比べた結果';
+  if (isChildBand(band) && giDetail[mcKey] && typeof giDetail[mcKey] === 'object') {
+    const { 先生との近さ: _a, 満点: _b, 区切りごとの近さ: _c, ...rest } = giDetail[mcKey];
+    giDetail = { ...giDetail, [mcKey]: { ...rest, 子どもへの書き方: CHILD_EIGHT_DAN_NOTE } };
+  }
   return {
+    ...(tone ? { 書き方の指示: tone } : {}),
     // 選手の名前は送らない（外部のAIに個人を特定できる情報を渡さないため）
     心: input.kokoro52 ? kokoro52Facts(input.kokoro52) : mentalFacts(input),
     技: input.giScore == null ? '未入力（骨格分析の点数なし）' : {
       骨格分析の点: Math.round(input.giScore),
       満点: 100,
       気づいた点: (input.giNotes || []).slice(0, 6),
-      ...(input.giDetail || {}),
+      ...giDetail,
     },
     体: fitnessFacts(input.fitness),
     総合: sgt ? {
@@ -177,35 +193,16 @@ async function postJson(url: string, facts: unknown, timeoutMs: number): Promise
 
 /**
  * AIコメントを作ってもらう。失敗しても例外を投げない。
- * 1. n8n の流れ（体 → 技 → 心 → 総合 を1つずつ書く）
- * 2. だめなら、サーバーの1回まとめ（/comment）
- * 3. それもだめなら ok=false。画面はアプリの決まった文章を出す
- * どちらの道でも、サーバー側で作り話の検査を必ず通る。
+ * 有料のAIなので、分析1件につきAIを1回だけ呼ぶ（サーバーの1回まとめ /comment で、心・技・体・総合を一度に書く）。
+ * 同じ分析（同じ事実）なら、どの端末から開いてもサーバーが保存した文章を返し、AIは呼ばない。
+ * 失敗したら ok=false。画面はアプリの決まった文章を出す（もう一度AIを呼び直すことはしない）。
+ * サーバー側で作り話の検査を必ず通る。
  */
 export async function fetchAiComments(facts: unknown): Promise<AiCommentResult> {
   if (!COMMENT_BACKEND) return { ...EMPTY, error: 'AIコメントのサーバーが設定されていません' };
-
-  // 1. n8n の流れ（4つを順に書くので、1回まとめより少し時間がかかる）
-  const n8n = await postJson(`${COMMENT_BACKEND}/webhook/kendo-comment`, facts, N8N_TIMEOUT_MS);
-  const n8nComments = compact<string>(n8n.data?.comments);
-  const n8nBy = compact<'ai' | 'fixed'>(n8n.data?.by);
-  // 未入力の分野の決まった1文しか無いときは、AIが書けなかった（上限など）ということなので次の道へ
-  const n8nWroteSomething = Object.keys(n8nComments).some((k) => n8nBy[k as CommentKey] !== 'fixed');
-  if (n8n.data?.ok && n8nWroteSomething) {
-    return {
-      ok: true,
-      comments: n8nComments,
-      by: n8nBy,
-      rejected: compact<string>(n8n.data?.rejected),
-      error: null,
-      via: 'n8n',
-    };
-  }
-
-  // 2. サーバーの1回まとめ
   const one = await postJson(`${COMMENT_BACKEND}/comment`, facts, TIMEOUT_MS);
   if (one.error) {
-    return { ...EMPTY, error: `AIコメントを取得できませんでした（n8n: ${n8n.error || '文章なし'} / サーバー: ${one.error}）` };
+    return { ...EMPTY, error: `AIコメントを取得できませんでした（${one.error}）` };
   }
   return {
     ok: !!one.data?.ok,

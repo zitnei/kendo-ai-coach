@@ -10,7 +10,7 @@ GPUが使えない場合は自動的にCPUで動作する。
 起動:  py -m uvicorn main:app --host 127.0.0.1 --port 8000
 """
 import os
-import copy
+import hashlib
 import json
 import re
 import tempfile
@@ -49,9 +49,12 @@ import numpy as np
 from rtmlib import YOLOX, RTMPose
 from rtmlib.tools.pose_estimation.post_processings import get_simcc_maximum
 
+from tap_track import track_taps, appearance_similarity, blend_appearance  # noqa: F401
 from tracking import run_tracking, select_player_pair, emit_frames, score_track, missing_boxes
 from stabilize import stabilize as stabilize_frames
 import shinai_detect
+import scene_cuts
+import player_reid
 import llm_comment
 import chat_ai
 
@@ -72,6 +75,8 @@ import accounts  # noqa: E402
 app.include_router(accounts.router)
 import ground_truth  # noqa: E402
 app.include_router(ground_truth.router)
+import drive_export  # noqa: E402
+app.include_router(drive_export.router)
 import gt_worker  # noqa: E402
 
 
@@ -395,36 +400,6 @@ def appearance_feature(frame, bbox_px, w, h):
 
 
 # 見た目（色ヒストグラム）の一致判定パラメータ
-APPEARANCE_MIN_SIM = 0.35    # これ未満は「明らかな別人」として弾く
-APPEARANCE_WEIGHT = 0.10     # 割当コストで見た目をどれだけ重視するか（距離と同じ尺度に換算）
-APPEARANCE_BLEND = 0.85      # 見た目の更新率（大きいほど過去を重視＝急な乗り移りに強い）
-TAP_RADIUS_SCALE = 0.8
-TAP_RADIUS_MIN = 0.05
-TAP_RADIUS_MAX = 0.15
-TAP_INITIAL_RADIUS = 0.20
-TAP_SIZE_RATIO = (0.5, 2.2)
-
-
-def appearance_similarity(a, b):
-    """2つの色ヒストグラムの一致度（0〜1）。どちらか無ければ None（判定不能）。
-
-    バタチャリヤ係数（重なり具合の総和）を使う。同一人物なら概ね 0.5 以上、
-    別人だと下がる。剣道は全員が似た黒い防具なので、絶対値での断定はせず
-    「明らかに違う相手を弾く」用途に留める。
-    """
-    if not a or not b or len(a) != len(b):
-        return None
-    return float(sum((x * y) ** 0.5 for x, y in zip(a, b)))
-
-
-def blend_appearance(prev, cur):
-    """見た目の指紋を緩やかに更新する（急に別人へ引っ張られないように）。"""
-    if not cur:
-        return prev
-    if not prev or len(prev) != len(cur):
-        return list(cur)
-    k = APPEARANCE_BLEND
-    return [k * p + (1.0 - k) * c for p, c in zip(prev, cur)]
 
 
 def _mean(values, default=0.0):
@@ -462,10 +437,6 @@ def health():
         "default": DEFAULT_TIER,
         "loaded": list(_pose.keys()),
         "llm": llm_comment.status(),
-        # 画面が「この機能があるサーバーか」を見分けるため。
-        #   pick_time: タップの時刻（t）から前後に追う
-        #   opponent_position: opponent=position で相手を腰の位置だけにして返す
-        "features": ["pick_time", "opponent_position"],
     }
 
 
@@ -622,9 +593,23 @@ def intake_players(request: Request, user: dict = Depends(accounts.current_user)
     return {"ok": True, "players": rows}
 
 
+def _intake_names(rec: dict) -> set:
+    """その受検記録に入っている人の名前（心・体それぞれの data.name）。"""
+    out = set()
+    for kind in ("mental", "fitness"):
+        part = rec.get(kind)
+        if isinstance(part, dict) and isinstance(part.get("data"), dict):
+            k = _name_key(part["data"].get("name"))
+            if k:
+                out.add(k)
+    return out
+
+
 @app.get("/intake/{code}")
-def intake_get(request: Request, code: str, _user: dict = Depends(accounts.current_user)):
-    """アプリの画面から、受検コードで結果を取り込む。"""
+def intake_get(request: Request, code: str, user: dict = Depends(accounts.current_user)):
+    """アプリの画面から、受検コードで結果を取り込む。
+    心・体の自己検査は繊細な個人情報。管理者以外は、自分に見える選手（家族・担当）と
+    同じ名前の記録しか取り込めない（コードが漏れても、ほかの家の結果は読めないように）。"""
     ip = _client_ip(request)
     if _too_many(f"intake-get:{ip}", 120):
         return JSONResponse({"ok": False, "error": "しばらく時間をおいてからお試しください"}, status_code=429)
@@ -636,6 +621,24 @@ def intake_get(request: Request, code: str, _user: dict = Depends(accounts.curre
         return JSONResponse({"ok": False, "error": "この受検コードの結果は見つかりません"}, status_code=404)
     with open(path, encoding="utf-8") as f:
         rec = json.load(f)
+    # 管理者はそのまま。それ以外は、自分に見える選手と名前が合うときだけ返す
+    if user["role"] != "admin":
+        names = _intake_names(rec)
+        allowed = set()
+        with accounts.db() as c:
+            where, values = accounts._player_where(c, user)
+            for row in c.execute(f"SELECT data FROM players WHERE {where}", values).fetchall():
+                try:
+                    k = _name_key(json.loads(row["data"]).get("name"))
+                    if k:
+                        allowed.add(k)
+                except Exception:
+                    continue
+        # 名前が1つも入っていない記録は判断できないので渡さない（安全側）
+        if not names or not (names & allowed):
+            return JSONResponse(
+                {"ok": False, "error": "この受検コードの結果は、あなたの選手の記録ではないため取り込めません（選手の名前と一致しません）。"},
+                status_code=403)
     return {"ok": True, **rec}
 
 
@@ -728,10 +731,55 @@ def comment(request: Request, payload: dict = Body(...)):
     facts = payload.get("facts") if isinstance(payload, dict) else None
     if not isinstance(facts, dict) or not facts:
         return {"ok": False, "comments": {}, "error": "facts がありません"}
+    # 有料のAIなので、同じ分析（同じ事実）には1回だけ書く。どの端末から開いても、2回目からは保存した文章を返す
+    key = hashlib.sha256(json.dumps(facts, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+    hit = _comment_cache_get(key)
+    if hit:
+        return {**hit, "cached": True}
     try:
-        return llm_comment.generate(facts)
+        r = llm_comment.generate(facts)
     except Exception as e:      # ここで落ちてもアプリの画面は止めない
         return {"ok": False, "comments": {}, "error": f"内部エラー（{type(e).__name__}）"}
+    if r.get("ok") and len(r.get("comments") or {}) >= 4:
+        _comment_cache_put(key, {"ok": True, "comments": r["comments"], "rejected": {}, "error": None})
+    return r
+
+
+COMMENT_CACHE = os.path.join(os.environ.get("KENDO_DATA_DIR", "/root/kendo-data"), "comment_cache.json")
+COMMENT_CACHE_DAYS = 800      # 1年分の成長を見比べられるよう、2年あまり残す
+_comment_lock = threading.Lock()
+
+
+def _comment_cache_load() -> dict:
+    try:
+        with open(COMMENT_CACHE, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _comment_cache_get(key: str):
+    with _comment_lock:
+        row = _comment_cache_load().get(key)
+    if row and time.time() - row.get("at", 0) < COMMENT_CACHE_DAYS * 86400:
+        return row.get("result")
+    return None
+
+
+def _comment_cache_put(key: str, result: dict) -> None:
+    with _comment_lock:
+        all_ = _comment_cache_load()
+        now = time.time()
+        all_ = {k: v for k, v in all_.items() if now - v.get("at", 0) < COMMENT_CACHE_DAYS * 86400}
+        all_[key] = {"at": now, "result": result}
+        try:
+            os.makedirs(os.path.dirname(COMMENT_CACHE), exist_ok=True)
+            tmp = COMMENT_CACHE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(all_, f, ensure_ascii=False)
+            os.replace(tmp, COMMENT_CACHE)
+        except OSError:
+            pass
 
 
 @app.get("/models")
@@ -900,203 +948,7 @@ def recover_missing(video_path, per_frame, assignments, pose_model, fps, max_sec
     return out
 
 
-def _opponent_mode(v):
-    """相手の扱い。"position" = 自分だけ選んだ（相手は間合いの位置だけ）。それ以外は従来どおり。"""
-    return "position" if str(v or "").strip().lower() == "position" else ""
-
-
-def _nearest_sample(sampled_times, t):
-    """タップした時刻にいちばん近いサンプルの番号。時刻が無ければ最初のコマ。"""
-    if t is None or not sampled_times:
-        return 0
-    try:
-        t = float(t)
-    except (TypeError, ValueError):
-        return 0
-    return min(range(len(sampled_times)), key=lambda i: abs(sampled_times[i] - t))
-
-
-def _guess_opponent(det, me):
-    """自分だけ選んだときの相手の位置。タップしたコマで、自分を除いて
-    自分にいちばん近く、見た目の大きさが近い（0.6〜1.6倍）人物。"""
-    if not det:
-        return None
-    mine = min(det, key=lambda p: (p["cx"] - me["x"]) ** 2 + (p["cy"] - me["y"]) ** 2)
-    best, best_d = None, None
-    for p in det:
-        if p is mine:
-            continue
-        if mine["h"] > 0 and not (0.6 <= p["h"] / mine["h"] <= 1.6):
-            continue
-        d = ((p["cx"] - mine["cx"]) ** 2 + (p["cy"] - mine["cy"]) ** 2) ** 0.5
-        if d > max(0.5, mine["h"] * 4):   # 遠すぎる人（審判・客席）は相手にしない
-            continue
-        if best_d is None or d < best_d:
-            best, best_d = p, d
-    return {"x": best["cx"], "y": best["cy"]} if best else None
-
-
-def _pose_box(pose):
-    """骨格の関節から外枠 (x1, y1, x2, y2)。信頼度の低い関節は使わない。"""
-    pts = [(j["x"], j["y"]) for j in (pose or {}).values()
-           if isinstance(j, dict) and "x" in j and j.get("visibility", 1.0) >= 0.3]
-    if len(pts) < 4:
-        return None
-    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-    return min(xs), min(ys), max(xs), max(ys)
-
-
-def _tap_cost(pose, tap):
-    """タップした点が、その人の外枠（少し広げる）に入るなら、中心からの距離。入らなければ None。"""
-    b = _pose_box(pose)
-    if b is None:
-        return None
-    x1, y1, x2, y2 = b
-    mx, my = (x2 - x1) * 0.25 + 0.01, (y2 - y1) * 0.15 + 0.01
-    if not (x1 - mx <= tap["x"] <= x2 + mx and y1 - my <= tap["y"] <= y2 + my):
-        return None
-    return ((tap["x"] - (x1 + x2) / 2) ** 2 + (tap["y"] - (y1 + y2) / 2) ** 2) ** 0.5
-
-
-def _match_taps_to_auto(frames_out, taps, k, window=5):
-    """自動で出した2人（poses[0], poses[1]）のうち、タップした人はどちらか。
-    タップした場面の前後 window コマで、タップした点がその人の外枠に入るかで決める。
-    戻り値: 新しい並び（[自分の元の番号, 相手の元の番号]）。合わなければ None。"""
-    if not frames_out or not taps:
-        return None
-    votes = {}
-    for i in range(max(0, k - window), min(len(frames_out), k + window + 1)):
-        ps = frames_out[i].get("poses") or []
-        if len(ps) < 2:
-            continue
-        for order in ([0, 1], [1, 0]):
-            costs = [_tap_cost(ps[order[j]], taps[j]) for j in range(len(taps))]
-            if all(c is not None for c in costs):
-                votes[tuple(order)] = votes.get(tuple(order), 0) + 1
-    if not votes:
-        return None
-    best = max(votes.items(), key=lambda kv: kv[1])
-    # 2人とも同じくらい合う（重なっている）ときは決めない
-    if len(votes) == 2 and abs(votes[(0, 1)] - votes[(1, 0)]) <= 1:
-        return None
-    return list(best[0])
-
-
-def _reorder_poses(frames_out, order):
-    """poses と status を order の並びにし、先頭の骨格（従来形式の値）も付け直す。"""
-    if order == [0, 1]:
-        return frames_out
-    out = []
-    for fr in frames_out:
-        ps = list(fr.get("poses") or [])
-        st = list(fr.get("status") or [])
-        if len(ps) < 2:
-            out.append(fr)
-            continue
-        ps = [ps[order[0]], ps[order[1]]] + ps[2:]
-        if len(st) >= 2:
-            st = [st[order[0]], st[order[1]]] + st[2:]
-        joint_keys = set()
-        for p in fr.get("poses") or []:
-            if p:
-                joint_keys |= set(p.keys())
-        base = {kk: v for kk, v in fr.items() if kk not in joint_keys and kk not in ("poses", "status")}
-        first = next((p for p in ps if p), None)
-        out.append({**(first or {}), **base, "poses": ps, "status": st})
-    return out
-
-
-def _track_taps(per_frame, tgts, start=0):
-    """タップした各選手を、start のコマから前後両方向に追う。
-    戻り値: (frames_out, 見た目で弾いた回数)。poses[i] は i 番目にタップした人。"""
-    def new_state():
-        return [{"pos": (tg["x"], tg["y"]), "size": None, "last": None, "miss": 0, "appear": None}
-                for tg in tgts]
-
-    rejects = [0]
-
-    def step(state, det):
-        # 各選手×各検出の候補ペアを作り、「近さ＋見た目の一致度」で重複なく割り当てる。
-        # これにより2つの骨格が同じ人物に重ならず、競合時は良い方が取り、もう一方は保持で待つ。
-        pairs = []
-        for ti, st in enumerate(state):
-            # 探索範囲は選手の体格（画面上の高さ）に比例させる。固定値だと、会場全体を映す
-            # 引きの画角で選手が小さく写る場合、隣で別の試合をしている人を誤って掴みやすい。
-            radius = TAP_INITIAL_RADIUS if st["size"] is None else max(TAP_RADIUS_MIN, min(TAP_RADIUS_MAX, st["size"] * TAP_RADIUS_SCALE))
-            # 見失っている間は少しずつ探索を広げる（本人が動いた先で拾い直せるように）
-            if st["miss"] > 0:
-                radius = min(0.25, radius * (1.0 + 0.15 * st["miss"]))
-            for di, info in enumerate(det):
-                if st["size"] and st["size"] > 0:
-                    ratio = info["h"] / st["size"]
-                    if ratio < TAP_SIZE_RATIO[0] or ratio > TAP_SIZE_RATIO[1]:  # 極端に大きさが違う人物のみ除外
-                        continue
-                d = ((info["cx"] - st["pos"][0]) ** 2 + (info["cy"] - st["pos"][1]) ** 2) ** 0.5
-                if d >= radius:
-                    continue
-                # 見た目（服装の色分布）の一致度で「明らかな別人」を弾く。
-                sim = appearance_similarity(st["appear"], info.get("appearance"))
-                if sim is not None and sim < APPEARANCE_MIN_SIM:
-                    rejects[0] += 1
-                    continue
-                cost = d - (sim if sim is not None else 0.0) * APPEARANCE_WEIGHT
-                pairs.append((cost, ti, di))
-        pairs.sort()
-        assigned, used_det = {}, set()
-        for cost, ti, di in pairs:
-            if ti in assigned or di in used_det:
-                continue
-            assigned[ti] = di
-            used_det.add(di)
-        # poses[0]=選手① / poses[1]=選手② と位置を固定する（見失った方は None）。
-        poses = [None] * len(state)
-        for ti, st in enumerate(state):
-            if ti in assigned:
-                di = assigned[ti]
-                st["pos"] = (det[di]["cx"], det[di]["cy"])
-                st["size"] = det[di]["h"]
-                st["last"] = det[di]["joints"]
-                st["miss"] = 0
-                # 見た目は少しずつ更新（照明や向きの変化に追随しつつ、急な乗り移りは防ぐ）
-                st["appear"] = blend_appearance(st["appear"], det[di].get("appearance"))
-                poses[ti] = det[di]["joints"]
-            else:
-                # 見失い中は骨格を出さない。抜けは後で stabilize が前後からつないで埋める
-                st["miss"] += 1
-        status = ["tracked" if p else "undetected" for p in poses]
-        first = next((p for p in poses if p), None)
-        return {**first, "poses": poses, "status": status} if first else {"poses": poses, "status": status}
-
-    n = len(per_frame)
-    out = [None] * n
-    if n == 0:
-        return [], 0
-    start = max(0, min(n - 1, int(start)))
-    fwd = new_state()
-    out[start] = step(fwd, per_frame[start])
-    snap = copy.deepcopy(fwd)          # タップしたコマで掴んだ姿（位置・大きさ・見た目）から後ろへも追う
-    for i in range(start + 1, n):
-        out[i] = step(fwd, per_frame[i])
-    for i in range(start - 1, -1, -1):
-        out[i] = step(snap, per_frame[i])
-    return out, rejects[0]
-
-
-def _opponent_position_only(frames_out):
-    """相手（poses[1]）は間合いを測るための腰の位置だけを残し、ほかの関節は返さない。
-    自分だけ選んだときに、同意のない相手の骨格を外へ出さないため。"""
-    keep = ("left_hip", "right_hip")
-    for fr in frames_out:
-        ps = fr.get("poses")
-        if not ps or len(ps) < 2 or not ps[1]:
-            continue
-        ps[1] = {k: v for k, v in ps[1].items() if k in keep}
-        ps[1]["position_only"] = True
-    return frames_out
-
-
 def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progress_cb=None, roi=None,
-                   opponent_mode="",
                    court_corners=None, court_w=COURT_SIZE_DEFAULT, court_h=COURT_SIZE_DEFAULT):
     """動画1本を解析して結果dictを返す（処理の本体・同期）。
 
@@ -1123,10 +975,19 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         total_samples = max(1, int(span / step))
 
         per_frame = []  # 各サンプルフレームの検出リスト [{"joints":..., "cx":..., "cy":..., "h":...}]
+        # 選手の見た目を覚えて追う仕組み（player_reid.py）。タップ指定が無く、部品がそろっているときだけ使う
+        reid_on = (not tgts) and player_reid.available() and os.environ.get("KENDO_REID", "1") != "0"
+        reid_error = None
+        reid_time = {"features": 0.0, "track": 0.0, "cache": 0.0}   # 段階ごとの時間（秒。診断用）
+        reid_frames = None
+        reid_seed = None
+        reid_info = None
         sampled_times = []  # 元動画上の秒。GT は browser currentTime 秒なので必ず保持する。
         idx = 0
         truncated = False
         t_start = time.monotonic()
+        # 映像の切り替え・暗転・スロー再生の印（打突を数えない場面。scene_cuts.py）
+        scene_watch = scene_cuts.SceneWatch()
         while True:
             ok, frame = cap.read()
             if not ok:
@@ -1136,7 +997,12 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
             if POSE_TIME_BUDGET > 0 and (time.monotonic() - t_start) > POSE_TIME_BUDGET:
                 truncated = True  # 処理時間の上限に到達。ここまでの結果を返す
                 break
+            try:
+                scene_watch.feed(frame)
+            except Exception:
+                pass
             if idx % step == 0:
+                scene_watch.mark()
                 pts_ms = cap.get(cv2.CAP_PROP_POS_MSEC)
                 sampled_times.append((pts_ms / 1000.0) if pts_ms and pts_ms >= 0 else (idx / vfps))
                 h, w = frame.shape[:2]
@@ -1198,6 +1064,21 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                             "wrist": wrist,                                 # 手首の平均信頼度
                             "center_dist": ((cx - 0.5) ** 2 + (cy - 0.5) ** 2) ** 0.5,
                         })
+                if reid_on and det:
+                    # 体の見た目（全員）と面の確率（3コマに1コマ）。動画を読み直さないよう、ここで計算する
+                    _t0 = time.monotonic()
+                    try:
+                        for d_, f_ in zip(det, player_reid.body_features(frame, det)):
+                            d_["feat"] = f_
+                        for d_, c_ in zip(det, player_reid.color_features(frame, det)):
+                            d_["color"] = c_     # 服の色（①②を見分ける）
+                        if len(per_frame) % player_reid.MEN_EVERY == 0:
+                            for d_, m_ in zip(det, player_reid.head_men_prob(frame, det)):
+                                d_["menp"] = m_
+                    except Exception as e:  # 失敗したら今までの追跡に戻す
+                        reid_on = False
+                        reid_error = f"{type(e).__name__}: {e}"
+                    reid_time["features"] += time.monotonic() - _t0
                 per_frame.append(det)
                 if progress_cb is not None:
                     progress_cb(len(per_frame), total_samples)
@@ -1230,9 +1111,10 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         # 近すぎない人物（審判等）を拾わないよう、再取得は radius 以内のみ。
         frames_out = []
         tracking_info = {"mode": "tap_targets"}  # 追跡・選手選定の結果（診断用）
-        def _auto_track():
-            """指定なし：全員にIDを付けて追跡し、履歴から「対戦しているペア」を選んで固定する。"""
-            frames_out, tracking_info = [], {}
+        if tgts:
+            frames_out, tap_info = track_taps(per_frame, tgts)
+            tracking_info.update(tap_info)
+        else:
             # 指定なし：全員にIDを付けて追跡し、履歴から「対戦しているペア」を選んで固定する。
             # フレームごとに選び直さないので、選手が途中で入れ替わらない。
             # 四隅が指定されていれば、1フレームで人が動ける実寸の上限で足切りする
@@ -1244,13 +1126,33 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                 import pickle
                 with open(dump_path, "wb") as f:
                     pickle.dump({"per_frame": per_frame, "max_move": max_move}, f)
-            assignments, summaries, merged = run_tracking(per_frame, max_court_move=max_move)
-            id_a, id_b, pair_debug = select_player_pair(summaries, assignments)
-            # 見失った区間は「このあたりに居るはず」という枠を予測し、そこへ姿勢推定を
-            # かけ直して拾う。鍔迫り合いで2人が1つの枠に融合する場面を埋めるため。
-            recovered = recover_missing(video_path, per_frame, assignments, pose_model,
-                                        fps, max_seconds, max_move)
-            if id_a is not None:
+            if reid_on:
+                # まず選手の見た目を覚えて追う仕組み。出発点が見つからない・失敗したときは今までの追跡
+                _t0 = time.monotonic()
+                try:
+                    seed = player_reid.propose_seed(per_frame)
+                    if seed is not None:
+                        feats = [[d.get("feat") for d in fr] for fr in per_frame]
+                        reid_frames, reid_info = player_reid.track(per_frame, feats, seed[0], seed[1])
+                        reid_seed = seed
+                except Exception as e:
+                    reid_frames = None
+                    reid_error = f"{type(e).__name__}: {e}"
+                reid_time["track"] = time.monotonic() - _t0
+            if reid_frames is not None:
+                # 新しい追跡がうまくいったときは、今までの追跡（動画を読み直して姿勢を取り直す重い処理を含む）は動かさない
+                frames_out = reid_frames
+                tracking_info = dict(reid_info)
+            else:
+                assignments, summaries, merged = run_tracking(per_frame, max_court_move=max_move)
+                id_a, id_b, pair_debug = select_player_pair(summaries, assignments)
+                # 見失った区間は「このあたりに居るはず」という枠を予測し、そこへ姿勢推定を
+                # かけ直して拾う。鍔迫り合いで2人が1つの枠に融合する場面を埋めるため。
+                recovered = recover_missing(video_path, per_frame, assignments, pose_model,
+                                            fps, max_seconds, max_move)
+            if reid_frames is not None:
+                pass
+            elif id_a is not None:
                 frames_out, lock_info = emit_frames(assignments, id_a, id_b,
                                                     max_court_move=max_move,
                                                     recovered=recovered)
@@ -1277,44 +1179,6 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                     "tracks_merged": merged,
                     **pair_debug,
                 }
-            return frames_out, tracking_info
-
-        if tgts:
-            # タップした時刻（t, 秒）のコマから追い始め、後ろへ・前へと両方向に追う。
-            # 動画の最初は蹲踞・入場などで選手が審判と重なりやすく、そこから追うと
-            # 審判を掴んだまま離れない（正解データの動画6で 4% まで落ちた）。
-            start_t = tgts[0].get("t") if isinstance(tgts[0], dict) else None
-            k = _nearest_sample(sampled_times, start_t)
-            tg_pts = [{"x": float(tg["x"]), "y": float(tg["y"])} for tg in tgts]
-            opp_auto = False
-            if len(tg_pts) == 1 and opponent_mode == "position":
-                # 自分だけ選んだとき: 相手は「打てる距離か（間合い）」を測るためだけに追う。
-                # タップしたコマで自分にいちばん近く、大きさが近い人を相手とみなす。
-                opp = _guess_opponent(per_frame[k] if per_frame else [], tg_pts[0])
-                if opp is not None:
-                    tg_pts.append(opp)
-                    opp_auto = True
-            # まず自動の追跡（動画全体を見て2人を決める。途中で乗り移りにくい）で2人を出し、
-            # タップした場面でその2人のどちらかが「タップした人」なら、それを使って並べ替える。
-            # 自動の2人にタップした人がいない（観客・審判を選んでいた）ときだけ、タップから追う。
-            auto_out, auto_info = _auto_track()
-            n_user = len(tgts)
-            order = _match_taps_to_auto(auto_out, tg_pts[:n_user], k)
-            appear_rejects = 0
-            if order is not None:
-                frames_out = _reorder_poses(auto_out, order)
-                tracking_info = {**auto_info, "mode": "tap_on_auto", "auto_mode": auto_info.get("mode")}
-                opp_auto = (n_user == 1 and opponent_mode == "position")
-            else:
-                frames_out, appear_rejects = _track_taps(per_frame, tg_pts, k)
-                tracking_info = {"mode": "tap_targets", "auto_rejected": True}
-            tracking_info["start_index"] = k
-            tracking_info["start_time_sec"] = (float(sampled_times[k]) if sampled_times else 0.0)
-            tracking_info["players_selected"] = len(tgts)
-            tracking_info["opponent"] = "position_only" if opp_auto else ("full" if len(tg_pts) >= 2 else "none")
-            tracking_info["appearance_rejects"] = appear_rejects
-        else:
-            frames_out, tracking_info = _auto_track()
 
         # --- 診断サマリ（第1段階の合格条件「検出0のフレームが無い」を確認するため常に返す） ---
         counts = [len(d) for d in per_frame]
@@ -1354,10 +1218,6 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         except Exception as e:
             diagnostics["stabilize"] = {"error": str(e)}
 
-        # 自分だけ選んだときは、相手を腰の位置だけにする（重なり判定・補間は全身で済ませた後）
-        if tracking_info.get("opponent") == "position_only":
-            frames_out = _opponent_position_only(frames_out)
-
         # 骨格が出せなかった理由の内訳（選手ごと）。UIで「なぜ見えないか」を示すために使う。
         try:
             reasons = [{}, {}]
@@ -1374,6 +1234,18 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         for i, fr in enumerate(frames_out):
             fr["source_time_sec"] = float(sampled_times[i] if i < len(sampled_times) else i / fps)
 
+        # 切り替え・暗転・スローの印をコマに付ける（立っている印だけ。アプリはこのコマの近くの打突を数えない）
+        try:
+            scene_marks = scene_watch.finish()
+            for i, fr in enumerate(frames_out):
+                if i < len(scene_marks):
+                    for k, v in scene_marks[i].items():
+                        if v:
+                            fr[k] = True
+            diagnostics["scene"] = scene_cuts.summary(scene_marks)
+        except Exception as e:
+            diagnostics["scene"] = {"error": str(e)}
+
         # 竹刀の位置を足す（動画を読み直す第2パス）。既定では無効。
         # 竹刀の検出はまだ実用水準に達しておらず、誤った線を出す方が害が大きい。
         try:
@@ -1382,6 +1254,26 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
             diagnostics["shinai"] = {"enabled": False, "error": str(e)}
 
         result = {"frames": frames_out, "pose_fps": fps, "truncated": truncated, "diagnostics": diagnostics}
+        if reid_error:
+            diagnostics["reid_error"] = reid_error
+        diagnostics["timing"] = {"total": round(time.monotonic() - t_start, 1),
+                                 **{k: round(v, 1) for k, v in reid_time.items()}}
+        # 画面で「この2人で合っていますか？」と確かめ、違えば /retrack で選び直せるようにする
+        if reid_on and not tgts and per_frame:
+            try:
+                seed_f, chosen = reid_seed if reid_frames is not None else _fallback_seed(per_frame, frames_out)
+                if seed_f is not None:
+                    _t0 = time.monotonic()
+                    result["reid"] = {
+                        "token": player_reid.save_cache(per_frame, fps, sampled_times),
+                        "seed_frame": int(seed_f),
+                        "seed_time": float(sampled_times[seed_f] if seed_f < len(sampled_times) else seed_f / fps),
+                        "chosen": [int(c) for c in chosen],
+                        "candidates": player_reid.candidates(per_frame[seed_f]),
+                    }
+                    diagnostics["timing"]["cache"] = round(time.monotonic() - _t0, 1)
+            except Exception as e:
+                diagnostics["reid_cache_error"] = f"{type(e).__name__}: {e}"
 
         # debug=1 のときだけ、人物ごとの明細を返す（重いので既定は返さない）。
         if want_debug:
@@ -1410,6 +1302,24 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
     finally:
         if cap is not None:
             cap.release()
+
+
+def _fallback_seed(per_frame, frames_out):
+    """新しい追跡の出発点が見つからなかったとき、今までの追跡で2人とも出ていて離れているコマを、確かめる場面にする。
+    出した骨格の関節は検出のものをそのまま使っているので、同じものを指す検出の番号を探す。"""
+    for i, fr in enumerate(frames_out):
+        ps = fr.get("poses") or []
+        if len(ps) < 2 or not ps[0] or not ps[1] or i >= len(per_frame):
+            continue
+        idx = [next((j for j, d in enumerate(per_frame[i]) if d["joints"] is p), None) for p in ps[:2]]
+        if None in idx or idx[0] == idx[1]:
+            continue
+        a, b = per_frame[i][idx[0]], per_frame[i][idx[1]]
+        if a.get("feat") is None or b.get("feat") is None:
+            continue
+        if ((a["cx"] - b["cx"]) ** 2 + (a["cy"] - b["cy"]) ** 2) ** 0.5 >= player_reid.SEP * max(a["h"], b["h"]):
+            return i, idx
+    return None, None
 
 
 async def _save_upload(file: UploadFile) -> str:
@@ -1482,7 +1392,6 @@ async def extract(
     roi: str = Form(""),
     court: str = Form(""),
     court_size: float = Form(COURT_SIZE_DEFAULT),
-    opponent: str = Form(""),
 ):
     """同期版。接続したまま処理するので、長い動画は /jobs を使うこと。"""
     want_debug = str(debug).strip().lower() in ("1", "true", "yes", "on")
@@ -1493,7 +1402,7 @@ async def extract(
     try:
         return _process_video(
             path, fps, max_seconds, tgts, tier, want_debug,
-            roi=parse_roi(roi), opponent_mode=_opponent_mode(opponent), court_corners=parse_court(court),
+            roi=parse_roi(roi), court_corners=parse_court(court),
             court_w=court_size, court_h=court_size,
         )
     finally:
@@ -1515,7 +1424,7 @@ _jobs: dict = {}          # job_id -> 状態
 JOB_KEEP_SECONDS = 3600   # 完了したジョブを保持する時間（メモリ解放のため）
 
 
-def _run_job(job_id: str, path: str, fps, max_seconds, tgts, tier, want_debug, roi=None, opponent_mode=""):
+def _run_job(job_id: str, path: str, fps, max_seconds, tgts, tier, want_debug, roi=None):
     job = _jobs.get(job_id)
     if job is None:
         _cleanup(path)
@@ -1530,8 +1439,7 @@ def _run_job(job_id: str, path: str, fps, max_seconds, tgts, tier, want_debug, r
         job["progress"] = round(done / total * 100) if total else 0
 
     try:
-        job["result"] = _process_video(path, fps, max_seconds, tgts, tier, want_debug, on_progress, roi=roi,
-                                       opponent_mode=opponent_mode)
+        job["result"] = _process_video(path, fps, max_seconds, tgts, tier, want_debug, on_progress, roi=roi)
         job["status"] = "done"
         job["progress"] = 100
     except Exception as e:  # 失敗も状態として残す（クライアントが理由を出せるように）
@@ -1562,7 +1470,6 @@ async def create_job(
     model: str = Form(""),
     debug: str = Form(""),
     roi: str = Form(""),
-    opponent: str = Form(""),
 ):
     """動画を受け取り、解析ジョブを開始して jobId を返す（すぐ返る）。"""
     want_debug = str(debug).strip().lower() in ("1", "true", "yes", "on")
@@ -1580,8 +1487,7 @@ async def create_job(
         "total": 0,
         "created_at": time.time(),
     }
-    background_tasks.add_task(_run_job, job_id, path, fps, max_seconds, tgts, tier, want_debug, roi_t,
-                              _opponent_mode(opponent))
+    background_tasks.add_task(_run_job, job_id, path, fps, max_seconds, tgts, tier, want_debug, roi_t)
     return {"jobId": job_id, "status": "queued"}
 
 
@@ -1615,6 +1521,31 @@ def get_job_result(job_id: str):
             status_code=409,
         )
     return job["result"]
+
+
+@app.post("/retrack")
+def retrack(body: dict = Body(...)):
+    """画面で選び直した2人を出発点に、骨格を追い直す（検出は /extract・/jobs のときに保存したものを使う）。"""
+    cached = player_reid.load_cache(str(body.get("token") or ""))
+    if cached is None:
+        return JSONResponse({"error": "選び直しの情報が見つかりません（時間がたって消えた可能性があります）"}, status_code=404)
+    per_frame, feats, fps, sampled_times = cached
+    try:
+        frame = int(body.get("frame"))
+        idx = [int(v) for v in body.get("idx")]
+    except Exception:
+        return JSONResponse({"error": "frame と idx（2人の番号）を指定してください"}, status_code=400)
+    if not (0 <= frame < len(per_frame)) or len(idx) != 2 or idx[0] == idx[1] \
+            or not all(0 <= j < len(per_frame[frame]) for j in idx):
+        return JSONResponse({"error": "選んだ場面か人の番号が正しくありません"}, status_code=400)
+    try:
+        frames_out, info = player_reid.track(per_frame, feats, frame, idx)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    frames_out, stab_info = stabilize_frames(frames_out, fps)
+    for i, fr in enumerate(frames_out):
+        fr["source_time_sec"] = float(sampled_times[i] if i < len(sampled_times) else i / fps)
+    return {"frames": frames_out, "pose_fps": fps, "diagnostics": {"tracking": info, "stabilize": stab_info}}
 
 
 @app.delete("/jobs/{job_id}")

@@ -22,8 +22,6 @@ const REMOTE_TIMEOUT_MS = 8000;
 
 let BACKEND = LOCAL_BACKEND;
 let cachedAvailable: boolean | null = null;
-// 使うサーバーが対応している機能（/health の features）。古いサーバーは空
-let serverFeatures: string[] = [];
 
 async function ping(base: string, timeoutMs: number): Promise<boolean> {
   try {
@@ -31,12 +29,7 @@ async function ping(base: string, timeoutMs: number): Promise<boolean> {
     const t = setTimeout(() => ctrl.abort(), timeoutMs);
     const res = await fetch(`${base}/health`, { signal: ctrl.signal });
     clearTimeout(t);
-    if (!res.ok) return false;
-    try {
-      const j = await res.json();
-      serverFeatures = Array.isArray(j?.features) ? j.features : [];
-    } catch { serverFeatures = []; }
-    return true;
+    return res.ok;
   } catch {
     return false;
   }
@@ -81,14 +74,12 @@ function probeDuration(url): Promise<number> {
   });
 }
 
-function buildForm(file, { fps, maxSeconds, targets, model, opponent = '' }: any) {
+function buildForm(file, { fps, maxSeconds, targets, model }) {
   const form = new FormData();
   form.append('file', file);
   form.append('fps', String(fps));
   form.append('max_seconds', String(maxSeconds));
   form.append('targets', targets && targets.length ? JSON.stringify(targets) : '');
-  // 'position' = 自分だけ選んだ。相手は間合いを測る位置（腰）だけ返してもらう
-  form.append('opponent', opponent || '');
   // 選択中のモデルティア(t/s/m/l/x)。未指定なら保存済みの選択を使う。
   // 常時起動のサーバー（VPS）はCPUしか無く、l/x だと1分の動画に数十分かかるので m に固定する
   // （実測: 10秒の動画で m=約57秒。今までの精度は m で測ってきた）。
@@ -103,12 +94,41 @@ function toFrames(json) {
   // 配列に印だけ付けて呼び出し側（VideoUpload）で利用者に知らせられるようにする。
   if (json.truncated) (frames as any).truncated = true;
   if (json.diagnostics) (frames as any).diagnostics = json.diagnostics;
+  // 選手の見た目を覚えて追う仕組みが選んだ2人（「この2人で合っていますか？」で確かめる）
+  if (json.reid) (frames as any).reid = json.reid;
   return frames;
 }
 
+/** サーバーが選手を選んだときの情報（backend/player_reid.py） */
+export type ReidInfo = {
+  token: string;
+  seed_frame: number;
+  seed_time: number;
+  /** AI が選んだ2人（①, ②）。candidates の idx */
+  chosen: [number, number];
+  candidates: { idx: number; bbox: [number, number, number, number] }[];
+};
+
+/** 選び直した2人で、骨格を追い直す（サーバーに残っている検出を使うので速い） */
+export async function retrackPose(token: string, frame: number, idx: [number, number]) {
+  const res = await fetch(`${BACKEND}/retrack`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, frame, idx }),
+  });
+  if (!res.ok) {
+    if (res.status === 404) throw new Error('時間がたって選び直しの情報が消えました。もう一度アップロードしてください');
+    // サーバーが返した理由（例: 「選んだ人が小さすぎて…」）をそのまま見せる。読めなければ番号だけ
+    let why = '';
+    try { why = String((await res.json())?.error || ''); } catch { /* 読めない */ }
+    throw new Error(why ? `選び直せませんでした: ${why}。別の場面で2人を押してみてください` : `骨格サーバーエラー: ${res.status}`);
+  }
+  return toFrames(await res.json());
+}
+
 // 動画ファイルをバックエンドに送って骨格フレーム配列を得る（同期・短い動画向け）
-export async function extractPoseFramesRemote(file, { fps = 10, maxSeconds = DEFAULT_MAX_SECONDS, targets = null, model = null, opponent = '' }: any = {}) {
-  const form = buildForm(file, { fps, maxSeconds, targets, model, opponent });
+export async function extractPoseFramesRemote(file, { fps = 10, maxSeconds = DEFAULT_MAX_SECONDS, targets = null, model = null }: any = {}) {
+  const form = buildForm(file, { fps, maxSeconds, targets, model });
   const res = await fetch(`${BACKEND}/extract`, { method: 'POST', body: form });
   if (!res.ok) throw new Error(`骨格サーバーエラー: ${res.status}`);
   return toFrames(await res.json());
@@ -116,8 +136,8 @@ export async function extractPoseFramesRemote(file, { fps = 10, maxSeconds = DEF
 
 // 長い動画向け：ジョブを作って進捗をポーリングし、完了後に結果を取得する。
 // 接続を掴んだままにしないので、数分の動画でもタイムアウトせず進捗も出せる。
-export async function extractPoseFramesJob(file, { fps = 10, maxSeconds = DEFAULT_MAX_SECONDS, targets = null, model = null, opponent = '', onProgress }: any = {}) {
-  const form = buildForm(file, { fps, maxSeconds, targets, model, opponent });
+export async function extractPoseFramesJob(file, { fps = 10, maxSeconds = DEFAULT_MAX_SECONDS, targets = null, model = null, onProgress }: any = {}) {
+  const form = buildForm(file, { fps, maxSeconds, targets, model });
   const created = await fetch(`${BACKEND}/jobs`, { method: 'POST', body: form });
   if (!created.ok) throw new Error(`骨格サーバーエラー: ${created.status}`);
   const { jobId } = await created.json();
@@ -142,15 +162,8 @@ export async function extractPoseFramesJob(file, { fps = 10, maxSeconds = DEFAUL
 }
 
 // バックエンドが使えればそちら、無ければブラウザ処理で骨格抽出する統合関数
-export async function extractPose({ file, url, fps = 10, maxSeconds = DEFAULT_MAX_SECONDS, targets = null, model = null, opponent = '', onStage, onProgress, durationSec = 0 }: any = {}) {
+export async function extractPose({ file, url, fps = 10, maxSeconds = DEFAULT_MAX_SECONDS, targets = null, model = null, onStage, onProgress, durationSec = 0 }: any = {}) {
   if (file && (await backendAvailable())) {
-    // 自分だけ（相手は位置だけ）に対応していない古いサーバーでは、1人だけ渡すと相手が
-    // 出ず間合いが測れない（打突が数えられない）。その場合は今までどおり自動で2人を出し、
-    // 相手は呼び出し側で位置だけにする。
-    if (opponent === 'position' && !serverFeatures.includes('opponent_position')) {
-      targets = null;
-      opponent = '';
-    }
     try {
       if (onStage) onStage('server');
       // 長い動画は非同期ジョブ（進捗が出る）、短い動画は同期（往復が少なく速い）
@@ -158,13 +171,11 @@ export async function extractPose({ file, url, fps = 10, maxSeconds = DEFAULT_MA
       const span = Math.min(dur || maxSeconds, maxSeconds);
       const useJob = span > JOB_THRESHOLD_SECONDS;
       return useJob
-        ? await extractPoseFramesJob(file, { fps, maxSeconds, targets, model, opponent, onProgress })
-        : await extractPoseFramesRemote(file, { fps, maxSeconds, targets, model, opponent });
+        ? await extractPoseFramesJob(file, { fps, maxSeconds, targets, model, onProgress })
+        : await extractPoseFramesRemote(file, { fps, maxSeconds, targets, model });
     } catch (err) {
       console.error('骨格サーバー失敗。ブラウザ処理にフォールバック:', err);
     }
   }
-  // ブラウザ処理は「相手は位置だけ」を知らないので、自分だけのときは自動で2人を出す
-  // （相手は呼び出し側で位置だけにする）
-  return extractPoseFrames(url, { fps, maxSeconds, targets: opponent === 'position' ? null : targets, onStage, onProgress });
+  return extractPoseFrames(url, { fps, maxSeconds, targets, onStage, onProgress });
 }

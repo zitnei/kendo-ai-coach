@@ -8,6 +8,7 @@ import { pickScienceRef } from './kendoScience';
 import { analyzeMatch, analyzeMatchBoth, computeAbilities } from './matchAnalysis';
 import { pickTemplateForTechnique } from './poseTemplate';
 import type { Frame, Pose } from './types';
+import { skeletonFps } from './skeletonTime';
 
 const clamp = (v: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, v));
 const round = (v: number) => Math.round(v);
@@ -350,8 +351,9 @@ export function analyzeSkeleton(frames: Frame[], { ageCategory = 'adult', templa
   const namedScores: Record<string, number> = {};
   [...giItems, ...taiItems, ...shinItems].forEach((i) => { namedScores[i.name] = i.score; });
   try {
-    scoreDetails.matchAnalysis = { ...analyzeMatch(frames, 10, playerIdx), abilities: computeAbilities(namedScores) };
-    scoreDetails.playerCounts = analyzeMatchBoth(frames); // 左（選手①）/右（選手②）別のカウント
+    const fpsS = skeletonFps(frames);   // 骨格の1秒あたりのコマ数（いつも10とは限らない）
+    scoreDetails.matchAnalysis = { ...analyzeMatch(frames, fpsS, playerIdx), abilities: computeAbilities(namedScores) };
+    scoreDetails.playerCounts = analyzeMatchBoth(frames, fpsS); // 左（選手①）/右（選手②）別のカウント
     // 骨格をどれだけ取得できたか（取れなかった分は重なり・遮蔽などの理由つき）
     scoreDetails.visibility = summarizeVisibility(frames, playerIdx);
   } catch (e) { console.error('試合分析に失敗:', e); }

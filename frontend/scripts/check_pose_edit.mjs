@@ -1,0 +1,147 @@
+// 骨格を細かく直す計算（lib/poseEdit.ts）を確かめる。
+//   node scripts/check_pose_edit.mjs
+import { build } from 'esbuild';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import os from 'node:os'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
+
+const dir = await mkdtemp(path.join(os.tmpdir(), 'kendo-poseedit-'));
+const out = path.join(dir, 'bundle.mjs');
+const entry = path.join(dir, 'entry.ts');
+await writeFile(entry, `export * from ${JSON.stringify(path.resolve('src/lib/poseEdit.ts'))};
+export { poseFixesFrom, POSE_FIX_UPLOAD } from ${JSON.stringify(path.resolve('src/lib/poseFixSync.ts'))};`);
+await build({ entryPoints: [entry], outfile: out, bundle: true, platform: 'node', format: 'esm', logLevel: 'error', alias: { '@': path.resolve('src') } });
+const m = await import(pathToFileURL(out));
+
+let fails = 0;
+const ok = (cond, name) => { if (!cond) { fails++; console.error('NG', name); } else console.log('ok', name); };
+const near = (a, b, e = 1e-9) => Math.abs(a - b) < e;
+
+const pose = (x, y = 0.5) => ({
+  nose: { x, y: y - 0.3, visibility: 0.9 },
+  left_shoulder: { x: x + 0.02, y: y - 0.2, visibility: 0.9 }, right_shoulder: { x: x - 0.02, y: y - 0.2, visibility: 0.9 },
+  left_hip: { x: x + 0.02, y, visibility: 0.9 }, right_hip: { x: x - 0.02, y, visibility: 0.2 },
+});
+const fr = (a, b) => ({ poses: [a, b], status: [a ? 'tracked' : 'undetected', b ? 'tracked' : 'undetected'] });
+
+// 関節1つ
+const p0 = pose(0.5);
+const p1 = m.shiftJoint(p0, 'nose', 0.01, -0.02);
+ok(near(p1.nose.x, 0.51) && near(p1.nose.y, 0.18) && p1.nose.visibility === 1, '関節1つを動かす（動かした関節は見えている）');
+ok(p0.nose.x === 0.5 && p1.left_hip.x === p0.left_hip.x, '元の骨格とほかの関節は変えない');
+ok(m.shiftJoint(p0, 'nose', 5, 5).nose.x === 1 && m.shiftJoint(p0, 'left_knee', 1, 1).left_knee === undefined, '画面の外へ出さない・無い関節は作らない');
+
+// 体ぜんぶ
+const p2 = m.shiftPose(p0, 0.1, 0.05);
+ok(near(p2.nose.x - p0.nose.x, 0.1) && near(p2.right_hip.y - p0.right_hip.y, 0.05) && p2.right_hip.visibility === 0.2, '体ぜんぶを同じだけ動かす（見え方は変えない）');
+const p3 = m.shiftPose(p0, 0.9, 0);
+ok(near(p3.left_hip.x, 1) && near(p3.left_hip.x - p3.right_hip.x, 0.04), '端に着いたら止まり、形はつぶれない');
+const p4 = m.scalePose(p0, 2);
+ok(near(p4.left_hip.x - p4.right_hip.x, 0.08) && near(p4.left_hip.y - p4.nose.y, 0.6), '体を2倍にする');
+
+// 隠す・置く
+ok(m.setJointVisible(p0, 'nose', false).nose.visibility === 0 && m.setJointVisible(p0, 'right_hip', true).right_hip.visibility === 1, '関節を隠す・出す');
+const p5 = m.placeJoint(p0, 'left_knee', 0.6, 0.7);
+ok(p5.left_knee.x === 0.6 && p5.left_knee.visibility === 1 && p0.left_knee === undefined, '無かった関節を置く');
+
+// 近いコマ・つなぐ
+const F = [fr(pose(0.2), pose(0.8)), fr(null, pose(0.8)), fr(null, { left_hip: { x: 0.8, y: 0.5 }, right_hip: { x: 0.8, y: 0.5 }, position_only: true }), fr(null, null), fr(pose(0.6), null)];
+ok(m.nearestPose(F, 2, 0, -1).index === 0 && m.nearestPose(F, 2, 0, 1).index === 4 && m.nearestPose(F, 0, 0, -1) === null, '前・次の骨格があるコマを探す');
+ok(m.nearestPose(F, 3, 1, -1).index === 1, '位置だけの骨格は写す元にしない');
+const cp = m.clonePose({ ...pose(0.3), interpolated: true, position_only: true });
+ok(cp.interpolated === undefined && cp.position_only === undefined && cp.nose.x === 0.3, '写すとき「推定」「位置だけ」の印は持って行かない');
+const tw = m.tweenPoses(pose(0.2), { ...pose(0.6), left_knee: { x: 0.6, y: 0.7, visibility: 1 } }, 0.25);
+ok(near(tw.nose.x, 0.3) && tw.right_hip.visibility === 0.2 && tw.left_knee.x === 0.6, '間の骨格（片方にしか無い関節はそのまま使う）');
+
+const e = m.tweenRange(F, 0, 0, 4);
+ok(e && e.from === 1 && e.to === 3 && near(F[2].poses[0].nose.x, 0.4) && F[2].status[0] === 'interpolated' && F[2].edited === true, '間のコマをつなぐ（推定の印・直した印）');
+ok(F[0].edited === undefined && F[4].status[0] === 'tracked', '両はしのコマは変えない');
+ok(e.before.length === 3 && e.before[0].pose === null && e.before[0].status === 'undetected' && e.before[0].edited === false, '1つ戻すための記録');
+ok(m.tweenRange(F, 1, 1, 4) === null && m.tweenRange(F, 0, 0, 1) === null, '片方に骨格が無い・となりのコマはつながない');
+
+// 書き換えと記録
+const G = [{ poses: [pose(0.2), null] }];
+const e2 = m.editRange(G, 0, 0, 0, (p) => ({ pose: m.shiftJoint(p, 'nose', 0.1, 0) }));
+ok(near(G[0].poses[0].nose.x, 0.3) && e2.before[0].pose.nose.x === 0.2 && e2.before[0].hadStatus === false && G[0].status[0] === 'tracked' && G[0].edited, '書き換える前の骨格を残す');
+const e3 = m.editRange(G, 1, 0, 0, () => undefined);
+ok(G[0].poses[1] === null && e3.before.length === 1, '何も返さなければそのまま');
+
+// 1コマ直すと前後も直る
+const full = (x) => ({ ...pose(x), left_wrist: { x, y: 0.4, visibility: 0.9 } });
+const mk = (n, x = 0.5) => Array.from({ length: n }, () => fr(full(x), full(0.9)));
+{
+  const S = mk(21);
+  const e = m.editWithSpread(S, 0, 10, m.shiftJoint(S[10].poses[0], 'left_wrist', 0.1, 0), 5);
+  const wx = (i) => S[i].poses[0].left_wrist.x - 0.5;
+  ok(near(wx(10), 0.1) && wx(9) > 0.09 && wx(9) < 0.1 && wx(7) > 0.04 && wx(7) < 0.06 && wx(5) > 0 && wx(5) < 0.01 && wx(4) === 0, '動かした分が前後へ、離れるほど弱く広がる（5コマまで）');
+  ok(near(wx(8), wx(12)) && near(wx(6), wx(14)), '前と後ろは同じ広がり方');
+  ok(S[8].poses[0].nose.x === 0.5 && S[8].poses[1].left_wrist.x === 0.9, '動かしていない関節・相手は変えない');
+  ok(m.isKeyed(S[10], 0) && !m.isKeyed(S[9], 0) && !m.isKeyed(S[10], 1) && S[9].edited && S[9].status[0] === 'tracked', '直したコマにだけ「人が直した」印');
+  ok(e.from === 5 && e.to === 15 && e.before.length === 11 && e.keyAt === 10 && e.keyWas === false, '広げた範囲をまとめて1つ戻せる記録');
+  // 2つ目のコマを直す: 1つ目の直したコマは動かさず、その間はなめらかにつながる
+  m.editWithSpread(S, 0, 14, m.shiftJoint(S[14].poses[0], 'left_wrist', 0, 0.1), 5);
+  ok(near(wx(10), 0.1) && S[10].poses[0].left_wrist.y === 0.4, '先に直したコマは動かさない');
+  const wy = (i) => S[i].poses[0].left_wrist.y - 0.4;
+  ok(near(wy(14), 0.1) && wy(13) > wy(12) && wy(12) > wy(11) && wy(11) > 0 && wy(9) === 0, '直したコマ同士の間はなめらかにつながり、その先へは広げない');
+  ok(wy(17) > 0 && wy(19) > 0 && wy(20) === 0, '反対側はふつうに広がる');
+  m.undoKey(S, { ...e, keyAt: 10, keyWas: false });
+  ok(!m.isKeyed(S[10], 0) && m.isKeyed(S[14], 0), '戻すと印も戻る');
+}
+{
+  const S = mk(16); for (let i = 3; i < 7; i++) S[i].poses[0] = null;   // 3〜6コマ目は骨格なし（4コマ）・13コマ目から別の人に飛んだ
+  for (let i = 13; i < 16; i++) S[i] = fr(full(0.9), full(0.9));
+  S[5 + 5].poses[0] = S[10].poses[0]; S[11].poses[0] = null;              // 11コマ目は一瞬の抜け
+  const e = m.editWithSpread(S, 0, 9, m.shiftPose(S[9].poses[0], 0.05, 0), 5);
+  ok(e.from === 7 && S[2].poses[0].nose.x === 0.5 && S[7].poses[0].nose.x > 0.5, '骨格が4コマ以上無い所から先へは広げない');
+  ok(e.to === 12 && S[12].poses[0].nose.x > 0.5 && S[11].poses[0] === null && S[13].poses[0].nose.x === 0.9, '一瞬の抜けはとばして広げ、別の人に飛んだコマから先へは広げない');
+  S[5] = fr(full(0.5), full(0.9)); S[6] = fr(full(0.5), full(0.9));
+  ok(near(S[9].poses[0].nose.x, 0.55) && S[8].poses[0].nose.x > 0.5 && S[8].poses[0].left_hip.x > 0.52, '体ぜんぶを動かしても広がる');
+  const S2 = mk(5); const e2 = m.editWithSpread(S2, 0, 2, m.setJointVisible(S2[2].poses[0], 'nose', false), 2);
+  ok(e2.from === 2 && e2.to === 2 && m.isKeyed(S2[2], 0), '位置が変わらない直し（隠すなど）はそのコマだけ');
+  const S3 = mk(5); S3[2].poses[0] = null; const e3 = m.editWithSpread(S3, 0, 2, full(0.3), 2);
+  ok(e3.from === 2 && e3.to === 2 && S3[2].poses[0].nose.x === 0.3 && S3[1].poses[0].nose.x === 0.5, '骨格が無かったコマに置いたときも、そのコマだけ');
+  const S4 = mk(5); m.editWithSpread(S4, 0, 2, m.shiftJoint(S4[2].poses[0], 'nose', 0.1, 0), 0);
+  ok(S4[1].poses[0].nose.x === 0.5 && near(S4[2].poses[0].nose.x, 0.6), '「しない」なら前後は変えない');
+}
+
+// 左右の取り違え
+{
+  const p = { nose: { x: 0.5, y: 0.2 }, left_wrist: { x: 0.4, y: 0.5 }, right_wrist: { x: 0.6, y: 0.5 }, left_knee: { x: 0.45, y: 0.8 }, right_hip: { x: 0.55, y: 0.6 } };
+  const a = m.swapSides(p, 'arms');
+  ok(a.left_wrist.x === 0.6 && a.right_wrist.x === 0.4 && a.left_knee.x === 0.45 && a.nose.x === 0.5 && p.left_wrist.x === 0.4, '腕の左右を入れ替える（脚・頭はそのまま）');
+  const l = m.swapSides(p, 'legs');
+  ok(l.right_knee.x === 0.45 && l.left_knee === undefined && l.left_hip.x === 0.55 && l.right_hip === undefined && l.left_wrist.x === 0.4, '脚の左右（片方しか無い関節も移す）');
+  const back = m.swapSides(m.swapSides(p, 'all'), 'all');
+  ok(Object.keys(p).every((n) => JSON.stringify(back[n]) === JSON.stringify(p[n])) && Object.keys(back).length === Object.keys(p).length, '2回入れ替えると元に戻る');
+}
+
+// 直す前との比較・学び直しの材料
+{
+  const O = mk(6), E = structuredClone(O);
+  m.editWithSpread(E, 0, 2, m.shiftJoint(E[2].poses[0], 'left_wrist', 0.1, 0), 1);
+  E[5].poses[1] = null;
+  ok(m.countChanged(O, E, 0) === 3 && m.countChanged(O, E, 1) === 1 && m.countChanged(null, E, 0) === 0, '直す前と違うコマの数');
+  const fx = m.poseFixesFrom(O, E, 10);
+  ok(fx.length === 4 && fx.filter((x) => x.hand).length === 1 && fx.find((x) => x.hand).i === 2, '直したコマだけを取り出す（人が直接直したコマに印）');
+  const h = fx.find((x) => x.hand), gone = fx.find((x) => x.k === 1);
+  ok(h.before.length === 39 && h.after[15] === 0.6 && h.before[15] === 0.5 && near(h.t, 0.2) && gone.after === null && gone.before.length === 39, '直す前と後の関節の数字（消したコマは null）');
+  const P = mk(3), Q = structuredClone(P); P[1].poses[1] = { left_hip: { x: 0.8, y: 0.5 }, position_only: true }; Q[1].poses[1] = null;
+  ok(m.poseFixesFrom(P, Q, 10).length === 0, '「位置だけ」の相手は取り出さない');
+  ok(m.POSE_FIX_UPLOAD === false, 'サーバーへ送るのは止めてある（プライバシーポリシーを直すまで）');
+}
+
+// 立った形
+const st = m.standingPose(0.5, 0.5, 0.46, 16 / 9);
+ok(Object.keys(st).length === 13 && near(m.poseHeight(st), 0.46, 1e-6) && st.nose.y < st.left_hip.y && st.left_hip.y < st.left_ankle.y, '立った形（13関節・高さどおり・頭が上）');
+ok(near((st.left_shoulder.x - st.right_shoulder.x) * (16 / 9), 0.22 * 0.46 / 0.92, 1e-6), '横長の動画でも横につぶれない');
+ok(m.poseHeight(null) === null && m.poseHeight({ nose: { x: 0, y: 0 } }) === null, '高さが取れなければ null');
+
+// 拡大
+const base = { x: 0, y: 20, w: 800, h: 450 };
+ok(m.zoomRect(base, 800, 490, 1, 0.2, 0.2).rect === base, '1倍はそのまま');
+const z = m.zoomRect(base, 800, 490, 2, 0.5, 0.5);
+ok(z.rect.w === 1600 && z.rect.x === -400 && near(z.cx, 0.5), '2倍で真ん中');
+const zc = m.zoomRect(base, 800, 490, 2, 0, 1);
+ok(zc.rect.x === 0 && zc.rect.y === 490 - 900 && near(zc.cx, 0.25), '端より外へは動かさない（実際の真ん中を返す）');
+
+console.log(fails ? `\n${fails} 件 NG` : '\nすべて ok');
+process.exit(fails ? 1 : 0);

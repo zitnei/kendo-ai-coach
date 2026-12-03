@@ -80,6 +80,44 @@ def score_tracking(positions: dict, skeleton: dict, start_time: float = 0.0) -> 
     return out
 
 
+def _inside_strict(point, box):
+    # 審判の枠は選手のすぐ隣にあることが多いので、追跡の採点（_inside）のような余白は付けない
+    return box["x"] <= point[0] <= box["x"] + box["w"] and box["y"] <= point[1] <= box["y"] + box["h"]
+
+
+def score_people(people: dict, skeleton: dict, start_time: float = 0.0) -> dict:
+    """骨格①②が「選手ではない人（審判・観客）」の枠に乗ったコマの割合。
+
+    正解は /label/people の枠（role=other/referee/audience）。枠が1つ以上あるコマだけを見て、
+    骨格の腰が枠の中にあれば「乗った」と数える。骨格が出ていないコマは分母に入れない。
+    """
+    blank = lambda: {"checked": 0, "on_other": 0}
+    out = {"p1": blank(), "p2": blank(), "frames": 0, "hits": []}
+    frames = skeleton.get("frames", [])
+    half = .5 / float(skeleton.get("pose_fps") or 10)
+    for ts, item in sorted(people.get("items", {}).items(), key=lambda x: float(x[0])):
+        when = float(ts)
+        boxes = [b["box"] for b in item.get("boxes") or [] if isinstance(b, dict) and b.get("box")]
+        if when + 1e-9 < start_time or not boxes:
+            continue
+        out["frames"] += 1
+        poses = (_nearest_frame(frames, when, half) or {}).get("poses") or []
+        for who, pi in (("p1", 0), ("p2", 1)):
+            me = _hip(poses[pi] if pi < len(poses) else None)
+            if not me:
+                continue
+            out[who]["checked"] += 1
+            if any(_inside_strict(me, box) for box in boxes):
+                out[who]["on_other"] += 1
+                if len(out["hits"]) < 50:
+                    out["hits"].append({"t": when, "who": who})
+    checked = out["p1"]["checked"] + out["p2"]["checked"]
+    on_other = out["p1"]["on_other"] + out["p2"]["on_other"]
+    out["checked"], out["on_other"] = checked, on_other
+    out["rate"] = on_other / checked if checked else None
+    return out
+
+
 def tap_targets(positions: dict):
     for ts, item in sorted(positions.get("items", {}).items(), key=lambda x: float(x[0])):
         people = [item.get("p1", {}), item.get("p2", {})]
@@ -181,4 +219,6 @@ def run_evaluation(video_path: str, labels: dict, mode: str, progress_cb=None, s
                 "marks": [m for m in strike_labels.get("marks", []) if float(m.get("t", 0)) >= start],
                 "reviewed": [[max(float(a), start), float(b)] for a, b in strike_labels.get("reviewed", []) if float(b) >= start]}
         metrics["strikes"] = score_strikes(result, strike_labels, strike_config)
+    if labels.get("people"):
+        metrics["people"] = score_people(labels["people"], result, start or 0)
     return result, metrics, start

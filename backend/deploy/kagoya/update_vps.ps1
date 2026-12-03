@@ -6,7 +6,9 @@
 #   ・KAGOYA のセキュリティで、このPCの IP から 2222 番が許可されていること
 
 param(
-  [string]$Ip   = '133.18.141.81',
+  # VPS へは Tailscale（無料のVPN）の道で入る。ネットのIPが変わっても KAGOYA の設定を変えなくてよい。
+  # 古い道（公開IP 133.18.141.81）を使うときは -Ip 133.18.141.81
+  [string]$Ip   = '100.122.137.60',
   [int]$Port    = 2222,
   [string]$Key  = (Join-Path $env:USERPROFILE '.ssh\kendo_vps'),
   [switch]$CheckOnly
@@ -16,7 +18,9 @@ $ErrorActionPreference = 'Stop'
 $Backend = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $Stamp   = Get-Date -Format 'yyyyMMdd-HHmmss'
 $Remote  = '/root/kendo-ai-coach/backend'
-$Files   = @('main.py', 'tracking.py', 'stabilize.py', 'accounts.py', 'ground_truth.py', 'gt_worker.py', 'gt_eval.py', 'gt_tune.py', 'gt_completeness.py', 'gt_scorer.bundle.js', 'shinai_detect.py', 'llm_comment.py', 'chat_ai.py')
+$Files   = @('main.py', 'tracking.py', 'stabilize.py', 'accounts.py', 'ground_truth.py', 'gt_worker.py', 'gt_eval.py', 'gt_tune.py', 'gt_completeness.py', 'gt_scorer.bundle.js', 'shinai_detect.py', 'llm_comment.py', 'chat_ai.py', 'player_reid.py', 'drive_export.py', 'scene_cuts.py', 'backup_to_drive.py', 'tap_track.py')
+# 選手の見た目を覚えて追う仕組みの部品（大きいので git に入れていない。このPCにあれば送る）
+$ModelFiles = @('models/reid/r18_trunk.onnx', 'models/reid/men_lr.npz')
 # 指示文（AIコーチのコメントの書き方）。文章の調子を変えるときはこのファイルを直す
 $PromptFiles = @('prompts/coach_comment.txt', 'prompts/section_rules.txt')
 $SshOpt  = @('-i', $Key, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ConnectionAttempts=3')
@@ -68,6 +72,16 @@ if ($LASTEXITCODE -ne 0) { throw 'VPS に入れません。鍵と、KAGOYA の�
 if ($LASTEXITCODE -ne 0) { throw '送れませんでした（scp）' }
 & scp.exe @SshOpt -P $Port ($PromptFiles | ForEach-Object { Join-Path $stage ($_ -replace '/', '\') }) "root@${Ip}:$Remote/_new-$Stamp/prompts/"
 if ($LASTEXITCODE -ne 0) { throw '送れませんでした（scp: 指示文）' }
+
+# 部品（画像AI・面の重み）。無ければ送らない（その場合サーバーは今までの追跡を使う）
+$haveModels = @($ModelFiles | Where-Object { Test-Path (Join-Path $Backend $_) })
+if ($haveModels.Count -eq $ModelFiles.Count) {
+  & ssh.exe @SshOpt -p $Port "root@$Ip" "mkdir -p $Remote/models/reid"
+  & scp.exe @SshOpt -P $Port ($ModelFiles | ForEach-Object { Join-Path $Backend ($_ -replace '/', '\') }) "root@${Ip}:$Remote/models/reid/"
+  if ($LASTEXITCODE -ne 0) { throw '送れませんでした（scp: 選手の見た目の部品）' }
+} else {
+  Write-Host '！ backend/models/reid の部品がこのPCに無いので送りません（サーバーは今までの追跡を使います）' -ForegroundColor Yellow
+}
 
 Say '2/3 入れ替えて再起動します（起動しなければ元に戻します）'
 $FileList = $Files -join ' '

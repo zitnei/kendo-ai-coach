@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { UserSquare } from 'lucide-react';
 import type { Frame, Pose } from '@/lib/types';
+import { skeletonFps } from '@/lib/skeletonTime';
 
 // 骨格データ（鼻・肩幅）から選手の頭部位置を推定し、
 // 顔がもっとも見えるフレームを動画から切り出して「顔ドアップ」を表示する。
-export default function FaceCloseup({ videoUrl, skeletonData, fps = 10 }: { videoUrl: string; skeletonData: Frame[]; fps?: number }) {
+export default function FaceCloseup({ videoUrl, skeletonData, fps: fpsProp }: { videoUrl: string; skeletonData: Frame[]; fps?: number }) {
+  const fps = fpsProp || skeletonFps(skeletonData);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -72,7 +74,7 @@ export default function FaceCloseup({ videoUrl, skeletonData, fps = 10 }: { vide
       }
     };
 
-    const onLoaded = () => { try { video.currentTime = Math.min(bestIdx / fps, (video.duration || 1) - 0.01); } catch { draw(); } };
+    const onLoaded = () => { try { video.currentTime = Math.min(((skeletonData[bestIdx] as any)?.source_time_sec ?? bestIdx / fps), (video.duration || 1) - 0.01); } catch { draw(); } };
     const onSeeked = () => draw();
     const onError = () => setFailed(true);
     video.addEventListener('loadeddata', onLoaded);

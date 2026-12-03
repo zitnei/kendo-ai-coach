@@ -1,21 +1,43 @@
 // 試合ビューア: 動画に①②の骨格を重ね、時間ボタン（何秒に何の技か・審判の規則）で見たい所へ飛ぶ。
 // 骨格は「直す」で手で直せる（関節を引っぱる・①②を入れ替える・線を消す）。直した骨格はこの端末に保存し、
-// その骨格で打突を数え直す。総合スコアやサーバーの結果は変えない。
+// その骨格で打突を数え直す。1コマ直すと前後のコマも一緒に直る（lib/poseEdit.ts の editWithSpread）。
+// 点数は、保存したあと「採点・AIコメントを計算し直す」を押したときだけ変える（lib/rescore.ts）。
 // 一本・旗はAIが決めない。動画から分かる目安だけを「AIの見立て（参考）」として出す。
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Play, Pause, ChevronLeft, ChevronRight, Repeat, Pencil, Undo2, Save, X, ArrowLeftRight, Eraser,
-  Volume2, Loader2, Flag, RotateCcw, Info,
+  Volume2, Loader2, Flag, RotateCcw, Info, UserPlus, Wand2,
+  SkipForward,
 } from 'lucide-react';
+import { Crosshair, Calculator } from 'lucide-react';
 import type { Analysis, Frame, Pose } from '@/lib/types';
 import { analyzeMatch, type MatchAnalysis } from '@/lib/matchAnalysis';
+import { soundStrikeFrames, SOUND_STRIKE_RISE_DB } from '@/lib/soundStrikes';
+import { applyMarks, parseMarks, setBy, setMark, addStrike, setAddedPart, removeAdded, countMarks, type StrikeMarks, type MarkedStrike, type UserPart } from '@/lib/strikeMarks';
+import { updateAnalysis } from '@/lib/store';
+import { syncStrikeLabels } from '@/lib/strikeLabelSync';
+import { targetZones, PARTS, PART_JP, type Part } from '@/lib/strikePart';
 import { buildMatchEvents, summarize, fmtTime, CAT_LABEL, CHANCE_LABEL, type MatchEvent, type Mark } from '@/lib/matchEvents';
 import { audioLevels, audioOnsets } from '@/lib/strikeCandidates';
+import StrikeMasterPanel from '@/components/kendo/StrikeMasterPanel';
+import { readCode, readSummary, readBands, opponentEstimated, isReadable, lostRuns, nextLostRun, READ_JP, READ_COLOR } from '@/lib/readReason';
 import { saveEditedSkeleton, getOriginalAnalysisSkeleton, restoreOriginalSkeleton } from '@/lib/store';
-import StrikeMasterCompare from '@/components/kendo/StrikeMasterCompare';
+import { trackPersonFromTap } from '@/lib/poseExtraction';
+import { skeletonFps, frameAtTime } from '@/lib/skeletonTime';
+import { fixTracks } from '@/lib/fixTracks';
+import { assignTracks, displayPoses } from '@/lib/guardTracks';
+import { opponentPositionOnly } from '@/lib/playerPick';
 import {
   CAT_RULE, DISCLAIMER, FLAG_RULE, REFEREE_CHECKS, RENZOKU_RULE, TECH_RULE, TSUBA_RULE, YUKO_DATOTSU,
 } from '@/lib/refereeRules';
+import FineEditPanel, { type FineSel } from '@/components/kendo/FineEditPanel';
+import {
+  clonePose, drawPoseFine, editRange, nearestPose, placeJoint, poseHeight, scalePose, setJointVisible,
+  shiftJoint, shiftPose, standingPose, tweenRange, zoomRect, JOINT_JP,
+  editWithSpread, swapSides, undoKey, countChanged, type SidePart,
+} from '@/lib/poseEdit';
+import { rescoreAnalysis } from '@/lib/rescore';
+import { syncPoseFixes } from '@/lib/poseFixSync';
 
 // 骨格の色（SkeletonOverlay と同じ）。一覧の文字は白地で読めるよう濃い色を使う
 const POSE_COLORS = ['#39FF14', '#00E5FF'];
@@ -35,8 +57,9 @@ const MAX_AUDIO_SEC = 600;
 type Rect = { x: number; y: number; w: number; h: number };
 type Edit =
   | { type: 'move'; i: number; k: number; joint: string; before: { x: number; y: number; visibility: number }; wasEdited: boolean }
-  | { type: 'swap'; from: number; wasEdited: boolean[] }
-  | { type: 'erase'; from: number; to: number; k: number; before: { pose: Pose | null; status: any; edited: boolean; hadStatus: boolean }[] };
+  | { type: 'swap'; from: number; to?: number; wasEdited: boolean[] }
+  | { type: 'erase'; from: number; to: number; k: number; before: { pose: Pose | null; status: any; edited: boolean; hadStatus: boolean }[]; keyAt?: number; keyWas?: boolean }
+  | { type: 'whole'; before: Frame[] };
 
 /** そのコマの①②（古い1人分の形式も poses として読む） */
 const posesOf = (f: Frame | undefined): (Pose | null)[] => {
@@ -88,15 +111,94 @@ function drawShinai(ctx: CanvasRenderingContext2D, s: any, r: Rect, color: strin
   ctx.globalAlpha = 1; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(tx, ty, 5, 0, Math.PI * 2); ctx.fill(); ctx.restore();
 }
 
+const ZONE_COLORS: Record<Part, string> = { men: '#ef4444', kote: '#f59e0b', do: '#3b82f6', tsuki: '#a855f7' };
+
+/** 部位の判定のしくみを重ねて描く: 的（面・小手・胴・突き垂れ）、打つ人/相手、竹刀の通った線、推定の接触位置 */
+function drawPartDebug(ctx: CanvasRenderingContext2D, frames: Frame[], fi: number, r: Rect, strike: Extract<MatchEvent, { kind: 'strike' }> | null) {
+  const f: any = frames[fi];
+  const ps = posesOf(f);
+  const hipOf = (p: any) => (p?.left_hip && p?.right_hip ? { x: (p.left_hip.x + p.right_hip.x) / 2, y: (p.left_hip.y + p.right_hip.y) / 2 } : null);
+  const X = (x: number) => r.x + x * r.w, Y = (y: number) => r.y + y * r.h;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
+  // 打突の前後でなければ、二人とも的を出す。打突の前後なら相手（打たれる側）だけ
+  const defenders = strike ? [1 - strike.player] : [0, 1];
+  for (const d of defenders) {
+    const zones = targetZones(ps[d] || null, hipOf(ps[1 - d])?.x ?? null);
+    if (!zones) continue;
+    for (const z of zones) {
+      ctx.strokeStyle = ZONE_COLORS[z.part]; ctx.fillStyle = ZONE_COLORS[z.part] + '33'; ctx.lineWidth = 2;
+      // 的の半径は画面の幅に対する比（縦横同じ長さになるように幅で測る）
+      ctx.beginPath(); ctx.arc(X(z.c.x), Y(z.c.y), Math.max(4, z.r * r.h), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+  }
+  if (strike) {
+    // 打つ人・相手の札
+    for (const [k, label] of [[strike.player, '打つ人'], [1 - strike.player, '相手']] as const) {
+      const p: any = ps[k]; const h = hipOf(p); if (!h) continue;
+      const top = Math.min(p.nose?.y ?? h.y, p.left_shoulder?.y ?? h.y);
+      const text = `${PLAYER[k]} ${label}`;
+      ctx.font = 'bold 13px sans-serif';
+      const w = ctx.measureText(text).width + 8, x = X(h.x) - w / 2, y = Y(top) - 40;
+      ctx.fillStyle = k === strike.player ? '#dc2626' : '#1d4ed8'; ctx.fillRect(x, y, w, 18);
+      ctx.fillStyle = '#fff'; ctx.fillText(text, x + 4, y + 13);
+    }
+    // 竹刀の先が通った線（前後0.3秒）
+    const pts: { x: number; y: number }[] = [];
+    for (let i = Math.max(0, strike.frame - 3); i <= Math.min(frames.length - 1, strike.frame + 3); i++) {
+      const tip = (frames[i] as any)?.shinai?.[strike.player]?.tip;
+      if (tip && typeof tip.x === 'number') pts.push(tip);
+    }
+    if (pts.length > 1) {
+      ctx.strokeStyle = '#fde047'; ctx.lineWidth = 3; ctx.setLineDash([6, 4]); ctx.beginPath();
+      pts.forEach((q, i) => (i ? ctx.lineTo(X(q.x), Y(q.y)) : ctx.moveTo(X(q.x), Y(q.y)))); ctx.stroke(); ctx.setLineDash([]);
+    }
+    const c = strike.part?.contact;
+    if (c) {
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath();
+      ctx.moveTo(X(c.x) - 9, Y(c.y) - 9); ctx.lineTo(X(c.x) + 9, Y(c.y) + 9); ctx.moveTo(X(c.x) + 9, Y(c.y) - 9); ctx.lineTo(X(c.x) - 9, Y(c.y) + 9); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/** 打突1本の、部位の判定の中身（候補ごとの点・根拠・不明の理由） */
+function PartDebugPanel({ e }: { e: Extract<MatchEvent, { kind: 'strike' }> }) {
+  const j = e.part;
+  if (!j) return <p className="rounded bg-stone-50 p-2 text-stone-500">この分析には部位の判定の記録がありません（分析し直すと出ます）。</p>;
+  const head = j.status === 'confirmed' ? `確定: ${PART_JP[j.top!]}` : j.status === 'estimated' ? `推定候補: ${PART_JP[j.top!]}（確定ではありません）` : '部位不明';
+  return (
+    <div className="space-y-1 rounded-lg border border-stone-200 bg-stone-50 p-2" data-testid="part-debug">
+      <p className="font-bold text-stone-800">部位の判定: {head}{j.second && j.status !== 'unknown' ? ` ／ 第2候補: ${PART_JP[j.second]}` : ''}</p>
+      <p>打つ人 {PLAYER[j.attacker]} → 相手 {PLAYER[j.defender]}　打突 {fmtTime(j.t)}{j.contactT != null ? `　いちばん近づいた時刻 ${fmtTime(j.contactT)}` : ''}</p>
+      <div className="grid grid-cols-4 gap-1">
+        {PARTS.map((p) => (
+          <div key={p} className="rounded bg-white px-1.5 py-1 text-center">
+            <div className="font-semibold" style={{ color: ZONE_COLORS[p] }}>{PART_JP[p]}</div>
+            <div className="font-mono tabular-nums">{j.scores[p].toFixed(2)}</div>
+          </div>
+        ))}
+      </div>
+      <p>竹刀の先が取れたコマ {Math.round(j.shinaiConfidence * 100)}%　相手の的を作れたコマ {Math.round(j.zoneConfidence * 100)}%</p>
+      {j.unknownReasonText && <p className="font-semibold text-amber-700">{j.status === 'unknown' ? '不明の理由' : '確定しない理由'}: {j.unknownReasonText}</p>}
+      {j.evidence.map((x, i) => <p key={i} className="text-stone-500">・{x}</p>)}
+    </div>
+  );
+}
+
 const MarkIcon = ({ m }: { m: Mark }) => (
   <span className={m === 'ok' ? 'text-emerald-600' : m === 'no' ? 'text-stone-400' : 'text-stone-300'}>{m === 'ok' ? '○' : m === 'no' ? '×' : '？'}</span>
 );
 
-export default function MatchViewer({ analysis, videoUrl, skeleton, left, right, fps = 10, onSkeletonChange }: {
+export default function MatchViewer({ analysis, videoUrl, skeleton, left, right, fps: fpsProp, onSkeletonChange, onAnalysisChange }: {
   analysis: Analysis; videoUrl: string; skeleton: Frame[] | null;
   left?: MatchAnalysis | null; right?: MatchAnalysis | null; fps?: number;
   onSkeletonChange?: (frames: Frame[]) => void;
+  /** 直した骨格で採点し直したとき、新しい分析を返す（AIコメントもこの中身で書き直される） */
+  onAnalysisChange?: (a: Analysis) => void;
 }) {
+  // 骨格の1秒あたりのコマ数。保存した骨格の時刻から求める（動画によって 8〜12コマ/秒 になる）
+  const fps = useMemo(() => fpsProp || skeletonFps(skeleton), [fpsProp, skeleton]);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -109,6 +211,8 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   const [loop, setLoop] = useState<{ from: number; to: number; id: string } | null>(null);
   const loopRef = useRef(loop); loopRef.current = loop;
   const [showSkel, setShowSkel] = useState(true);
+  // 部位の判定のしくみを画面に重ねて見せる（的・打つ人/相手・推定の接触位置）。ふだんは切
+  const [debug, setDebug] = useState(false);
   const [frames, setFrames] = useState<Frame[] | null>(skeleton);
   const [recount, setRecount] = useState<{ left: MatchAnalysis; right: MatchAnalysis } | null>(null);
   const [onsets, setOnsets] = useState<number[] | null>(null);
@@ -117,6 +221,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   const [kind, setKind] = useState<'all' | '面' | '小手' | '胴' | 'tsuba'>('all');
   const [openId, setOpenId] = useState<string | null>(null);
   const [soundOnly, setSoundOnly] = useState(true);
+  const [hideDoubt, setHideDoubt] = useState(true);
   // 直す
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Frame[] | null>(null);
@@ -126,27 +231,89 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   const [saving, setSaving] = useState(false);
   const dragRef = useRef<{ i: number; k: number; joint: string; before: any; wasEdited: boolean } | null>(null);
   const [, force] = useState(0);
+  // 細かく直す（拡大・関節を選んで少しずつ動かす・コマの間をつなぐ）
+  const [fine, setFine] = useState(false);
+  const [fineK, setFineK] = useState<0 | 1>(0);
+  const [sel, setSel] = useState<FineSel | null>(null);
+  const [whole, setWhole] = useState(false);
+  const [stepPx, setStepPx] = useState(1);
+  const [ghost, setGhost] = useState(false);
+  const [tweenFrom, setTweenFrom] = useState<{ k: 0 | 1; i: number } | null>(null);
+  const viewRef = useRef({ z: 1, cx: 0.5, cy: 0.5 });   // 拡大の倍率と、真ん中に見ている所
+  const panRef = useRef<{ x: number; y: number } | null>(null);
+  const bodyRef = useRef<{ i: number; k: number; last: { x: number; y: number }; entry: Edit; moved: boolean } | null>(null);
+  // 1コマ直したら、前後のコマも一緒に直す（秒。0 ならそのコマだけ）
+  const [spread, setSpread] = useState(0.5);
+  // 直す前の骨格（比べる用）。保存したことがあれば端末に残っている
+  const [orig, setOrig] = useState<Frame[] | null>(null);
+  const [compare, setCompare] = useState(false);
+  const [lrSec, setLrSec] = useState(0);
+  const [rescoring, setRescoring] = useState(false);
 
   useEffect(() => { setFrames(skeleton); }, [skeleton]);
-  useEffect(() => { getOriginalAnalysisSkeleton(analysis).then((o) => setHasOriginal(!!o)).catch(() => {}); }, [analysis]);
-  // 前に直して保存した骨格を開いたときも、その骨格で数え直す（保存してある結果は直す前の骨格のもの）
+  useEffect(() => { getOriginalAnalysisSkeleton(analysis).then((o) => { setHasOriginal(!!o); setOrig(o); }).catch(() => {}); }, [analysis.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 前に直して保存した骨格を開いたときも、その骨格で数え直す（保存してある結果は直す前の骨格のもの）。
+  // 骨格が10コマ/秒でない動画も数え直す（以前は10コマ/秒として数えて保存していたため、打突の時刻がずれている）
   useEffect(() => {
-    if (!hasOriginal || !skeleton?.length) return;
+    if ((!hasOriginal && Math.abs(fps - 10) < 0.3) || !skeleton?.length) return;
     try { setRecount({ left: analyzeMatch(skeleton, fps, 0), right: analyzeMatch(skeleton, fps, 1) }); } catch { /* 数え直せなければ保存した結果のまま */ }
   }, [hasOriginal, skeleton, fps]);
 
   const shown = editing ? draft : frames;
-  const frameIdx = Math.max(0, Math.round(time * fps));
+  // 何コマ目かは、骨格に入っている動画上の秒（source_time_sec）で探す。1秒10コマとは限らない
+  const frameIdx = frameAtTime(shown, time, fps);
+  // 骨格が別の選手へ移って見えるコマは、その人の骨格を描かない（表示だけ。直している間は全部見せる）
+  // 一瞬だけ相手に乗ったコマ（0.5秒まで）は、前後のその人の骨格をつないで出す（骨格が消えないように）
+  const drawn = useMemo(() => (editing || !shown?.length ? null : displayPoses(shown, assignTracks(shown))), [editing, shown]);
+  // 技を読めない理由（今のコマ・動画全体・時間の帯）
+  // 相手の骨格が無いコマでも、前後の位置からつなげれば「打てる距離か」は見られる（lib/positionEstimate.ts）
+  const oppEst = useMemo(() => [opponentEstimated(shown, 0, fps), opponentEstimated(shown, 1, fps)], [shown, fps]);
+  const nowIdx = Math.min(frameIdx, (shown?.length ?? 1) - 1);
+  const readNow = [0, 1].map((k) => readCode(shown?.[nowIdx], k as 0 | 1, !!shown?.length, !!oppEst[k][nowIdx]));
+  const readAll = useMemo(() => [readSummary(frames, 0, fps), readSummary(frames, 1, fps)], [frames, fps]);
+  const bands = useMemo(() => readBands(frames, 0, fps), [frames, fps]);
+  const [showWhy, setShowWhy] = useState(false);
 
+  // 音を調べたあとは、音の立ち上がりを打突の候補にする（骨格の動きだけの候補は7つに1つしか本当の打突でない。
+  // 正解186本で、骨格＋音 正確さ36% → 音＋二人が打てる距離 46%。拾えた割合は同じ約27%）
+  const soundCount = useMemo(() => {
+    if (!onsets || !frames?.length) return null;
+    try {
+      const sf = soundStrikeFrames(frames, fps, onsets);
+      const of = (r: 0 | 1) => analyzeMatch(frames, fps, r, null, sf.filter((x) => x.player === r).map((x) => x.frame), true);
+      return { left: of(0), right: of(1) };
+    } catch { return null; }
+  }, [onsets, frames, fps]);
+  const useSound = !!soundCount && soundOnly;
   const allEvents = useMemo(() => buildMatchEvents({
-    left: recount?.left ?? left, right: recount?.right ?? right, frames, fps, onsets,
-  }), [recount, left, right, frames, fps, onsets]);
+    left: useSound ? soundCount!.left : recount?.left ?? left, right: useSound ? soundCount!.right : recount?.right ?? right, frames, fps, onsets,
+  }), [useSound, soundCount, recount, left, right, frames, fps, onsets]);
   // 音を調べたあとは、音もある候補だけを出す（正解データで測ると、骨格だけの候補は7つに1つしか本当の打突でない）
-  const events = useMemo(
-    () => (onsets && soundOnly ? allEvents.filter((e) => e.kind === 'tsuba' || e.checks.sound === 'ok') : allEvents),
-    [allEvents, onsets, soundOnly],
-  );
+  // 人が押して決めた部位・外した打突・足した打突（分析の記録に残す）
+  const sdRef = useRef<string | undefined>(analysis.score_details);
+  const [marks, setMarks] = useState<StrikeMarks>(() => { try { return parseMarks(JSON.parse(analysis.score_details || '{}').strikeMarks); } catch { return parseMarks(null); } });
+  const [markMsg, setMarkMsg] = useState<string | null>(null);
+  const saveMarks = async (next: StrikeMarks) => {
+    setMarks(next);
+    try {
+      let sd: any = {}; try { sd = JSON.parse(sdRef.current || '{}'); } catch { /* 壊れていたら印だけ入れる */ }
+      const text = JSON.stringify({ ...sd, strikeMarks: next });
+      sdRef.current = text;
+      await updateAnalysis(analysis, { score_details: text });
+      setMarkMsg(null);
+      // 正解データとしても集める（竹刀と部位の見分け方を学び直す材料。骨格の数字だけで動画は送らない）
+      if (frames) syncStrikeLabels(analysis.id, next, frames, fps);
+    } catch { setMarkMsg('印を保存できませんでした。画面には残っていますが、開き直すと消えます。'); }
+  };
+  const events = useMemo(() => {
+    const marked = applyMarks(allEvents, marks, fps);
+    // 人が決めた・足した打突は、音のしぼり込みに関係なく残す
+    return marked;
+  }, [allEvents, marks, fps]);
+  const markCount = countMarks(marks);
+  const doubtN = events.filter((e) => e.kind === 'strike' && e.doubt && !(e as MarkedStrike).added).length;
   const filtered = events.filter((e) => {
+    if (hideDoubt && e.kind === 'strike' && e.doubt && !(e as MarkedStrike).added) return false;
     if (who !== 'all' && (e.kind === 'tsuba' || e.player !== who)) return false;
     if (kind === 'tsuba') return e.kind === 'tsuba';
     if (kind !== 'all') return e.kind === 'strike' && e.tech === kind;
@@ -170,7 +337,9 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     const vr = v && v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : ratio;
     let w = W, h = W / vr;
     if (h > H) { h = H; w = H * vr; }
-    rectRef.current = { x: (W - w) / 2, y: (H - h) / 2, w, h };
+    const zr = zoomRect({ x: (W - w) / 2, y: (H - h) / 2, w, h }, W, H, viewRef.current.z, viewRef.current.cx, viewRef.current.cy);
+    rectRef.current = zr.rect;
+    viewRef.current = { z: viewRef.current.z, cx: zr.cx, cy: zr.cy };
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     cv.style.width = `${W}px`; cv.style.height = `${H}px`;
     force((n) => n + 1);
@@ -183,22 +352,46 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     return () => ro.disconnect();
   }, [measure]);
 
+  // 判定のしくみを重ねる打突: 開いている打突、無ければ今の時刻の前後0.35秒にある打突
+  const debugStrike = useMemo(() => {
+    if (!debug) return null;
+    const ss = allEvents.filter((e): e is Extract<MatchEvent, { kind: 'strike' }> => e.kind === 'strike' && Math.abs(e.t - time) <= 0.35);
+    return ss.find((e) => e.id === openId) || ss.sort((a, b) => Math.abs(a.t - time) - Math.abs(b.t - time))[0] || null;
+  }, [debug, allEvents, time, openId]);
+
   // 描く
   useEffect(() => {
     const cv = canvasRef.current;
     const ctx = cv?.getContext('2d');
     if (!cv || !ctx) return;
     const dpr = window.devicePixelRatio || 1;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // 先に倍率を戻してから全体を消す（倍率をかけたまま cv.width で消すと、
+    // ブラウザの表示倍率が100%未満のとき右と下が消えずに線が積み重なる）
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, cv.width, cv.height);
-    if (!shown?.length || (!showSkel && !editing)) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!shown?.length || (!showSkel && !editing && !debug)) return;
     const f = shown[Math.min(frameIdx, shown.length - 1)];
     const r = rectRef.current;
+    if (debug && !editing) drawPartDebug(ctx, shown, Math.min(frameIdx, shown.length - 1), r, debugStrike);
+    if (!showSkel && !editing) return;
     // 動画の外（黒い帯）には描かない
     ctx.save();
     ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
-    posesOf(f).forEach((p, k) => { if (p) drawPose(ctx, p, r, POSE_COLORS[k], editing); });
-    if (!editing && Array.isArray((f as any)?.shinai)) (f as any).shinai.forEach((s: any, k: number) => s && drawShinai(ctx, s, r, POSE_COLORS[k % 2]));
+    // 相手が「位置だけ」（自分だけ選んだとき）なら描かない
+    const dp = drawn?.[Math.min(frameIdx, shown.length - 1)];
+    // 直していないときは、assignTracks で選んだ骨格（別の選手へ移ったコマは消すか入れ替える／一瞬ならつなぐ）を描く
+    // 直す前の骨格を白い点線で重ねる（比べる）
+    const cmpBase = compare ? (editing ? orig ?? frames : orig) : null;
+    if (cmpBase) posesOf(cmpBase[Math.min(frameIdx, cmpBase.length - 1)]).forEach((p: any) => { if (p && !p.position_only) drawPoseFine(ctx, p, r, '#ffffff', null, true); });
+    if (editing && fine) {
+      // 細かく直すとき: 動画が見えるよう細い線で描く。選んだ関節に黄色の輪。前のコマをうすく重ねられる
+      const fi = Math.min(frameIdx, shown.length - 1);
+      if (ghost && fi > 0) { const g: any = posesOf(shown[fi - 1])[fineK]; if (g && !g.position_only) drawPoseFine(ctx, g, r, POSE_COLORS[fineK], null, true); }
+      posesOf(f).forEach((p: any, k: number) => { if (p && !p.position_only) drawPoseFine(ctx, p, r, POSE_COLORS[k], k !== fineK ? null : whole ? '*' : sel?.k === k ? sel.joint : null); });
+    } else
+    (dp ?? posesOf(f)).forEach((p: any, k: number) => { if (p && !p.position_only) drawPose(ctx, p, r, POSE_COLORS[k], editing); });
+    if (!editing && Array.isArray((f as any)?.shinai)) (f as any).shinai.forEach((s: any, k: number) => s && (!dp || dp[k % 2] === posesOf(f)[k % 2]) && drawShinai(ctx, s, r, POSE_COLORS[k % 2]));
     if (editing) {
       // 番号を腰の上に出す（どちらが①か分かるように）
       posesOf(f).forEach((p, k) => {
@@ -208,6 +401,11 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
         const x = r.x + h.x * r.w, y = r.y + h.y * r.h - 14;
         ctx.strokeText(PLAYER[k], x - 8, y); ctx.fillText(PLAYER[k], x - 8, y);
       });
+      if (tapMark) {   // 押した所（人が見つからなかったときに、押した位置がずれていないか確かめる）
+        const x = r.x + tapMark.x * r.w, y = r.y + tapMark.y * r.h;
+        ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.lineWidth = 3; ctx.strokeStyle = '#ef4444'; ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fillStyle = '#ef4444'; ctx.fill();
+      }
     }
     ctx.restore();
   });
@@ -240,13 +438,32 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   const seek = (t: number) => { const v = videoRef.current; if (v) { v.currentTime = Math.max(0, Math.min(t, (v.duration || t) - 0.01)); setTime(v.currentTime); } };
   const step = (d: number) => { videoRef.current?.pause(); seek(time + d); };
   const toggle = () => { const v = videoRef.current; if (!v || editing) return; if (v.paused) void v.play(); else v.pause(); };
+  // 一覧の場面を押したら、その瞬間で止めて見せる（再生は進めない。見たいときは再生ボタンで）
   const jump = (e: MatchEvent) => {
     setOpenId((o) => (o === e.id ? o : e.id));
-    if (loop?.id === e.id) { setLoop(null); return; }
-    const from = Math.max(0, e.t - 0.5), to = e.kind === 'tsuba' ? Math.min(e.end + 0.5, e.t + 6) : e.t + 1.5;
-    setLoop({ from, to, id: e.id });
-    seek(from);
-    if (!editing) void videoRef.current?.play();
+    setLoop(null);
+    videoRef.current?.pause();
+    seek(e.t);
+  };
+
+  // 部位を押して決める。none は「打っていない」（一覧から外す）
+  const pickPart = (e: MarkedStrike, part: UserPart | null) => {
+    if (e.added) void saveMarks(part === 'none' ? removeAdded(marks, e.id) : setAddedPart(marks, e.id, part));
+    else void saveMarks(setMark(marks, { t: e.t, player: e.autoPlayer ?? e.player }, part));
+  };
+  // 打った選手を入れ替える（音だけでは、どちらが打ったかは分からないため）
+  const swapPlayer = (e: MarkedStrike) => {
+    if (e.added) return;
+    const auto = e.autoPlayer ?? e.player;
+    void saveMarks(setBy(marks, { t: e.t, player: auto }, (1 - e.player) as 0 | 1));
+    setOpenId(null);
+  };
+  // 見逃した打突を、今の時刻に足す
+  const addHere = (player: 0 | 1) => {
+    videoRef.current?.pause();
+    const next = addStrike(marks, time, player, null);
+    void saveMarks(next);
+    setOpenId(next.added[next.added.length - 1].id);
   };
 
   const checkSound = async () => {
@@ -254,7 +471,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     setSound('loading');
     const db = await audioLevels(videoUrl, { maxBytes: MAX_AUDIO_BYTES });
     if (!db) { setSound('fail'); return; }
-    setOnsets(audioOnsets(db, 9, 0.5));
+    setOnsets(audioOnsets(db, SOUND_STRIKE_RISE_DB, 0.5));
     setSound('done');
   };
 
@@ -268,31 +485,121 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     setMsg(null);
     setEditing(true);
   };
-  const cancelEdit = () => { setEditing(false); setDraft(null); setHistory([]); };
+  const cancelEdit = () => { setEditing(false); setDraft(null); setHistory([]); setAttachTo(null); setTapMark(null); };
+  // 見失っている場面（0.5秒以上）。直している間は、直している途中の骨格で数え直す
+  const lost = useMemo(() => [lostRuns(shown, 0, fps), lostRuns(shown, 1, fps)], [shown, fps, history.length]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 次の見失いの場面へ飛び、その選手を「押して付ける」状態にする（あとは画面の人を1回押すだけ）
+  const goLost = (k: 0 | 1) => {
+    const src = editing ? draft : frames;
+    if (!src?.length) return;
+    const r = nextLostRun(lostRuns(src, k, fps), Math.min(frameIdx, src.length - 1));
+    if (!r) return;
+    if (!editing) startEdit();
+    const mid = Math.round((r.from + r.to) / 2), t = (src[mid] as any)?.source_time_sec;
+    videoRef.current?.pause();
+    seek(typeof t === 'number' ? t : mid / fps);
+    setTapMark(null); setAttachTo(k);
+    setMsg({ ok: true, text: `${PLAYER[k]}を見失っている場面です（${((r.to - r.from + 1) / fps).toFixed(1)}秒間）。${PLAYER[k]}の体を押してください。写っていなければ ▶ で進めるか、もう一度「次の見失いへ」を押してください。` });
+  };
   const toNorm = (ev: React.PointerEvent) => {
     const b = boxRef.current!.getBoundingClientRect(), r = rectRef.current;
     return { x: (ev.clientX - b.left - r.x) / r.w, y: (ev.clientY - b.top - r.y) / r.h };
   };
+  // この人に骨格を付ける: ①②どちらに付けるかを選んでから、止めた画面の人を押す。
+  // 押したコマから前後へ、見失うまでブラウザの中でその人の骨格を取り直して付ける（動画はどこにも送らない）
+  const [attachTo, setAttachTo] = useState<0 | 1 | null>(null);
+  const [attaching, setAttaching] = useState<number | null>(null);   // 進み具合（%）
+  const [tapMark, setTapMark] = useState<{ x: number; y: number } | null>(null);   // 押した所（見つからなかったとき確かめる）
+  const attachAt = async (p: { x: number; y: number }, k: 0 | 1) => {
+    if (!draft) return;
+    const tapIdx = Math.min(frameIdx, draft.length - 1);
+    const times = draft.map((f, i) => (typeof (f as any).source_time_sec === 'number' ? (f as any).source_time_sec : i / fps));
+    setAttaching(0); setMsg(null); setTapMark(p);
+    let again = false;   // 人が見つからなかったときは、そのままもう一度押せるようにする
+    try {
+      const got = await trackPersonFromTap(videoUrl, times, tapIdx, p, { span: times.length, onProgress: setAttaching });
+      if (!got.size) { setMsg({ ok: false, text: '押した所に人が見つかりませんでした（赤い丸が押した所です）。体の真ん中（胴のあたり）を押してください。' }); again = true; return; }
+      setTapMark(null);
+      const idx = [...got.keys()], from = Math.min(...idx), to = Math.max(...idx);
+      const before: { pose: Pose | null; status: any; edited: boolean; hadStatus: boolean }[] = [];
+      for (let i = from; i <= to; i++) {
+        const f = draft[i];
+        before.push({ pose: (f.poses as any)[k], status: Array.isArray(f.status) ? f.status[k] : undefined, edited: !!(f as any).edited, hadStatus: Array.isArray(f.status) });
+        const got1 = got.get(i);
+        if (!got1) continue;                       // 取れなかったコマは今のまま
+        const { interpolated, ...pose } = got1;    // 短いすき間を前後からつないだコマは「推定」にする
+        (f.poses as any)[k] = pose;
+        if (!Array.isArray(f.status)) f.status = ['tracked', 'tracked'] as any;
+        (f.status as any)[k] = interpolated ? 'interpolated' : 'tracked';
+        (f as any).edited = true;
+      }
+      setHistory((h) => [...h, { type: 'erase', from, to, k, before }]);
+      setMsg({ ok: true, text: `${PLAYER[k]}に骨格を付けました（${((to - from + 1) / fps).toFixed(1)}秒分）。よければ「保存」を押してください。` });
+    } catch (e: any) {
+      setMsg({ ok: false, text: `骨格を取れませんでした（${e?.message || 'このブラウザでは動きませんでした'}）。` });
+    } finally { setAttaching(null); if (!again) setAttachTo(null); force((n) => n + 1); }
+  };
+
   const onDown = (ev: React.PointerEvent) => {
     if (!editing || !draft) return;
+    if (attachTo != null) { if (attaching == null) void attachAt(toNorm(ev), attachTo); return; }
     const i = Math.min(frameIdx, draft.length - 1), f = draft[i], r = rectRef.current, p = toNorm(ev);
     let best: { k: number; joint: string; d: number } | null = null;
+    // 細かく直すときは、つかめる範囲をせまくし、直している選手の関節を先につかむ（重なった所で相手をつかまない）
+    const reach = fine ? 18 : 28;
     posesOf(f).forEach((pose, k) => {
-      if (!pose) return;
+      if (!pose || (fine && (pose as any).position_only)) return;
       for (const j of JOINTS) {
         const q = pose[j];
         if (!q) continue;
-        const d = Math.hypot((q.x - p.x) * r.w, (q.y - p.y) * r.h);
-        if (d < 28 && (!best || d < best.d)) best = { k, joint: j, d };
+        const d = Math.hypot((q.x - p.x) * r.w, (q.y - p.y) * r.h) + (fine && k !== fineK ? reach / 2 : 0);
+        if (d < reach && (!best || d < best.d)) best = { k, joint: j, d };
       }
     });
+    if (fine && !best) {
+      const cur: any = posesOf(f)[fineK];
+      if (!whole && sel && sel.k === fineK && cur && !cur.position_only && !cur[sel.joint]) {
+        // 無かった関節を、押した所に置く
+        const e = editWithSpread(draft, fineK, i, placeJoint(cur, sel.joint, p.x, p.y), 0);
+        setHistory((h) => [...h, e]); force((n) => n + 1);
+      } else if (viewRef.current.z > 1) {
+        panRef.current = { x: ev.clientX, y: ev.clientY };
+        (ev.target as Element).setPointerCapture?.(ev.pointerId);
+      }
+      return;
+    }
     if (!best) return;
     const b = best as { k: number; joint: string };
+    if (fine) {
+      setFineK(b.k as 0 | 1); setSel({ k: b.k as 0 | 1, joint: b.joint });
+      if (whole) {
+        // 体ぜんぶを引っぱる（離したときに、動いていれば「1つ戻す」に入れる）
+        const entry = editRange(draft, b.k, i, i, (pose) => (pose ? { pose: structuredClone(pose), status: Array.isArray(f.status) ? (f.status as any)[b.k] : undefined } : undefined));
+        bodyRef.current = { i, k: b.k, last: p, entry, moved: false };
+        (ev.target as Element).setPointerCapture?.(ev.pointerId);
+        return;
+      }
+    }
     const q = (f.poses as any)[b.k][b.joint];
     dragRef.current = { i, k: b.k, joint: b.joint, before: { x: q.x, y: q.y, visibility: q.visibility }, wasEdited: !!(f as any).edited };
     (ev.target as Element).setPointerCapture?.(ev.pointerId);
   };
   const onMove = (ev: React.PointerEvent) => {
+    if (panRef.current) {   // 拡大した画面を動かす
+      const r = rectRef.current, v = viewRef.current;
+      viewRef.current = { z: v.z, cx: v.cx - (ev.clientX - panRef.current.x) / r.w, cy: v.cy - (ev.clientY - panRef.current.y) / r.h };
+      panRef.current = { x: ev.clientX, y: ev.clientY };
+      measure();
+      return;
+    }
+    const body = bodyRef.current;
+    if (body && draft) {
+      const p = toNorm(ev), fr: any = draft[body.i];
+      fr.poses[body.k] = shiftPose(fr.poses[body.k], p.x - body.last.x, p.y - body.last.y);
+      body.last = p; body.moved = true;
+      force((n) => n + 1);
+      return;
+    }
     const d = dragRef.current;
     if (!d || !draft) return;
     const p = toNorm(ev);
@@ -302,17 +609,57 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     force((n) => n + 1);
   };
   const onUp = () => {
+    panRef.current = null;
+    const body = bodyRef.current;
+    if (body) {
+      bodyRef.current = null;
+      if (draft && body.entry.type === 'erase') {
+        // いったん押す前に戻してから、動かした分を前後のコマにも広げて入れ直す（押しただけなら何も変えない）
+        const b0 = body.entry.before[0], fr: any = draft[body.i], next = fr.poses[body.k];
+        fr.poses[body.k] = b0.pose;
+        if (!b0.hadStatus) delete fr.status; else fr.status[body.k] = b0.status;
+        if (!b0.edited) delete fr.edited;
+        if (body.moved && next) { const e = editWithSpread(draft, body.k, body.i, next, radius); setHistory((h) => [...h, e]); }
+        force((n) => n + 1);
+      }
+      return;
+    }
     const d = dragRef.current;
     if (!d) return;
     dragRef.current = null;
-    setHistory((h) => [...h, { type: 'move', ...d }]);
+    if (!draft) return;
+    const fr: any = draft[d.i], q = fr.poses[d.k][d.joint];
+    if (q.x === d.before.x && q.y === d.before.y) return;   // 押しただけ
+    // 動かした分を、前後のコマにも（離れるほど弱く）広げる
+    const next = structuredClone(fr.poses[d.k]);
+    Object.assign(q, d.before);
+    if (!d.wasEdited) delete fr.edited;
+    const e = editWithSpread(draft, d.k, d.i, next, radius);
+    setHistory((h) => [...h, e]);
+    force((n) => n + 1);
   };
-  const swapFrom = () => {
+  // ①②の入れ替わり・別人への乗り移りを、前後のコマのつながりで自動で直す（fixTracks.ts）。
+  // 正解のある試合6本では①②の向きがかえって悪くなった（すれ違いでも入れ替える）ので、全員には自動でかけず、
+  // 見て良ければ保存・悪ければ「1つ戻す」で戻す使い方にする
+  const autoFix = () => {
+    if (!draft) return;
+    const before = cloneFrames(draft);
+    const fixed = fixTracks(cloneFrames(draft)) as Frame[];
+    // 「自分だけ」の分析なら、②に移った相手の骨格は腰の位置だけに戻す（同意のない相手の骨格は残さない）
+    if (before.some((f) => (posesOf(f)[1] as any)?.position_only)) opponentPositionOnly(fixed);
+    fixed.forEach((f, i) => { if (JSON.stringify(posesOf(f)) !== JSON.stringify(posesOf(before[i]))) (f as any).edited = true; });
+    setDraft(fixed);
+    setHistory((h) => [...h, { type: 'whole', before }]);
+    setMsg({ ok: true, text: '①②の入れ替わりを自動で直しました。動画を動かして確かめ、よければ「保存」、だめなら「1つ戻す」を押してください。' });
+  };
+  // sec を渡すと、そのコマから sec 秒分だけ入れ替える（0 ならそのコマだけ）。渡さなければ最後まで
+  const swapFrom = (sec?: number) => {
     if (!draft) return;
     const from = Math.min(frameIdx, draft.length - 1);
-    const wasEdited = draft.slice(from).map((f) => !!(f as any).edited);
-    for (let i = from; i < draft.length; i++) swapFrame(draft[i]);
-    setHistory((h) => [...h, { type: 'swap', from, wasEdited }]);
+    const to = sec == null ? draft.length - 1 : Math.min(draft.length - 1, from + Math.max(0, Math.round(sec * fps) - 1));
+    const wasEdited = draft.slice(from, to + 1).map((f) => !!(f as any).edited);
+    for (let i = from; i <= to; i++) swapFrame(draft[i]);
+    setHistory((h) => [...h, { type: 'swap', from, to, wasEdited }]);
     force((n) => n + 1);
   };
   const erase = (k: number, sec: number) => {
@@ -335,16 +682,123 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     const e = history[history.length - 1];
     const setEdited = (f: Frame, v: boolean) => { if (v) (f as any).edited = true; else delete (f as any).edited; };
     if (e.type === 'move') { Object.assign((draft[e.i].poses as any)[e.k][e.joint], e.before); setEdited(draft[e.i], e.wasEdited); }
-    else if (e.type === 'swap') for (let i = e.from; i < draft.length; i++) { swapFrame(draft[i]); setEdited(draft[i], e.wasEdited[i - e.from]); }
-    else e.before.forEach((b, n) => {
-      const f = draft[e.from + n];
-      (f.poses as any)[e.k] = b.pose;
-      if (!b.hadStatus) delete (f as any).status; else (f.status as any)[e.k] = b.status;
-      setEdited(f, b.edited);
-    });
+    else if (e.type === 'swap') for (let i = e.from; i <= (e.to ?? draft.length - 1); i++) { swapFrame(draft[i]); setEdited(draft[i], e.wasEdited[i - e.from]); }
+    else if (e.type === 'whole') setDraft(e.before);
+    else {
+      e.before.forEach((b, n) => {
+        const f = draft[e.from + n];
+        (f.poses as any)[e.k] = b.pose;
+        if (!b.hadStatus) delete (f as any).status; else (f.status as any)[e.k] = b.status;
+        setEdited(f, b.edited);
+      });
+      undoKey(draft, e);
+    }
     setHistory((h) => h.slice(0, -1));
     force((n) => n + 1);
   };
+  // 前後へ広げるコマ数
+  const radius = Math.max(0, Math.round(spread * fps));
+  // 直す前と違うコマの数（①②）
+  const changed = useMemo(() => {
+    const base = orig ?? (editing ? frames : null), now = editing ? draft : frames;
+    return base && now ? [countChanged(base, now, 0), countChanged(base, now, 1)] : null;
+  }, [orig, frames, draft, editing, history.length]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // ---- 細かく直す ----
+  // 「自分だけ」の分析では、相手②は腰の位置だけ（同意のない相手の骨格は作らない）ので、①だけ直せる
+  const finePlayers = useMemo<(0 | 1)[]>(() => (frames?.some((f) => (posesOf(f)[1] as any)?.position_only) ? [0] : [0, 1]), [frames]);
+  const setZoom = (z: number, c?: { x: number; y: number }) => {
+    viewRef.current = { z: Math.max(1, Math.min(6, z)), cx: c?.x ?? viewRef.current.cx, cy: c?.y ?? viewRef.current.cy };
+    measure();
+  };
+  // 直すのをやめた・保存したら、拡大と選んだ関節を戻す
+  useEffect(() => {
+    if (editing && fine) return;
+    setSel(null); setTweenFrom(null); setWhole(false);
+    if (!editing) setFine(false);
+    if (viewRef.current.z !== 1) { viewRef.current = { z: 1, cx: 0.5, cy: 0.5 }; measure(); }
+  }, [editing, fine, measure]);
+  const startFine = () => { if (!editing) startEdit(); setFine(true); setFineK(0); setAttachTo(null); };
+  /** 今のコマの、直している選手の骨格を書き換える */
+  const fineEdit = (fn: (pose: Pose) => Pose | null, k: 0 | 1 = fineK) => {
+    if (!draft) return;
+    const i = Math.min(frameIdx, draft.length - 1);
+    const cur: any = posesOf(draft[i])[k];
+    if (!cur || cur.position_only) return;
+    const next = fn(cur);
+    if (!next) return;
+    const e = editWithSpread(draft, k, i, next, radius);
+    setHistory((h) => [...h, e]);
+    force((n) => n + 1);
+  };
+  // 左右の取り違えを直す（腕・脚・両方）。lrSec 秒分のコマをまとめて入れ替える（0 ならこのコマだけ）
+  const swapLR = (part: SidePart) => {
+    if (!draft) return;
+    const i = Math.min(frameIdx, draft.length - 1), to = Math.min(draft.length - 1, i + Math.max(0, Math.round(lrSec * fps) - 1));
+    const e = editRange(draft, fineK, i, to, (p, _j, st) => (p && !(p as any).position_only ? { pose: swapSides(p, part), status: st ?? 'tracked' } : undefined));
+    setHistory((h) => [...h, e]);
+    setMsg({ ok: true, text: `${PLAYER[fineK]}の${part === 'arms' ? '腕' : part === 'legs' ? '脚' : '腕と脚'}の左右を入れ替えました（${to - i + 1} コマ）。` });
+    force((n) => n + 1);
+  };
+  // 1回で動かす量は、動画の画素で数える（細かく＝1つ分・大きく＝5つ分）
+  const nudge = (dx: number, dy: number, mul = stepPx) => {
+    const v = videoRef.current, r = rectRef.current, z = viewRef.current.z;
+    const ux = mul / (v?.videoWidth || r.w / z || 1000), uy = mul / (v?.videoHeight || r.h / z || 1000);
+    if (whole) fineEdit((p) => shiftPose(p, dx * ux, dy * uy));
+    else if (sel && sel.k === fineK) fineEdit((p) => (p[sel.joint] ? shiftJoint(p, sel.joint, dx * ux, dy * uy) : null));
+  };
+  const centerOn = () => {
+    if (!draft) return;
+    const p: any = posesOf(draft[Math.min(frameIdx, draft.length - 1)])[fineK];
+    const j = (sel && sel.k === fineK && p?.[sel.joint]) || p?.left_hip || p?.nose;
+    if (j) setZoom(Math.max(2, viewRef.current.z), { x: j.x, y: j.y });
+  };
+  const copyFrom = (dir: -1 | 1) => {
+    if (!draft) return;
+    const i = Math.min(frameIdx, draft.length - 1), got = nearestPose(draft, i, fineK, dir);
+    if (!got) { setMsg({ ok: false, text: `${dir < 0 ? '前' : '次'}のコマに${PLAYER[fineK]}の骨格がありません。` }); return; }
+    const e = editWithSpread(draft, fineK, i, clonePose(got.pose), 0);
+    setHistory((h) => [...h, e]);
+    setMsg({ ok: true, text: `${Math.abs(got.index - i)}コマ${dir < 0 ? '前' : '先'}の${PLAYER[fineK]}の形を写しました。丸を動かして合わせてください。` });
+    force((n) => n + 1);
+  };
+  const standHere = () => {
+    if (!draft) return;
+    const i = Math.min(frameIdx, draft.length - 1), v = videoRef.current, view = viewRef.current;
+    const h = poseHeight(posesOf(draft[i])[1 - fineK]) ?? poseHeight(nearestPose(draft, i, fineK, -1)?.pose) ?? 0.45;
+    const e = editWithSpread(draft, fineK, i, standingPose(view.cx, view.cy, h, v && v.videoHeight ? v.videoWidth / v.videoHeight : ratio), 0);
+    setHistory((hh) => [...hh, e]); setWhole(true);
+    setMsg({ ok: true, text: `${PLAYER[fineK]}の立った形を画面の真ん中に置きました。「体ぜんぶ」で選手に重ねてから、関節を1つずつ合わせてください。` });
+    force((n) => n + 1);
+  };
+  const tweenHere = () => {
+    if (!draft || !tweenFrom) return;
+    const i = Math.min(frameIdx, draft.length - 1);
+    const e = tweenFrom.k === fineK ? tweenRange(draft, fineK, tweenFrom.i, i) : null;
+    if (!e) { setMsg({ ok: false, text: '始まりと今のコマの間に、つなぐコマがありません（始まりから2コマ以上はなれた、骨格のあるコマで押してください）。' }); return; }
+    setHistory((h) => [...h, e]); setTweenFrom(null);
+    setMsg({ ok: true, text: `${PLAYER[fineK]}の間の ${e.to - e.from + 1} コマをなめらかにつなぎました。◀ ▶ で確かめてください。` });
+    force((n) => n + 1);
+  };
+  // キーボード: 矢印で動かす（Shift で大きく）、, . で1コマ戻る・進む
+  const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyRef.current = (e) => {
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    // Ctrl+Z（Mac は ⌘Z）で1つ戻す
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); if (attaching == null) undo(); return; }
+    if (!fine) return;
+    const d = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[e.key];
+    if (d && (whole || sel)) { e.preventDefault(); nudge(d[0], d[1], e.shiftKey ? 5 : stepPx); }
+    else if (e.key === ',') step(-1 / fps);
+    else if (e.key === '.') step(1 / fps);
+  };
+  useEffect(() => {
+    if (!editing) return;
+    const h = (e: KeyboardEvent) => keyRef.current(e);
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [editing]);
+
   const recountFrom = (fr: Frame[]) => {
     try { setRecount({ left: analyzeMatch(fr, fps, 0), right: analyzeMatch(fr, fps, 1) }); } catch { setRecount(null); }
   };
@@ -353,12 +807,16 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     setSaving(true);
     try {
       await saveEditedSkeleton(analysis, frames, draft);
+      const base = orig ?? frames;
+      setOrig(base);
+      // 直した所（直す前と後の骨格の数字だけ。動画は送らない）を、骨格のAIを学び直す材料として集める
+      syncPoseFixes(analysis.id, base, draft, fps);
       setFrames(draft);
       recountFrom(draft);
       setHasOriginal(true);
       onSkeletonChange?.(draft);
       setEditing(false); setDraft(null); setHistory([]);
-      setMsg({ ok: true, text: '直した骨格を保存しました。この骨格で打突を数え直しました（総合スコアは変わりません）。' });
+      setMsg({ ok: true, text: '直した骨格を保存しました。この骨格で打突を数え直しました。点数とAIコメントは「採点・AIコメントを計算し直す」を押すと変わります。' });
     } catch (e: any) {
       setMsg({ ok: false, text: `保存できませんでした（${e?.name === 'QuotaExceededError' ? '端末の空き容量が足りません' : 'この端末・このブラウザでは保存できません'}）。直した内容はまだ画面に残っています。` });
     } finally { setSaving(false); }
@@ -368,9 +826,28 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     try {
       const o = await restoreOriginalSkeleton(analysis);
       if (!o) return;
-      setFrames(o); setRecount(null); setHasOriginal(false); onSkeletonChange?.(o);
-      setMsg({ ok: true, text: '元の骨格に戻しました。' });
+      setFrames(o); setRecount(null); setHasOriginal(false); setOrig(null); setCompare(false); onSkeletonChange?.(o);
+      syncPoseFixes(analysis.id, o, o, fps);
+      setMsg({ ok: true, text: rescored ? '元の骨格に戻しました。点数は直した骨格のままなので、「採点・AIコメントを計算し直す」を押してください。' : '元の骨格に戻しました。' });
     } catch { setMsg({ ok: false, text: '元に戻せませんでした。' }); }
+  };
+
+  // 直した（または戻した）骨格で、技の点・総合・コーチコメントを計算し直す。AIコメントは中身が変わるので書き直される
+  const sdNow = useMemo(() => { try { return JSON.parse(sdRef.current || '{}'); } catch { return {}; } }, [analysis, rescoring]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const rescored = !!sdNow?.skeletonFix?.rescored;
+  const rescore = async () => {
+    if (!frames?.length) return;
+    if (!window.confirm('今の骨格で、技の点・総合点・コメントを計算し直します。AIコメントも書き直されます（AIを1回使います）。よろしいですか？')) return;
+    setRescoring(true);
+    try {
+      const r = await rescoreAnalysis({ ...analysis, score_details: sdRef.current }, frames, hasOriginal);
+      sdRef.current = r.analysis.score_details;
+      onAnalysisChange?.(r.analysis);
+      const d = (a: number | null | undefined, b: number | null | undefined) => (a == null || b == null ? '' : `${a} → ${b}点`);
+      setMsg({ ok: true, text: `計算し直しました。技 ${d(r.before.gi, r.after.gi)}・総合 ${d(r.before.total, r.after.total)}。AIコメントはこのあと書き直されます。` });
+    } catch (e: any) {
+      setMsg({ ok: false, text: `計算し直せませんでした（${e?.message || '保存できませんでした'}）。点数は前のままです。` });
+    } finally { setRescoring(false); }
   };
 
   const hasSkel = !!frames?.length;
@@ -392,14 +869,15 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
           {/* スマホでは動画と再生ボタンだけを上に固定する（一覧を押しても動画が見える） */}
           <div className="sticky top-[calc(56px+env(safe-area-inset-top))] md:top-14 lg:static z-30 bg-white -mx-3 px-3 sm:mx-0 sm:px-0 pb-1">
           <div className="bg-black rounded-xl overflow-hidden">
-            <div ref={boxRef} className="relative w-full max-h-[45vh] lg:max-h-[70vh] mx-auto" style={{ aspectRatio: `${ratio}` }}>
-              <video ref={videoRef} src={videoUrl} className="absolute inset-0 w-full h-full object-contain" playsInline preload="metadata" onClick={toggle} />
+            <div ref={boxRef} className="relative w-full max-h-[45vh] lg:max-h-[70vh] mx-auto overflow-hidden" style={{ aspectRatio: `${ratio}` }}>
+              <video ref={videoRef} src={videoUrl} className="absolute inset-0 w-full h-full object-contain" playsInline preload="metadata" onClick={toggle}
+                style={viewRef.current.z > 1 ? { left: rectRef.current.x, top: rectRef.current.y, width: rectRef.current.w, height: rectRef.current.h, right: 'auto', bottom: 'auto', maxWidth: 'none' } : undefined} />
               <canvas
                 ref={canvasRef}
-                className={`absolute inset-0 ${editing ? 'cursor-grab touch-none' : 'pointer-events-none'}`}
+                className={`absolute inset-0 ${editing ? (attachTo != null ? 'cursor-crosshair touch-none' : 'cursor-grab touch-none') : 'pointer-events-none'}`}
                 onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
               />
-              {editing && <span className="absolute left-2 top-2 rounded bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">骨格を直しています</span>}
+              {editing && <span className="pointer-events-none absolute left-2 top-2 rounded bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">{fine ? `細かく直しています${sel && !whole ? `（${PLAYER[sel.k]} ${JOINT_JP[sel.joint]}）` : whole ? `（${PLAYER[fineK]} 体ぜんぶ）` : ''}` : '骨格を直しています'}</span>}
             </div>
             {/* 時間の帯（出来事の印つき） */}
             <div className="bg-stone-900 px-2 pt-2 pb-1.5">
@@ -415,6 +893,14 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                   <div key={e.id} className="absolute top-0 h-5 w-0.5" style={{ left: `${(e.t / duration) * 100}%`, background: POSE_COLORS[e.player], opacity: activeId === e.id ? 1 : 0.7 }} />
                 ))}
               </div>
+              {/* ①の技を読めていない区間（色で理由） */}
+              {duration > 0 && bands.length > 0 && (
+                <div className="relative mt-0.5 h-1.5" data-testid="read-bands" title="①の技を読めていない区間（色は理由）">
+                  {bands.map((b, i) => (
+                    <div key={i} className="absolute top-0 h-1.5" style={{ left: `${(b.from / duration) * 100}%`, width: `${Math.max(0.3, ((b.to - b.from) / duration) * 100)}%`, background: READ_COLOR[b.code] }} />
+                  ))}
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-1 pt-1 text-white">
                 <button onClick={toggle} disabled={editing} className="grid h-9 w-9 place-items-center rounded hover:bg-stone-800 disabled:opacity-40" aria-label={playing ? '止める' : '再生'}>
                   {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
@@ -437,21 +923,77 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                   <label className="flex items-center gap-1 text-xs text-stone-600">
                     <input type="checkbox" checked={showSkel} onChange={(e) => setShowSkel(e.target.checked)} /> 骨格を表示
                   </label>
+                  <label className="flex items-center gap-1 text-xs text-stone-600" title="面・小手・胴・突きの的、打つ人と相手、候補ごとの点、部位不明の理由を出します">
+                    <input type="checkbox" checked={debug} onChange={(e) => setDebug(e.target.checked)} /> 部位の判定を見る
+                  </label>
                   <button onClick={startEdit} className="flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-xs font-medium text-stone-700 hover:bg-stone-50">
                     <Pencil className="h-3.5 w-3.5" /> 骨格を直す
+                  </button>
+                  <button onClick={startFine} data-testid="fine-start" className="flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-xs font-medium text-stone-700 hover:bg-stone-50">
+                    <Crosshair className="h-3.5 w-3.5" /> 細かく直す
                   </button>
                   {hasOriginal && (
                     <button onClick={restore} className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-stone-500 hover:bg-stone-50">
                       <RotateCcw className="h-3.5 w-3.5" /> 元の骨格に戻す
                     </button>
                   )}
-                  {hasOriginal && <span className="text-[11px] text-amber-700">直した骨格を表示中</span>}
+                  {hasOriginal && <span className="text-[11px] text-amber-700">直した骨格を表示中{changed ? `（直したコマ ①${changed[0]}・②${changed[1]}）` : ''}</span>}
+                  {hasOriginal && orig && (
+                    <label className="flex items-center gap-1 text-xs text-stone-600" data-testid="compare-orig">
+                      <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} /> 直す前も出す（白い点線）
+                    </label>
+                  )}
+                  {(hasOriginal || rescored) && onAnalysisChange && (
+                    <button onClick={rescore} disabled={rescoring} data-testid="rescore" className="flex h-8 items-center gap-1 rounded-lg border border-brand-300 bg-brand-50 px-2.5 text-xs font-medium text-brand-800 disabled:opacity-50">
+                      {rescoring ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Calculator className="h-3.5 w-3.5" />}
+                      {hasOriginal ? '直した骨格で、採点・AIコメントを計算し直す' : '元の骨格で、採点・AIコメントを計算し直す'}
+                    </button>
+                  )}
+                  {rescored && sdNow.skeletonFix?.before && (
+                    <span className="basis-full text-[11px] text-stone-500" data-testid="rescore-note">
+                      今の点は、直した骨格で計算した点です（技 {sdNow.skeletonFix.before.gi ?? '−'} → {sdNow.skeletonFix.after?.gi ?? '−'}点・総合 {sdNow.skeletonFix.before.total ?? '−'} → {sdNow.skeletonFix.after?.total ?? '−'}点）。
+                    </span>
+                  )}
                 </>
               ) : (
                 <div className="w-full space-y-1.5 rounded-xl bg-amber-50 border border-amber-200 p-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5" data-testid="spread">
+                    <span className="text-xs font-bold text-amber-900">前後のコマも一緒に直す</span>
+                    {([[0, 'しない'], [0.3, '前後0.3秒'], [0.5, '前後0.5秒'], [1, '前後1秒']] as const).map(([v, l]) => (
+                      <button key={v} onClick={() => setSpread(v)} className={`h-8 rounded-lg border px-2 text-xs ${spread === v ? 'border-brand-600 bg-brand-600 font-bold text-white' : 'border-amber-300 bg-white'}`}>{l}</button>
+                    ))}
+                    <label className="flex items-center gap-1 text-xs text-stone-700">
+                      <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} /> 直す前も出す（白い点線）
+                    </label>
+                    {changed && <span className="text-[11px] text-stone-600">直したコマ ①{changed[0]}・②{changed[1]}</span>}
+                    <span className="basis-full text-[11px] text-stone-600">関節を1コマ動かすと、前後のコマも同じ向きに、離れるほど少なく動きます。別のコマを直すと、その間はなめらかにつながります（直したコマは動かしません）。Ctrl+Z で1つ戻せます。</span>
+                  </div>
+                  <label className="flex items-center gap-1 text-xs font-bold text-amber-900">
+                    <input type="checkbox" checked={fine} onChange={(e) => (e.target.checked ? startFine() : setFine(false))} data-testid="fine-toggle" />
+                    細かく直す（拡大して、関節を1つずつ少しずつ動かす・コマの間をつなぐ）
+                  </label>
+                  {fine && (
+                    <FineEditPanel
+                      poses={curPoses.map((p: any) => (p?.position_only ? null : p))} players={finePlayers}
+                      k={fineK} onPlayer={(k) => { setFineK(k); setSel(null); setTweenFrom(null); }}
+                      sel={sel} onSelect={setSel} whole={whole} onWhole={setWhole}
+                      step={stepPx} onStep={setStepPx}
+                      zoom={viewRef.current.z} onZoom={(z) => setZoom(z)} onCenter={centerOn}
+                      onNudge={(dx, dy) => nudge(dx, dy)} onScale={(f) => fineEdit((p) => scalePose(p, f))}
+                      onToggleHide={() => sel && fineEdit((p) => { const j: any = p[sel.joint]; return j ? setJointVisible(p, sel.joint, (j.visibility ?? 1) <= 0.3) : null; })}
+                      onCopy={copyFrom} onStand={standHere} ghost={ghost} onGhost={setGhost}
+                      tweenFrom={tweenFrom ? fmtTime(typeof (draft?.[tweenFrom.i] as any)?.source_time_sec === 'number' ? (draft![tweenFrom.i] as any).source_time_sec : tweenFrom.i / fps) : null}
+                      onTweenStart={() => setTweenFrom({ k: fineK, i: Math.min(frameIdx, (draft?.length || 1) - 1) })}
+                      onTween={tweenHere} onTweenClear={() => setTweenFrom(null)}
+                      lrSec={lrSec} onLrSec={setLrSec} onSwapLR={swapLR}
+                    />
+                  )}
                   <p className="text-xs text-amber-900">止めた画面で、関節の丸を指（マウス）で引っぱって動かします。1コマずつ ◀ ▶ で動かせます。</p>
                   <div className="flex flex-wrap gap-1.5">
-                    <button onClick={swapFrom} className="flex h-8 items-center gap-1 rounded-lg bg-white border border-amber-300 px-2 text-xs"><ArrowLeftRight className="h-3.5 w-3.5" />ここから最後まで①②を入れ替える（戻る所でもう一度押す）</button>
+                    <button onClick={autoFix} className="flex h-8 items-center gap-1 rounded-lg bg-white border border-amber-300 px-2 text-xs"><Wand2 className="h-3.5 w-3.5" />①②の入れ替わりを自動で直す（試し）</button>
+                    <button onClick={() => swapFrom()} className="flex h-8 items-center gap-1 rounded-lg bg-white border border-amber-300 px-2 text-xs"><ArrowLeftRight className="h-3.5 w-3.5" />ここから最後まで①②を入れ替える（戻る所でもう一度押す）</button>
+                    <button onClick={() => swapFrom(0)} className="flex h-8 items-center gap-1 rounded-lg bg-white border border-amber-300 px-2 text-xs"><ArrowLeftRight className="h-3.5 w-3.5" />このコマだけ①②を入れ替える</button>
+                    <button onClick={() => swapFrom(1)} className="flex h-8 items-center gap-1 rounded-lg bg-white border border-amber-300 px-2 text-xs">ここから1秒①②を入れ替える</button>
                     {[0, 1].map((k) => (
                       <React.Fragment key={k}>
                         <button disabled={!curPoses[k]} onClick={() => erase(k, 0)} className="flex h-8 items-center gap-1 rounded-lg bg-white border border-amber-300 px-2 text-xs disabled:opacity-40"><Eraser className="h-3.5 w-3.5" />{PLAYER[k]}の線を消す（このコマ）</button>
@@ -459,8 +1001,26 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                       </React.Fragment>
                     ))}
                   </div>
+                  <div className="flex flex-wrap items-center gap-1.5" data-testid="lost-jump">
+                    {[0, 1].map((k) => (
+                      <button key={k} disabled={attaching != null || !lost[k].length} onClick={() => goLost(k as 0 | 1)}
+                        className="flex h-8 items-center gap-1 rounded-lg border border-red-300 bg-white px-2 text-xs disabled:opacity-40">
+                        <SkipForward className="h-3.5 w-3.5" />{PLAYER[k]}の次の見失いへ（残り {lost[k].length} か所）
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5" data-testid="attach-pose">
+                    {[0, 1].map((k) => (
+                      <button key={k} disabled={attaching != null} onClick={() => setAttachTo(attachTo === k ? null : (k as 0 | 1))}
+                        className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs disabled:opacity-40 ${attachTo === k ? 'border-brand-600 bg-brand-600 text-white' : 'border-amber-300 bg-white'}`}>
+                        <UserPlus className="h-3.5 w-3.5" />この人を{PLAYER[k]}にする
+                      </button>
+                    ))}
+                    {attachTo != null && attaching == null && <span className="text-xs font-bold text-brand-700">止めた画面で、{PLAYER[attachTo]}にしたい人の体を押してください（その人を見失うまで、前後の骨格を取り直します）</span>}
+                    {attaching != null && <span className="flex items-center gap-1 text-xs text-stone-700"><Loader2 className="h-3.5 w-3.5 animate-spin" />骨格を取っています… {attaching}%</span>}
+                  </div>
                   <div className="flex flex-wrap gap-1.5">
-                    <button onClick={undo} disabled={!history.length} className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-stone-700 disabled:opacity-40"><Undo2 className="h-3.5 w-3.5" />1つ戻す</button>
+                    <button onClick={undo} disabled={!history.length || attaching != null} className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-stone-700 disabled:opacity-40"><Undo2 className="h-3.5 w-3.5" />1つ戻す</button>
                     <button onClick={cancelEdit} className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-stone-700"><X className="h-3.5 w-3.5" />やめる</button>
                     <button onClick={save} disabled={saving || !history.length} className="ml-auto flex h-8 items-center gap-1 rounded-lg bg-brand-600 px-3 text-xs font-bold text-white disabled:opacity-40">
                       {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}保存
@@ -470,7 +1030,58 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
               )
             ) : <p className="text-xs text-stone-400">この端末には骨格が保存されていません（骨格の表示・直しはできません）。</p>}
           </div>
+          {/* 今の時刻で技を読めているか・読めない理由 */}
+          {!editing && (
+            <div className="mt-1.5 rounded-xl border border-stone-200 bg-stone-50 p-2 text-xs text-stone-700" data-testid="read-why">
+              {[0, 1].map((k) => (
+                <p key={k} className="flex gap-1.5">
+                  <b className="shrink-0" style={{ color: TEXT_COLORS[k] }}>{PLAYER[k]}</b>
+                  <span className={isReadable(readNow[k]) ? 'text-emerald-700' : 'text-amber-800'}>
+                    {isReadable(readNow[k]) ? '' : '技を読めていない理由: '}{READ_JP[readNow[k]]}
+                    {readNow[k] === 'lost' && hasSkel && (
+                      <button onClick={() => { startEdit(); setTapMark(null); setAttachTo(k as 0 | 1); }} className="ml-1.5 rounded border border-red-300 bg-white px-1.5 py-0.5 text-[11px] font-bold text-red-700" data-testid="fix-lost-here">
+                        押して付け直す
+                      </button>
+                    )}
+                  </span>
+                </p>
+              ))}
+              <button onClick={() => setShowWhy((v) => !v)} className="mt-1 text-[11px] text-brand-700 underline">
+                {showWhy ? '動画全体のまとめを閉じる' : '動画全体で、技を読めなかった理由のまとめを見る'}
+              </button>
+              {showWhy && (
+                <div className="mt-1 grid gap-2 sm:grid-cols-2">
+                  {[0, 1].map((k) => (
+                    <div key={k}>
+                      <p className="font-bold" style={{ color: TEXT_COLORS[k] }}>{PLAYER[k]}</p>
+                      <ul className="space-y-0.5">
+                        {readAll[k].map((r) => (
+                          <li key={r.code} className="flex gap-1.5">
+                            <span className="mt-1 h-2 w-2 shrink-0 rounded-sm border border-stone-300" style={{ background: READ_COLOR[r.code] === 'transparent' ? '#fff' : READ_COLOR[r.code] }} />
+                            <span><b className="tabular-nums">{r.pct}%</b> {READ_JP[r.code]}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                  <p className="sm:col-span-2 text-[11px] text-stone-500">時間の帯の下の細い線は、①の技を読めていない区間です（色は上の四角と同じ理由）。</p>
+                </div>
+              )}
+            </div>
+          )}
           {msg && <p className={`pt-1 text-xs ${msg.ok ? 'text-emerald-700' : 'text-red-600'}`}>{msg.text}</p>}
+          {!editing && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1.5 text-xs text-stone-600" data-testid="add-strike">
+              <span>見逃した打突を足す（今の時刻 {fmtTime(time)}）:</span>
+              {[0, 1].map((k) => (
+                <button key={k} onClick={() => addHere(k as 0 | 1)} className="h-8 rounded-lg border border-stone-300 bg-white px-2.5 font-medium" style={{ color: TEXT_COLORS[k] }}>{PLAYER[k]}が打った</button>
+              ))}
+              {(markCount.decided > 0 || markCount.rejected > 0 || markCount.added > 0) && (
+                <span className="text-stone-500">人が決めた部位 {markCount.decided}・外した {markCount.rejected}・足した {markCount.added}</span>
+              )}
+            </div>
+          )}
+          {markMsg && <p className="pt-1 text-xs text-red-600">{markMsg}</p>}
         </div>
 
         {/* 時間ボタン */}
@@ -485,8 +1096,8 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
             <p>近づいて重なった区間 {sum.tsuba}（つばぜり合いの可能性）</p>
             {recount && <p className="text-amber-700">直した骨格で数え直した結果です。</p>}
             <p className="pt-1 text-[11px] leading-snug text-amber-800">
-              まだ練習中のAIです。正解データ（3試合）で測ると、骨格だけで見つけた候補のうち本当の打突は約7つに1つ、打った瞬間の音もある候補では約3つに1つでした。
-              {onsets ? (soundOnly ? '今は音もある候補だけを出しています。' : '今は全部の候補を出しています。') : '「打った瞬間の音も調べる」を押すと、音もある候補にしぼれます。'}
+              まだ練習中のAIです。正解データ（6試合・打突186本）で測ると、骨格だけで見つけた候補のうち本当の打突は約7つに1つ、音で確かめた候補では約2つに1つでした。見逃しも約7割あります。部位と、どちらが打ったかは、自動では決まりません。打突を開いて押して決めてください。見逃した打突は動画の下のボタンで足せます。
+              {onsets ? (soundOnly ? '今は音で確かめた候補だけを出しています。' : '今は骨格で見つけた候補を全部出しています。') : '「打った瞬間の音も調べる」を押すと、音で確かめた候補にしぼれます。'}
             </p>
           </div>
           <div className="flex flex-wrap gap-1">
@@ -504,12 +1115,18 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
             {sound === 'done' && (
               <label className="flex items-center gap-1 text-xs text-stone-600">
                 <input type="checkbox" checked={soundOnly} onChange={(e) => setSoundOnly(e.target.checked)} />
-                音もある候補だけ（{allEvents.filter((e) => e.kind === 'strike' && e.checks.sound === 'ok').length} / {allEvents.filter((e) => e.kind === 'strike').length}）
+                音で確かめた候補だけ（{allEvents.filter((e) => e.kind === 'strike').length}）
               </label>
             )}
             {sound === 'fail' && <span className="text-xs text-stone-400">この動画では音を調べられませんでした（大きすぎる・音が無いなど）</span>}
             {sound === 'big' && <span className="text-xs text-stone-400">10分より長い動画は、音を調べません</span>}
           </div>
+          {doubtN > 0 && (
+            <label className="flex items-center gap-1 text-xs text-stone-600" data-testid="hide-doubt">
+              <input type="checkbox" checked={hideDoubt} onChange={(e) => setHideDoubt(e.target.checked)} />
+              打突でない可能性が高い候補を隠す（{doubtN}・鍔ぜり合いの最中など）
+            </label>
+          )}
           <p className="flex gap-1 text-[11px] leading-snug text-stone-500"><Info className="mt-0.5 h-3 w-3 shrink-0" />{DISCLAIMER}</p>
 
           <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto max-h-[50vh] lg:max-h-none pr-0.5">
@@ -526,6 +1143,10 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-bold text-stone-900">{e.name}</span>
                           <span className="block truncate text-[11px] text-stone-500">{CAT_LABEL[e.cat]}{e.chance ? `・${CHANCE_LABEL[e.chance] || e.chance}` : ''}{e.checks.stop === 'ok' ? '・打った後に止まった' : ''}</span>
+                          {e.doubt && <span className="block text-[11px] text-red-700">打突でない可能性: {e.doubt}</span>}
+                          {!e.tech && (
+                            <span className="block text-[11px] text-amber-700">部位が分からない理由: {e.part?.unknownReasonText || READ_JP[readCode(frames?.[e.frame], e.player, !!frames?.length)] || '竹刀の先が取れていない'}</span>
+                          )}
                         </span>
                       </>
                     ) : (
@@ -540,7 +1161,25 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                     <div className="space-y-1.5 border-t border-stone-100 px-2.5 py-2 text-[11px] leading-relaxed text-stone-600">
                       {e.kind === 'strike' ? (
                         <>
-                          <StrikeMasterCompare analysisId={analysis.id} event={e} frames={frames} fps={fps} />
+                          {frames && (
+                            <StrikeMasterPanel frames={frames} player={e.player} frame={e.frame} t={e.t} tech={e.tech} />
+                          )}
+                          <div className="space-y-1 rounded-lg border border-brand-200 bg-brand-50/60 p-2" data-testid="part-pick">
+                            <p className="font-semibold text-stone-800">どこを打ちましたか？（見て分かったら押してください）</p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {PARTS.map((p) => {
+                                const on = (e as MarkedStrike).userPart === p;
+                                return (
+                                  <button key={p} onClick={() => pickPart(e as MarkedStrike, on ? null : p)}
+                                    className={`h-9 min-w-[52px] rounded-lg border px-3 text-sm font-bold ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-stone-300 bg-white text-stone-700'}`}>{PART_JP[p]}</button>
+                                );
+                              })}
+                              <button onClick={() => pickPart(e as MarkedStrike, 'none')} className="h-9 rounded-lg border border-stone-300 bg-white px-3 text-xs text-stone-600">打っていない</button>
+                              {!(e as MarkedStrike).added && <button onClick={() => swapPlayer(e as MarkedStrike)} className="h-9 rounded-lg border border-stone-300 bg-white px-3 text-xs text-stone-600">打ったのは{PLAYER[1 - e.player]}</button>}
+                            </div>
+                            <p className="text-stone-500">{(e as MarkedStrike).userPart ? '人が決めた部位です（もう一度押すと取り消し）。' : 'まだ決めていません。自動では部位が分かりませんでした。'}{(e as MarkedStrike).added ? ' これは人が足した打突です。' : ''}</p>
+                          </div>
+                          {debug && <PartDebugPanel e={e} />}
                           <p className="font-semibold text-stone-700">審判が見ること（○＝動画で目安あり ×＝目安なし ？＝動画では分からない）</p>
                           <ul className="space-y-0.5">
                             {REFEREE_CHECKS.map((c) => (

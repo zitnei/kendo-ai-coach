@@ -68,5 +68,15 @@
     "name": "people_no_targets",
     "label": {"kind":"people","targets":[],"items":{}},
     "expected": {"complete":false,"missing":["印を付けるコマがありません"],"notes":[]}
+  },
+  {
+    "name": "men_complete",
+    "label": {"kind":"men","targets":[1.5,4.5],"items":{"1.500":{"t":1.5,"heads":[{"x":0.3,"y":0.3,"men":true}]},"4.500":{"t":4.5,"heads":[]}}},
+    "expected": {"complete":true,"missing":[],"notes":[]}
+  },
+  {
+    "name": "men_missing_one",
+    "label": {"kind":"men","targets":[1.5,4.5],"items":{"1.500":{"t":1.5,"heads":[]}}},
+    "expected": {"complete":false,"missing":["面が未確認 1コマ"],"notes":[]}
   }
 ]

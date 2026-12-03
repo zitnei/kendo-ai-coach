@@ -16,6 +16,13 @@ import FitnessResultSection from '@/components/kendo/FitnessResultSection';
 import PracticeMenuSection from '@/components/kendo/PracticeMenuSection';
 import CoachNotes from '@/components/kendo/CoachNotes';
 import MatchViewer from '@/components/kendo/MatchViewer';
+import RepickPlayers from '@/components/kendo/RepickPlayers';
+import { isDemoId } from '@/lib/demoSeed';
+import MasterComparisonSection from '@/components/kendo/MasterComparisonSection';
+import KihonComparisonSection from '@/components/kendo/KihonComparisonSection';
+import KidsSummaryCard from '@/components/kendo/KidsSummaryCard';
+import { childViewOf, ChildViewProvider } from '@/lib/childView';
+import { useIsKids } from '@/lib/kids';
 import { useAuth } from '@/lib/AuthContext';
 import { buildFacts, fetchAiCommentsCached, pickComment, type AiCommentResult } from '@/lib/aiComment';
 import { withElements, techniqueFacts } from '@/lib/techniqueFacts';
@@ -44,8 +51,10 @@ export default function AnalysisDetail() {
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [skeleton, setSkeleton] = useState<Frame[] | null>(null);
+  const [skelVer, setSkelVer] = useState(0);   // 選手を選び直したら試合ビューアを作り直す
   const [loading, setLoading] = useState(true);
   const { user } = useAuth();
+  const kidsMode = useIsKids();
   const [ai, setAi] = useState<AiCommentResult | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
 
@@ -140,8 +149,14 @@ export default function AnalysisDetail() {
   const fitnessAi = ai?.by?.fitness === 'fixed' ? null : ai?.comments?.fitness ?? null;
   const AiWriting = () => (aiLoading ? <span className="ml-2 inline-flex items-center gap-1 text-[10px] font-normal text-stone-400"><Loader2 className="h-3 w-3 animate-spin" />AIが書いています…</span> : null);
   const totalScore = sgt ? sgt.total : analysis.total_score;
+  // 見る人の年代に合わせる（小学生・こどもモードは大きなカード中心、中学生までは八段との数字を出さない）
+  const view = childViewOf({
+    age: (scoreDetails as any)?.fitness?.age ?? (scoreDetails as any)?.fitnessMeta?.age ?? null,
+    ageCategory: analysis.age_category, kidsMode,
+  });
 
   return (
+    <ChildViewProvider value={view}>
     <div className="space-y-6 sm:space-y-8">
       <div className="flex items-center gap-3">
         <Link to="/analyses">
@@ -166,6 +181,16 @@ export default function AnalysisDetail() {
           <span className="text-sm opacity-60">/100</span>
         </div>
       </div>
+
+      {/* いちばん大事: 八段の先生と打突を1本ずつ比べた結果と、それに合う古文書の教え。小学生は大きなカード1枚 */}
+      {view.kids
+        ? <KidsSummaryCard saved={scoreDetails?.masterComparison} savedSelf={scoreDetails?.selfRole} skeleton={skeleton}
+            aiText={techPick.text && techPick.byAi ? techPick.text : null} technique={analysis.technique_type} />
+        : <MasterComparisonSection saved={scoreDetails?.masterComparison} savedSelf={scoreDetails?.selfRole} skeleton={skeleton}
+            technique={analysis.technique_type} />}
+
+      {/* 基本技（木刀による基本技稽古法）の3Dのお手本と比べる。ふだんは閉じておく。小学生の画面には出さない */}
+      {!view.kids && <KihonComparisonSection skeleton={skeleton} savedSelf={scoreDetails?.selfRole} />}
 
       {/* 心技体のまとめ */}
       {sgt ? (
@@ -215,21 +240,26 @@ export default function AnalysisDetail() {
       )}
 
       {/* 試合ビューア（動画＋①②の骨格＋時間ボタン＋審判の規則＋骨格を直す） */}
+      {videoUrl && !isDemoId(analysis.id) && (
+        <RepickPlayers analysis={analysis} videoUrl={videoUrl} skeleton={skeleton}
+          onDone={(f) => { setSkeleton(f); setSkelVer((v) => v + 1); }} />
+      )}
       {videoUrl ? (
         <MatchViewer
-          key={analysis.id}
+          key={`${analysis.id}-${skelVer}`}
           analysis={analysis}
           videoUrl={videoUrl}
           skeleton={skeleton}
           left={scoreDetails?.matchAnalysis}
           right={scoreDetails?.playerB?.matchAnalysis}
-          onSkeletonChange={setSkeleton} />
+          onSkeletonChange={setSkeleton} onAnalysisChange={setAnalysis} />
       ) : (
         <p className="text-sm text-stone-500 bg-white rounded-2xl border border-stone-100 p-4">
           動画はこの端末に保存されていません。試合ビューア（時間ボタン・骨格の表示と直し）は、分析した端末で見られます。
         </p>
       )}
 
+      <MaybeFold on={view.kids} title="心・技・体の くわしい けっか（おうちの人・先生むけ）">
       {sgt && (
         <>
           {/* 心 */}
@@ -296,12 +326,11 @@ export default function AnalysisDetail() {
           )}
           <CoachNotes analysisId={id} section="ai_comment" />
 
-          <div className="pt-2 border-t border-stone-200">
-            <h2 className="text-sm font-bold text-stone-500">動画の詳しい分析</h2>
-          </div>
         </>
       )}
+      </MaybeFold>
 
+      <Fold title={view.kids ? 'もっと くわしい 分析（おうちの人・先生むけ）' : 'くわしい分析（数値・お手本と見比べる・試合分析・骨格の取れ具合・顔）'}>
       {/* 良いところ・よくないところ（8段基準・数値化・両方）。新しい採点では、骨格で測っている技だけを並べる */}
       <StrengthsWeaknesses
         categories={sgt ? categories.filter((c) => c.key === 'gi') : categories}
@@ -312,9 +341,9 @@ export default function AnalysisDetail() {
         <div className="bg-white rounded-2xl border border-stone-100 p-5 sm:p-6">
           <div className="flex items-center justify-between mb-1">
             <h3 className="font-bold text-stone-900 flex items-center gap-2">
-              <Ruler className="h-4 w-4 text-brand-600" /> お手本との比較
+              <Ruler className="h-4 w-4 text-brand-600" /> {view.noNumbers ? 'あこがれのお手本をまねしてみよう' : 'お手本との比較'}
             </h3>
-            {scoreDetails.templateComparison.overall != null && (
+            {scoreDetails.templateComparison.overall != null && !view.noNumbers && (
               <span className="text-sm text-stone-500">
                 一致度 <b className="text-2xl text-brand-600 align-middle">{scoreDetails.templateComparison.overall}</b>
                 <span className="text-xs text-stone-400">/100</span>
@@ -359,7 +388,8 @@ export default function AnalysisDetail() {
         scienceRef={scoreDetails?.scienceRef}
         videoUrl={videoUrl}
         skeleton={skeleton}
-        templateComparison={scoreDetails?.templateComparison} />
+        templateComparison={scoreDetails?.templateComparison}
+        childMode={view.noNumbers} />
 
       {/* 骨格をどれだけ取得できたか。取れなかった分は理由（重なり・遮蔽など）まで示す */}
       <VisibilitySection
@@ -384,6 +414,7 @@ export default function AnalysisDetail() {
       {videoUrl && skeleton && skeleton.length > 0 && (
         <FaceCloseup videoUrl={videoUrl} skeletonData={skeleton} />
       )}
+      </Fold>
 
       {/* 以前の分析: 心技体を骨格から出していたときの並び */}
       {!sgt && categories.map((cat) => (
@@ -422,5 +453,22 @@ export default function AnalysisDetail() {
       )}
       {!sgt && analysis.ai_comment && <CoachNotes analysisId={id} section="ai_comment" />}
     </div>
+    </ChildViewProvider>
+  );
+}
+
+function MaybeFold({ on, title, children }: { on: boolean; title: string; children: React.ReactNode }) {
+  return on ? <Fold title={title}>{children}</Fold> : <>{children}</>;
+}
+
+/** 細かい結果をたたむ箱（開けば今までどおり全部見られる） */
+function Fold({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <details className="group rounded-2xl border border-stone-200 bg-white/70">
+      <summary className="cursor-pointer list-none px-4 py-3 text-sm font-bold text-stone-700 flex items-center justify-between">
+        {title}<span className="text-xs font-normal text-stone-500 group-open:hidden">ひらく ▼</span><span className="text-xs font-normal text-stone-500 hidden group-open:inline">とじる ▲</span>
+      </summary>
+      <div className="space-y-6 sm:space-y-8 p-3 sm:p-4 pt-0">{children}</div>
+    </details>
   );
 }

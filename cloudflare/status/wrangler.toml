@@ -1,0 +1,12 @@
+name = "kendo-status"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[triggers]
+crons = ["* * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "kendo-status"
+database_id = "edeb873a-edc3-4b38-ae7b-a4a73f5cdeab"

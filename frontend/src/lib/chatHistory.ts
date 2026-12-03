@@ -6,7 +6,7 @@ import { api } from '@/lib/api';
 import { isAuthed } from '@/lib/authState';
 
 export type Persona = 'coach' | 'kenta';
-export type ChatMsg = { role: 'user' | 'assistant'; content: string; error?: boolean };
+export type ChatMsg = { role: 'user' | 'assistant'; content: string; error?: boolean; safety?: boolean };
 export type ChatSaved = { messages: ChatMsg[]; memo: string };
 
 const localKey = (p: Persona) => `kendo_chat_${p}`;
