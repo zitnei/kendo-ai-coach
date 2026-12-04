@@ -89,7 +89,7 @@ if (Test-Path $StrikeModel) {
   & ssh.exe @SshOpt -p $Port "root@$Ip" "mkdir -p $Remote/models"
   & scp.exe @SshOpt -P $Port $StrikeModel "root@${Ip}:$Remote/models/strike_sound.json"
   if ($LASTEXITCODE -ne 0) { throw '送れませんでした（scp: 音の打突の部品）' }
-  & ssh.exe @SshOpt -p $Port "root@$Ip" "cd $Remote && .venv/bin/python -c 'import strike_sound as s; print(\"ffmpeg:\", s.ffmpeg_exe() or \"なし（音の打突は付かず、骨格だけの方法のままになります。.venv/bin/pip install imageio-ffmpeg）\")' 2>&1 || true"
+  & ssh.exe @SshOpt -p $Port "root@$Ip" "command -v ffmpeg || ls $Remote/.venv/lib/python*/site-packages/imageio_ffmpeg/binaries/ffmpeg* 2>/dev/null || echo FFMPEG_NASHI: .venv/bin/pip install imageio-ffmpeg"
 }
 
 Say '2/3 入れ替えて再起動します（起動しなければ元に戻します）'
