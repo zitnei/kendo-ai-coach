@@ -112,11 +112,13 @@ def main():
         return np.mean([m.predict_proba(X)[:, 1] for m in ms], 0)
 
     p = np.zeros(len(g))
+    pE = np.zeros(len(g))
     held = {}
     for v in vids:
         me, mp = fit(g != v)
         te = g == v
-        p[te] = prob(me, XE[te]) * prob(mp, XP[te])
+        pE[te] = prob(me, XE[te])
+        p[te] = pE[te] * prob(mp, XP[te])
         held[v] = (me, mp)
 
     def count(th, only=None):
@@ -143,6 +145,33 @@ def main():
         b = max(ok, key=lambda q: q[1]) if ok else None
         print(f"   正しさ{int(target * 100)}%以上: " + (f"見つけた {b[1]}（出した {b[2]}、しきい{b[0]:.2f}）" if b else "なし"))
 
+    # 左右を問わない採点（「打突があったか」だけ。アプリは左右を人が押して決める）。0.4秒以内なら当たり
+    TRUTH = {v: sorted(GTS[v][0] + GTS[v][1]) for v in vids}
+    truth_all = {}
+    for vn in vids:
+        truth_all[vn] = sorted(m["t"] for m in latest[vn]["marks"] if m.get("tech") in TECH)
+
+    def count_ev(th):
+        hit = out = 0
+        for v in vids:
+            idx = np.flatnonzero((g == v) & (R == 0) & (pE >= th))
+            kept = []
+            for k in idx[np.argsort(-pE[idx])]:
+                if all(abs(T[k] - q) >= 0.45 for q in kept):
+                    kept.append(T[k])
+            hit += match(truth_all[v], sorted(kept), 0.4); out += len(kept)
+        return hit, out
+
+    # 相打ち・連続（0.45秒以内に別の打突）は音1つにつき1本しか数えられないので、まとめた数も出す
+    n_ev = sum(sum(1 for i, t in enumerate(ts_) if i == 0 or t - ts_[i - 1] >= 0.45) for ts_ in truth_all.values())
+    ptsE = [(t,) + count_ev(t) for t in np.arange(0.05, 0.95, 0.01)]
+    thE, hE, oE = max(ptsE, key=lambda q: f1(q[1], q[2]))
+    print(f"左右を問わない採点（しきい{thE:.2f}）: 見つけた {hE}/{total}（{100 * hE / total:.0f}%。相打ちをまとめると {n_ev} 場面）  出した {oE}  そのうち正しい {100 * hE / max(1, oE):.0f}%")
+    for target in (0.6, 0.7, 0.8, 0.9):
+        ok = [q for q in ptsE if q[1] / max(1, q[2]) >= target and q[2] >= 10]
+        b = max(ok, key=lambda q: q[1]) if ok else None
+        print(f"   正しさ{int(target * 100)}%以上: " + (f"見つけた {b[1]}（出した {b[2]}、しきい{b[0]:.2f}）" if b else "なし"))
+
     if "--dump" in sys.argv:
         # アプリを通した採点用: 動画ごとに「その動画を外して学習した木」で印を付けた骨格を書く
         out = sys.argv[sys.argv.index("--dump") + 1]
@@ -150,7 +179,7 @@ def main():
         for v in vids:
             stem = v.rsplit(".", 1)[0]
             d = json.load(open(os.path.join(W, "gt_frames", stem + ".json"), encoding="utf-8"))
-            ss._model = {"version": "lovo", "threshold": round(float(th), 3), "event": export_trees(held[v][0]), "player": export_trees(held[v][1])}
+            ss._model = {"version": "lovo", "threshold": round(float(th), 3), "threshold_event": round(float(thE), 3), "event": export_trees(held[v][0]), "player": export_trees(held[v][1])}
             info = ss.annotate(os.path.join(VD, v), d["frames"])
             json.dump(d, open(os.path.join(out, stem + ".json"), "w", encoding="utf-8"))
             print("  ", stem[:12], {k: info[k] for k in ("candidates", "strikes")})
@@ -158,9 +187,9 @@ def main():
 
     if "--export" in sys.argv:
         me, mp = fit(np.ones(len(g), bool))
-        model = {"version": "2026-12-04", "threshold": round(float(th), 3), "event": export_trees(me), "player": export_trees(mp),
+        model = {"version": "2026-12-04b", "threshold": round(float(th), 3), "threshold_event": round(float(thE), 3), "event": export_trees(me), "player": export_trees(mp),
                  "trained_on": {"videos": len(vids), "candidates": int(ev_rows.sum()), "gt_strikes": total,
-                                "lovo": {"found": int(h), "out": int(o)}}}
+                                "lovo": {"found": int(h), "out": int(o)}, "lovo_event": {"found": int(hE), "out": int(oE)}}}
         # 書き出した木が sklearn と同じ答えを出すか
         d = np.abs(ss._predict(model["player"], XP) - prob(mp, XP)).max()
         d2 = np.abs(ss._predict(model["event"], XE) - prob(me, XE)).max()

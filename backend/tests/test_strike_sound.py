@@ -41,9 +41,11 @@ def test_annotate_marks_frames_and_clears_old_marks():
     info = ss.annotate("", fr, 10, events=[(2.0, [10.0] * 13)])
     assert info["enabled"] and fr[0]["snd_model"] and 0 < fr[0]["snd_thr"] < 1
     assert "snd" not in fr[5]
+    assert 0 < fr[0]["snd_ev_thr"] < 1                      # 左右を問わない打突のしきい値も付く
     for f in fr:
         if "snd" in f:
-            assert len(f["snd"]) == 2 and max(f["snd"]) >= fr[0]["snd_thr"] * 0.5
+            assert len(f["snd"]) == 2 and 0 <= f["snd_ev"] <= 1
+            assert max(f["snd"]) >= fr[0]["snd_thr"] * 0.5 or f["snd_ev"] >= fr[0]["snd_ev_thr"] * 0.5
 
 
 def test_no_audio_leaves_frames_untouched():

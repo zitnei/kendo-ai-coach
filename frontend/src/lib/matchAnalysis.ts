@@ -6,7 +6,7 @@
 // 比較的確実に出せるのは「打突（振り）の回数・タイミング」。相手（2人目の骨格）が写っていれば推定精度が上がる。
 import type { Frame, Pose } from './types';
 import { judgePart, PART_JP, type PartJudgement, type PartHint } from './strikePart';
-import { STRIKE_MODEL, scoredStrikePeaks, soundStrikePeaks } from './strikeScore';
+import { STRIKE_MODEL, scoredStrikePeaks, soundStrikePeaks, soundEvents } from './strikeScore';
 import { estimatePositions, type PositionTrack } from './positionEstimate';
 
 const mid = (a: any, b: any) => (a && b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null);
@@ -388,7 +388,7 @@ function detectStrikePeaks(wristY: number[], scale: number[], fps: number): numb
  * onlyExtra=true なら、骨格だけで見つけた打突は出さない（音で確かめたものだけにする）。
  */
 export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0, hints: PartHint[] | null = null,
-  extraFrames: number[] | null = null, onlyExtra = false): MatchAnalysis {
+  extraFrames: number[] | null = null, onlyExtra = false, opts: { soundThr?: number } = {}): MatchAnalysis {
   const s = buildSignals(frames, playerIdx);
   const opp = buildSignals(frames, 1 - playerIdx);
   const hasOpponent = opp.seen;
@@ -398,7 +398,11 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0, hints: Pa
   // 学習した点数（strikeScore.ts）があればそれで選ぶ。距離・乗り換えも点数の中で見ている
   const learned = STRIKE_MODEL.coef.length > 0 && STRIKE_MODEL.threshold <= 1;
   // サーバーが音と骨格で見た打突（strike_sound.py）があれば、それを使う（骨格だけより見つけた数・正しさとも約2倍）
-  const sound = soundStrikePeaks(frames, playerIdx, fps);
+  // 左右なしの打突（snd_ev）があれば、1つの音を1本の打突として、見当の付いた選手の方に入れる。
+  // どちらが打ったかは、試合ビューアで人が押して決める（自動では五分五分でしか当たらない）
+  const evs = soundEvents(frames, fps, opts.soundThr);
+  const soundOf = (idx: number) => (evs ? evs.filter((e) => e.guess === idx).map((e) => e.f) : soundStrikePeaks(frames, idx, fps));
+  const sound = soundOf(playerIdx);
   const skPeaks = sound ?? (learned ? scoredStrikePeaks(frames, playerIdx, fps) : detectStrikePeaks(s.wristY, s.scale, fps));
   let peaks = skPeaks;
   if (extraFrames) {
@@ -409,7 +413,7 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0, hints: Pa
     const merged = (onlyExtra ? snapped : [...skPeaks, ...snapped]).sort((a, b) => a - b);
     peaks = merged.filter((f, i) => i === 0 || f - merged[i - 1] >= sep);
   }
-  const oppPeaks = !hasOpponent ? [] : soundStrikePeaks(frames, 1 - playerIdx, fps) ?? (learned ? scoredStrikePeaks(frames, 1 - playerIdx, fps) : detectStrikePeaks(opp.wristY, opp.scale, fps));
+  const oppPeaks = !hasOpponent ? [] : soundOf(1 - playerIdx) ?? (learned ? scoredStrikePeaks(frames, 1 - playerIdx, fps) : detectStrikePeaks(opp.wristY, opp.scale, fps));
 
   // 相手に向かう向き（前進=仕掛け方向）。相手がいればその位置、無ければ画面中央を仮定。
   const facing = (i: number): number => {

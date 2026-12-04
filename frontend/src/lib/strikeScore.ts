@@ -169,3 +169,33 @@ export function soundStrikeProb(frames: Frame[], idx: number, frame: number, hal
   }
   return best;
 }
+
+/**
+ * 音と骨格で見つけた「打突があった瞬間」（左右を問わない。strike_sound.py の snd_ev）。
+ * 「どちらが打ったか」は骨格からは五分五分でしか当たらない（打つ瞬間は2人が重なって骨格が消える。
+ * 片方だけが打った179本で 55〜57%）ので、guess は見当にすぎない。画面で人が押して決める。
+ * 左右なしの印が無い分析（古い分析・音の無い動画）では null。
+ */
+export interface SoundEvent { f: number; p: number; guess: 0 | 1 }
+export function soundEvents(frames: Frame[], fps: number, thr?: number, minSepSec = 0.45): SoundEvent[] | null {
+  const head = frames[0] as any;
+  if (!head || typeof head.snd_ev_thr !== 'number') return null;
+  const th = thr ?? head.snd_ev_thr;
+  const sep = Math.max(3, Math.round(fps * minSepSec));
+  const kept: SoundEvent[] = [];
+  frames.forEach((fr, f) => {
+    const p = (fr as any).snd_ev;
+    if (typeof p !== 'number' || p < th) return;
+    const s = (fr as any).snd;
+    const c: SoundEvent = { f, p, guess: Array.isArray(s) && s[1] > s[0] ? 1 : 0 };
+    const last = kept[kept.length - 1];
+    if (last && f - last.f < sep) { if (p > last.p) kept[kept.length - 1] = c; return; }
+    kept.push(c);
+  });
+  return kept;
+}
+/** 左右なしの打突のしきい値（ふつう／候補を増やすとき）。印が無ければ null */
+export function soundEventThresholds(frames: Frame[] | null | undefined): { normal: number; more: number } | null {
+  const t = (frames?.[0] as any)?.snd_ev_thr;
+  return typeof t === 'number' ? { normal: t, more: t * 0.5 } : null;
+}

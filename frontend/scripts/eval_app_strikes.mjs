@@ -34,7 +34,7 @@ function match(truth, cand, tol = 0.5) {
   return hit;
 }
 for (const D of DIRS) {
-  let found = 0, outN = 0, total = 0;
+  let found = 0, outN = 0, total = 0, evFound = 0, evOut = 0;
   for (const [vn, l] of Object.entries(latest)) {
     const file = path.join(D, vn.replace(/\.[^.]+$/, '') + '.json');
     if (!existsSync(file)) continue;
@@ -43,13 +43,16 @@ for (const D of DIRS) {
     const until = Math.max(...marks.map((m) => m.t)) + 2;
     const gts = [[], []];
     for (const m of marks) { const r = sideIndex(frames, m.t, m.side); if (r != null) gts[r].push(m.t); }
-    let f = 0, o = 0;
+    let f = 0, o = 0; const allT = [];
     for (const r of [0, 1]) {
       const st = analyzeMatch(frames, fps, r).strikes.map((s) => timeOf(frames, s.frame ?? Math.round(s.t * fps))).filter((t) => t <= until);
-      f += match(gts[r].sort((a, b) => a - b), st); o += st.length;
+      f += match(gts[r].sort((a, b) => a - b), st); o += st.length; allT.push(...st);
     }
     console.log(`  ${vn.slice(0, 12)}  見つけた ${String(f).padStart(2)}/${marks.length}  出した ${o}`);
     found += f; outN += o;
+    // 左右を問わない（人が左右を押して決める形の数字）。0.4秒以内なら当たり
+    evFound += match(marks.map((m) => m.t).sort((a, b) => a - b), allT.sort((a, b) => a - b), 0.4); evOut += allT.length;
   }
   console.log(`${path.basename(D)}: 見つけた ${found}/${total}（${Math.round(100 * found / total)}%）  出した ${outN}  そのうち正しい ${Math.round(100 * found / Math.max(1, outN))}%`);
+  console.log(`${path.basename(D)}（左右を問わない）: 見つけた ${evFound}/${total}（${Math.round(100 * evFound / total)}%）  出した ${evOut}  そのうち正しい ${Math.round(100 * evFound / Math.max(1, evOut))}%`);
 }

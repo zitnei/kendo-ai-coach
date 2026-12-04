@@ -267,17 +267,18 @@ def load_model(path=MODEL_PATH):
     return _model
 
 
-def score(cands, model):
-    """候補ごとの [選手0の打突らしさ, 選手1の打突らしさ]"""
+def score(cands, model, with_event=False):
+    """候補ごとの [選手0の打突らしさ, 選手1の打突らしさ]。with_event なら (それ, 左右を問わない打突らしさ)"""
     if not cands:
-        return np.zeros((0, 2))
+        return (np.zeros((0, 2)), np.zeros(0)) if with_event else np.zeros((0, 2))
     pe = _predict(model["event"], [c[2] for c in cands])
-    return np.stack([pe * _predict(model["player"], [c[3][r] for c in cands]) for r in (0, 1)], axis=1)
+    pp = np.stack([pe * _predict(model["player"], [c[3][r] for c in cands]) for r in (0, 1)], axis=1)
+    return (pp, pe) if with_event else pp
 
 
 def annotate(video_path, frames, fps=10, events=None):
-    """コマに音の打突らしさを付ける。fr["snd"] = [選手0, 選手1]（0〜1、しきい値の半分以上のものだけ）。
-    最初のコマに snd_model（版）と snd_thr（しきい値）を付ける＝「音で見た」印。
+    """コマに音の打突らしさを付ける。fr["snd_ev"] = 左右を問わない打突らしさ、fr["snd"] = [選手0, 選手1]（左右の見当）。
+    最初のコマに snd_model（版）・snd_thr・snd_ev_thr（しきい値）を付ける＝「音で見た」印。
     events を渡すと動画を読まずにそれを使う（選び直しのとき）。返り値の events は保存用。"""
     if os.environ.get("KENDO_STRIKE_SOUND", "1") == "0":
         return {"enabled": False}
@@ -290,21 +291,27 @@ def annotate(video_path, frames, fps=10, events=None):
         events = sound_events(Sound(x))
     model = load_model()
     cands = candidates_from_events(events, frames, fps)
-    p = score(cands, model)
+    p, pe = score(cands, model, with_event=True)
     thr = float(model["threshold"])
+    # 「どちらが打ったか」は骨格からは五分五分でしか当たらない（打つ瞬間は2人が重なる）。
+    # そこで、左右を問わない打突らしさ snd_ev も付け、アプリでは人が左右を押して決める。snd は左右の見当に使う。
+    thr_ev = float(model.get("threshold_event", thr))
     n = 0
     for fr in frames:
         fr.pop("snd", None)
-    for (t, fi, _, _), pr in zip(cands, p):
-        if pr.max() < thr * 0.5:          # 画面で「たぶん」を出せるよう、しきい値の半分まで残す
+        fr.pop("snd_ev", None)
+    for (t, fi, _, _), pr, ev in zip(cands, p, pe):
+        if pr.max() < thr * 0.5 and ev < thr_ev * 0.5:      # 画面で「たぶん」を出せるよう、しきい値の半分まで残す
             continue
-        old = frames[fi].get("snd")
-        new = [round(float(pr[0]), 3), round(float(pr[1]), 3)]
-        frames[fi]["snd"] = [max(a, b) for a, b in zip(old, new)] if old else new
-        n += int(pr.max() >= thr)
+        fr = frames[fi]
+        if ev >= fr.get("snd_ev", 0):
+            fr["snd_ev"] = round(float(ev), 3)
+            fr["snd"] = [round(float(pr[0]), 3), round(float(pr[1]), 3)]
+        n += int(ev >= thr_ev)
     frames[0]["snd_model"] = model.get("version", "")
     frames[0]["snd_thr"] = thr
-    return {"enabled": True, "candidates": len(cands), "strikes": n, "threshold": thr, "version": model.get("version", ""),
+    frames[0]["snd_ev_thr"] = thr_ev
+    return {"enabled": True, "candidates": len(cands), "strikes": n, "threshold": thr, "threshold_event": thr_ev, "version": model.get("version", ""),
             "events": events}
 
 

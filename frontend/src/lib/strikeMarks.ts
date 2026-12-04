@@ -11,7 +11,8 @@ export type UserPart = Part | 'none';   // none = 打っていない（誤検出
 export interface StrikeMarks {
   version: 1;
   /** 自動で出た打突への印。鍵は「選手番号-時刻（0.1秒）」。骨格を直して数え直しても、近い時刻なら引き継ぐ */
-  marks: { t: number; player: 0 | 1; part: UserPart | null; by?: 0 | 1 }[];   // by = 人が直した「打った選手」
+  marks: { t: number; player: 0 | 1; part: UserPart | null; by?: 0 | 1; sure?: true; both?: true }[];
+  // by = 人が直した「打った選手」 / sure = どちらが打ったかを人が確かめた / both = 2人とも打った（相打ち）
   /** 人が足した打突（自動では見つからなかったもの） */
   added: { id: string; t: number; player: 0 | 1; part: Part | null }[];
 }
@@ -27,11 +28,14 @@ export function parseMarks(raw: unknown): StrikeMarks {
   return { version: 1, marks: m.marks.filter((x: any) => Number.isFinite(x?.t)), added: m.added.filter((x: any) => Number.isFinite(x?.t)) };
 }
 
+const keepWho = (old: StrikeMarks['marks'][number] | undefined) => ({
+  ...(old?.by != null ? { by: old.by } : {}), ...(old?.sure ? { sure: true as const } : {}), ...(old?.both ? { both: true as const } : {}),
+});
 /** 自動で出た打突に印を付ける（part=null で取り消し） */
 export function setMark(m: StrikeMarks, e: { t: number; player: 0 | 1 }, part: UserPart | null): StrikeMarks {
   const old = m.marks.find((x) => same(x, e));
   const marks = m.marks.filter((x) => !same(x, e));
-  if (part || old?.by != null) marks.push({ t: e.t, player: e.player, part, ...(old?.by != null ? { by: old.by } : {}) });
+  if (part || old?.by != null || old?.sure) marks.push({ t: e.t, player: e.player, part, ...keepWho(old) });
   return { ...m, marks };
 }
 /** 打った選手を直す（音だけでは、どちらが打ったかは分からない）。by=null で自動に戻す */
@@ -39,7 +43,23 @@ export function setBy(m: StrikeMarks, e: { t: number; player: 0 | 1 }, by: 0 | 1
   const old = m.marks.find((x) => same(x, e));
   const marks = m.marks.filter((x) => !same(x, e));
   const keepBy = by != null && by !== e.player;
-  if (old?.part || keepBy) marks.push({ t: e.t, player: e.player, part: old?.part ?? null, ...(keepBy ? { by: by! } : {}) });
+  if (old?.part || keepBy || old?.sure) {
+    marks.push({ t: e.t, player: e.player, part: old?.part ?? null, ...(old?.sure ? { sure: true as const } : {}),
+      ...(old?.both ? { both: true as const } : {}), ...(keepBy ? { by: by! } : {}) });
+  }
+  return { ...m, marks };
+}
+/**
+ * どちらが打ったかを人が確かめる。who = 0（①）/ 1（②）/ 'both'（2人とも＝相打ち）/ null（確かめを取り消す）。
+ * e.player は自動で付いた選手（印の鍵）。部位の印はそのまま残す。「打っていない」は setMark(…, 'none')。
+ */
+export function setWho(m: StrikeMarks, e: { t: number; player: 0 | 1 }, who: 0 | 1 | 'both' | null): StrikeMarks {
+  const old = m.marks.find((x) => same(x, e));
+  const marks = m.marks.filter((x) => !same(x, e));
+  const part = old?.part === 'none' ? null : old?.part ?? null;
+  if (who == null) { if (part) marks.push({ t: e.t, player: e.player, part }); return { ...m, marks }; }
+  const by = who !== 'both' && who !== e.player ? who : undefined;
+  marks.push({ t: e.t, player: e.player, part, sure: true, ...(by != null ? { by } : {}), ...(who === 'both' ? { both: true as const } : {}) });
   return { ...m, marks };
 }
 /** 見逃した打突を足す */
@@ -61,6 +81,10 @@ export interface MarkedStrike extends StrikeEvent {
   added?: boolean;
   /** 自動で付いた選手（人が直す前）。印を引くときの鍵 */
   autoPlayer?: 0 | 1;
+  /** どちらが打ったかを人が確かめた */
+  sideSure?: boolean;
+  /** 相打ちで、もう一方の選手の分として足した打突（部位は別に決められない） */
+  twin?: boolean;
 }
 export type MarkedEvent = MarkedStrike | Exclude<MatchEvent, StrikeEvent>;
 
@@ -77,7 +101,9 @@ export function applyMarks(events: MatchEvent[], m: StrikeMarks, fps = 10, showR
     const mk = m.marks.find((x) => same(x, e));
     if (!mk) { out.push(e); continue; }
     if (mk.part === 'none') { if (showRejected) out.push({ ...e, userPart: 'none', name: '打っていない（人が外した）' }); continue; }
-    const who = { player: mk.by ?? e.player, autoPlayer: e.player, id: mk.by != null ? `${e.id}-by${mk.by}` : e.id };
+    const who = { player: mk.by ?? e.player, autoPlayer: e.player, id: mk.by != null ? `${e.id}-by${mk.by}` : e.id, ...(mk.sure ? { sideSure: true } : {}) };
+    // 相打ち: もう一方の選手の打突も出す（部位は分からないまま）
+    if (mk.both) out.push({ ...e, player: (1 - e.player) as 0 | 1, autoPlayer: e.player, id: `${e.id}-both`, sideSure: true, twin: true, tech: null, name: e.cat === 'hiki' ? '引き技（部位は分からない）' : '打突（部位は分からない）', renzoku: false, checks: { ...e.checks, part: 'unknown' } });
     if (!mk.part) { out.push({ ...e, ...who }); continue; }
     const jp = PART_JP[mk.part];
     out.push({ ...e, ...who, userPart: mk.part, tech: TECH[mk.part] ?? null, renzoku: false,
@@ -94,6 +120,6 @@ export function applyMarks(events: MatchEvent[], m: StrikeMarks, fps = 10, showR
 
 /** 人の印の数（画面の説明用） */
 export function countMarks(m: StrikeMarks) {
-  return { decided: m.marks.filter((x) => x.part && x.part !== 'none').length + m.added.filter((x) => x.part).length,
+  return { sure: m.marks.filter((x) => x.sure).length, decided: m.marks.filter((x) => x.part && x.part !== 'none').length + m.added.filter((x) => x.part).length,
     rejected: m.marks.filter((x) => x.part === 'none').length, added: m.added.length };
 }
