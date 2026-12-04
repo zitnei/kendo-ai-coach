@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Play, Pause, ChevronLeft, ChevronRight, Repeat, Pencil, Undo2, Save, X, ArrowLeftRight, Eraser,
   Volume2, Loader2, Flag, RotateCcw, Info, UserPlus, Wand2,
-  SkipForward, Sparkles,
+  SkipForward, Sparkles, CheckCircle2,
 } from 'lucide-react';
 import { Crosshair, Calculator } from 'lucide-react';
 import type { Analysis, Frame, Pose } from '@/lib/types';
@@ -845,8 +845,8 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   const recountFrom = (fr: Frame[]) => {
     try { setRecount({ left: analyzeMatch(fr, fps, 0), right: analyzeMatch(fr, fps, 1) }); } catch { setRecount(null); }
   };
-  const save = async () => {
-    if (!draft || !frames) return;
+  const save = async (): Promise<boolean> => {
+    if (!draft || !frames) return false;
     setSaving(true);
     try {
       await saveEditedSkeleton(analysis, frames, draft);
@@ -860,9 +860,20 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
       onSkeletonChange?.(draft);
       setEditing(false); setDraft(null); setHistory([]);
       setMsg({ ok: true, text: '直した骨格を保存しました。この骨格で打突を数え直しました。点数とAIコメントは「採点・AIコメントを計算し直す」を押すと変わります。' });
+      return true;
     } catch (e: any) {
       setMsg({ ok: false, text: `保存できませんでした（${e?.name === 'QuotaExceededError' ? '端末の空き容量が足りません' : 'この端末・このブラウザでは保存できません'}）。直した内容はまだ画面に残っています。` });
+      return false;
     } finally { setSaving(false); }
+  };
+  // 完成: 今の骨格を保存し、その骨格で技の点・総合点を計算し直して、AIコメントを書き直す（AIを1回使う）
+  const finish = async () => {
+    if (!draft || !frames || saving || rescoring || attaching != null) return;
+    if (!window.confirm('この骨格で完成にします。保存して、この骨格で採点し直し、AIコメントを書き直します（AIを1回使います）。よろしいですか？')) return;
+    const done = draft;
+    if (history.length && !(await save())) return;
+    if (!history.length) { setEditing(false); setDraft(null); }
+    await rescore(done, history.length > 0 || hasOriginal);
   };
   const restore = async () => {
     if (!window.confirm('直す前の骨格に戻しますか？ 直した内容は消えます。')) return;
@@ -878,16 +889,19 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   // 直した（または戻した）骨格で、技の点・総合・コーチコメントを計算し直す。AIコメントは中身が変わるので書き直される
   const sdNow = useMemo(() => { try { return JSON.parse(sdRef.current || '{}'); } catch { return {}; } }, [analysis, rescoring]);   // eslint-disable-line react-hooks/exhaustive-deps
   const rescored = !!sdNow?.skeletonFix?.rescored;
-  const rescore = async () => {
-    if (!frames?.length) return;
-    if (!window.confirm('今の骨格で、技の点・総合点・コメントを計算し直します。AIコメントも書き直されます（AIを1回使います）。よろしいですか？')) return;
+  // fr を渡したとき（「完成」）は確かめずに、その骨格で計算し直す
+  const rescore = async (fr?: Frame[], edited = hasOriginal) => {
+    const use = fr ?? frames;
+    if (!use?.length) return;
+    if (!fr && !window.confirm('今の骨格で、技の点・総合点・コメントを計算し直します。AIコメントも書き直されます（AIを1回使います）。よろしいですか？')) return;
     setRescoring(true);
     try {
-      const r = await rescoreAnalysis({ ...analysis, score_details: sdRef.current }, frames, hasOriginal);
+      const r = await rescoreAnalysis({ ...analysis, score_details: sdRef.current }, use, edited);
       sdRef.current = r.analysis.score_details;
       onAnalysisChange?.(r.analysis);
       const d = (a: number | null | undefined, b: number | null | undefined) => (a == null || b == null ? '' : `${a} → ${b}点`);
-      setMsg({ ok: true, text: `計算し直しました。技 ${d(r.before.gi, r.after.gi)}・総合 ${d(r.before.total, r.after.total)}。AIコメントはこのあと書き直されます。` });
+      setMsg({ ok: true, text: `${fr ? '完成にしました。この骨格で' : ''}計算し直しました。技 ${d(r.before.gi, r.after.gi)}・総合 ${d(r.before.total, r.after.total)}。AIコメントはこのあと書き直されます（「AIコーチ（技）」に出ます）。` });
+      if (fr) setTimeout(() => document.getElementById('ai-comment-gi')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 600);
     } catch (e: any) {
       setMsg({ ok: false, text: `計算し直せませんでした（${e?.message || '保存できませんでした'}）。点数は前のままです。` });
     } finally { setRescoring(false); }
@@ -987,7 +1001,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                     </label>
                   )}
                   {(hasOriginal || rescored) && onAnalysisChange && (
-                    <button onClick={rescore} disabled={rescoring} data-testid="rescore" className="flex h-8 items-center gap-1 rounded-lg border border-brand-300 bg-brand-50 px-2.5 text-xs font-medium text-brand-800 disabled:opacity-50">
+                    <button onClick={() => void rescore()} disabled={rescoring} data-testid="rescore" className="flex h-8 items-center gap-1 rounded-lg border border-brand-300 bg-brand-50 px-2.5 text-xs font-medium text-brand-800 disabled:opacity-50">
                       {rescoring ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Calculator className="h-3.5 w-3.5" />}
                       {hasOriginal ? '直した骨格で、採点・AIコメントを計算し直す' : '元の骨格で、採点・AIコメントを計算し直す'}
                     </button>
@@ -1096,10 +1110,17 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                   <div className="flex flex-wrap gap-1.5">
                     <button onClick={undo} disabled={!history.length || attaching != null} className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-stone-700 disabled:opacity-40"><Undo2 className="h-3.5 w-3.5" />1つ戻す</button>
                     <button onClick={cancelEdit} className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-stone-700"><X className="h-3.5 w-3.5" />やめる</button>
-                    <button onClick={save} disabled={saving || !history.length} className="ml-auto flex h-8 items-center gap-1 rounded-lg bg-brand-600 px-3 text-xs font-bold text-white disabled:opacity-40">
-                      {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}保存
+                    <button onClick={() => void save()} disabled={saving || rescoring || !history.length || attaching != null} className="ml-auto flex h-8 items-center gap-1 rounded-lg border border-brand-600 bg-white px-3 text-xs font-bold text-brand-700 disabled:opacity-40">
+                      {saving && !rescoring ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}保存だけ
                     </button>
+                    {onAnalysisChange && (
+                      <button onClick={() => void finish()} disabled={saving || rescoring || attaching != null || (!history.length && !hasOriginal)} data-testid="finish"
+                        className="flex h-9 items-center gap-1 rounded-lg bg-brand-600 px-4 text-sm font-bold text-white disabled:opacity-40">
+                        {rescoring ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}完成（この骨格でAIコメントを出す）
+                      </button>
+                    )}
                   </div>
+                  {onAnalysisChange && <p className="text-right text-[11px] text-stone-500">「完成」を押すと、保存して、この骨格で採点し直し、AIコメントを書き直します。</p>}
                 </div>
               )
             ) : <p className="text-xs text-stone-400">この端末には骨格が保存されていません（骨格の表示・直しはできません）。</p>}

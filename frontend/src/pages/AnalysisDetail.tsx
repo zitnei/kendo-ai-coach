@@ -302,7 +302,7 @@ export default function AnalysisDetail() {
               items={giCategory.items} />
           )}
           {(techPick.text && techPick.byAi) || aiLoading ? (
-            <div className="rounded-2xl bg-brand-50/60 border border-brand-100 p-4 sm:p-5">
+            <div id="ai-comment-gi" className="scroll-mt-20 rounded-2xl bg-brand-50/60 border border-brand-100 p-4 sm:p-5">
               <p className="text-xs font-semibold text-brand-700 mb-1 flex items-center gap-1">
                 <MessageSquare className="h-3.5 w-3.5" /> AIコーチ（技）<AiWriting />
               </p>
