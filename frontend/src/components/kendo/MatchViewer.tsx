@@ -278,7 +278,8 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   // 音を調べたあとは、音の立ち上がりを打突の候補にする（骨格の動きだけの候補は7つに1つしか本当の打突でない。
   // 正解186本で、骨格＋音 正確さ36% → 音＋二人が打てる距離 46%。拾えた割合は同じ約27%）
   const soundCount = useMemo(() => {
-    if (!onsets || !frames?.length) return null;
+    // サーバーが音と骨格で打突を見た分析（strike_sound.py の印つき）は、そちらの方が正しいので使わない
+    if (!onsets || !frames?.length || (frames[0] as any)?.snd_model != null) return null;
     try {
       const sf = soundStrikeFrames(frames, fps, onsets);
       const of = (r: 0 | 1) => analyzeMatch(frames, fps, r, null, sf.filter((x) => x.player === r).map((x) => x.frame), true);

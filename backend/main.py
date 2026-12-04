@@ -54,6 +54,7 @@ from tracking import run_tracking, select_player_pair, emit_frames, score_track,
 from stabilize import stabilize as stabilize_frames
 import shinai_detect
 import scene_cuts
+import strike_sound
 import player_reid
 import llm_comment
 import chat_ai
@@ -1246,6 +1247,16 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         except Exception as e:
             diagnostics["scene"] = {"error": str(e)}
 
+        snd_events = None
+        # 音と骨格で見つけた打突らしさをコマに付ける（strike_sound.py）。音が無い・ffmpeg が無いときは付けない
+        try:
+            _t0 = time.monotonic()
+            diagnostics["strike_sound"] = strike_sound.annotate(video_path, frames_out, fps)
+            snd_events = diagnostics["strike_sound"].pop("events", None)
+            diagnostics["strike_sound"]["sec"] = round(time.monotonic() - _t0, 1)
+        except Exception as e:
+            diagnostics["strike_sound"] = {"enabled": False, "error": str(e)}
+
         # 竹刀の位置を足す（動画を読み直す第2パス）。既定では無効。
         # 竹刀の検出はまだ実用水準に達しておらず、誤った線を出す方が害が大きい。
         try:
@@ -1271,6 +1282,8 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                         "chosen": [int(c) for c in chosen],
                         "candidates": player_reid.candidates(per_frame[seed_f]),
                     }
+                    if snd_events:      # 選び直したあとも音の打突を付け直せるように
+                        strike_sound.save_events(player_reid.CACHE_DIR, result["reid"]["token"], snd_events)
                     diagnostics["timing"]["cache"] = round(time.monotonic() - _t0, 1)
             except Exception as e:
                 diagnostics["reid_cache_error"] = f"{type(e).__name__}: {e}"
@@ -1545,7 +1558,15 @@ def retrack(body: dict = Body(...)):
     frames_out, stab_info = stabilize_frames(frames_out, fps)
     for i, fr in enumerate(frames_out):
         fr["source_time_sec"] = float(sampled_times[i] if i < len(sampled_times) else i / fps)
-    return {"frames": frames_out, "pose_fps": fps, "diagnostics": {"tracking": info, "stabilize": stab_info}}
+    diag = {"tracking": info, "stabilize": stab_info}
+    try:
+        ev = strike_sound.load_events(player_reid.CACHE_DIR, str(body.get("token")))
+        if ev:
+            diag["strike_sound"] = strike_sound.annotate("", frames_out, fps, events=ev)
+            diag["strike_sound"].pop("events", None)
+    except Exception as e:
+        diag["strike_sound"] = {"enabled": False, "error": str(e)}
+    return {"frames": frames_out, "pose_fps": fps, "diagnostics": diag}
 
 
 @app.delete("/jobs/{job_id}")

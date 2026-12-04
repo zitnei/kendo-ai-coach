@@ -18,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 $Backend = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $Stamp   = Get-Date -Format 'yyyyMMdd-HHmmss'
 $Remote  = '/root/kendo-ai-coach/backend'
-$Files   = @('main.py', 'tracking.py', 'stabilize.py', 'accounts.py', 'ground_truth.py', 'gt_worker.py', 'gt_eval.py', 'gt_tune.py', 'gt_completeness.py', 'gt_scorer.bundle.js', 'shinai_detect.py', 'llm_comment.py', 'chat_ai.py', 'player_reid.py', 'drive_export.py', 'scene_cuts.py', 'backup_to_drive.py', 'tap_track.py')
+$Files   = @('main.py', 'tracking.py', 'stabilize.py', 'accounts.py', 'ground_truth.py', 'gt_worker.py', 'gt_eval.py', 'gt_tune.py', 'gt_completeness.py', 'gt_scorer.bundle.js', 'shinai_detect.py', 'llm_comment.py', 'chat_ai.py', 'player_reid.py', 'drive_export.py', 'scene_cuts.py', 'backup_to_drive.py', 'tap_track.py', 'strike_sound.py')
 # 選手の見た目を覚えて追う仕組みの部品（大きいので git に入れていない。このPCにあれば送る）
 $ModelFiles = @('models/reid/r18_trunk.onnx', 'models/reid/men_lr.npz')
 # 指示文（AIコーチのコメントの書き方）。文章の調子を変えるときはこのファイルを直す
@@ -81,6 +81,15 @@ if ($haveModels.Count -eq $ModelFiles.Count) {
   if ($LASTEXITCODE -ne 0) { throw '送れませんでした（scp: 選手の見た目の部品）' }
 } else {
   Write-Host '！ backend/models/reid の部品がこのPCに無いので送りません（サーバーは今までの追跡を使います）' -ForegroundColor Yellow
+}
+
+# 音と骨格で打突を見つける木（小さいので git に入っている）。動画の音は ffmpeg で取り出すので、無ければ入れる
+$StrikeModel = Join-Path $Backend 'models\strike_sound.json'
+if (Test-Path $StrikeModel) {
+  & ssh.exe @SshOpt -p $Port "root@$Ip" "mkdir -p $Remote/models"
+  & scp.exe @SshOpt -P $Port $StrikeModel "root@${Ip}:$Remote/models/strike_sound.json"
+  if ($LASTEXITCODE -ne 0) { throw '送れませんでした（scp: 音の打突の部品）' }
+  & ssh.exe @SshOpt -p $Port "root@$Ip" "cd $Remote && .venv/bin/python -c 'import strike_sound as s; print(\"ffmpeg:\", s.ffmpeg_exe() or \"なし（音の打突は付かず、骨格だけの方法のままになります。.venv/bin/pip install imageio-ffmpeg）\")' 2>&1 || true"
 }
 
 Say '2/3 入れ替えて再起動します（起動しなければ元に戻します）'

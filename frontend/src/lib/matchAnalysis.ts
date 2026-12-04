@@ -6,7 +6,7 @@
 // 比較的確実に出せるのは「打突（振り）の回数・タイミング」。相手（2人目の骨格）が写っていれば推定精度が上がる。
 import type { Frame, Pose } from './types';
 import { judgePart, PART_JP, type PartJudgement, type PartHint } from './strikePart';
-import { STRIKE_MODEL, scoredStrikePeaks } from './strikeScore';
+import { STRIKE_MODEL, scoredStrikePeaks, soundStrikePeaks } from './strikeScore';
 import { estimatePositions, type PositionTrack } from './positionEstimate';
 
 const mid = (a: any, b: any) => (a && b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null);
@@ -397,7 +397,9 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0, hints: Pa
 
   // 学習した点数（strikeScore.ts）があればそれで選ぶ。距離・乗り換えも点数の中で見ている
   const learned = STRIKE_MODEL.coef.length > 0 && STRIKE_MODEL.threshold <= 1;
-  const skPeaks = learned ? scoredStrikePeaks(frames, playerIdx, fps) : detectStrikePeaks(s.wristY, s.scale, fps);
+  // サーバーが音と骨格で見た打突（strike_sound.py）があれば、それを使う（骨格だけより見つけた数・正しさとも約2倍）
+  const sound = soundStrikePeaks(frames, playerIdx, fps);
+  const skPeaks = sound ?? (learned ? scoredStrikePeaks(frames, playerIdx, fps) : detectStrikePeaks(s.wristY, s.scale, fps));
   let peaks = skPeaks;
   if (extraFrames) {
     const sep = Math.max(3, Math.round(fps * STRIKE_TUNING.minSepSec));
@@ -407,7 +409,7 @@ export function analyzeMatch(frames: Frame[], fps = 10, playerIdx = 0, hints: Pa
     const merged = (onlyExtra ? snapped : [...skPeaks, ...snapped]).sort((a, b) => a - b);
     peaks = merged.filter((f, i) => i === 0 || f - merged[i - 1] >= sep);
   }
-  const oppPeaks = !hasOpponent ? [] : learned ? scoredStrikePeaks(frames, 1 - playerIdx, fps) : detectStrikePeaks(opp.wristY, opp.scale, fps);
+  const oppPeaks = !hasOpponent ? [] : soundStrikePeaks(frames, 1 - playerIdx, fps) ?? (learned ? scoredStrikePeaks(frames, 1 - playerIdx, fps) : detectStrikePeaks(opp.wristY, opp.scale, fps));
 
   // 相手に向かう向き（前進=仕掛け方向）。相手がいればその位置、無ければ画面中央を仮定。
   const facing = (i: number): number => {

@@ -137,3 +137,35 @@ export function scoredStrikePeaks(frames: Frame[], idx: number, fps: number, min
   }
   return kept.map((c) => c.f);
 }
+
+/**
+ * 音と骨格で見つけた打突（バックエンドの strike_sound.py がコマに付ける snd = [選手0, 選手1] の打突らしさ）。
+ * 音で見ていない分析（古い分析・音の無い動画・ブラウザだけの骨格）では null → 骨格だけの方法を使う。
+ * 正解の打突186本（動画を1本ずつ外した採点）: 骨格だけ 見つけた37%・正しさ28% → 音＋骨格 55%・52%。
+ */
+export function soundStrikePeaks(frames: Frame[], idx: number, fps: number, minSepSec = 0.45, thr?: number): number[] | null {
+  const head = frames[0] as any;
+  if (!head || head.snd_model == null) return null;
+  const th = thr ?? (typeof head.snd_thr === 'number' ? head.snd_thr : 0.43);
+  const sep = Math.max(3, Math.round(fps * minSepSec));
+  const picks: { f: number; p: number }[] = [];
+  frames.forEach((fr, f) => { const p = (fr as any).snd?.[idx]; if (typeof p === 'number' && p >= th) picks.push({ f, p }); });
+  const kept: { f: number; p: number }[] = [];
+  for (const c of picks) {
+    const last = kept[kept.length - 1];
+    if (last && c.f - last.f < sep) { if (c.p > last.p) kept[kept.length - 1] = c; continue; }
+    kept.push(c);
+  }
+  return kept.map((c) => c.f);
+}
+
+/** 音で見た打突らしさ（0〜1）。そのコマの前後 half コマで一番高いもの。音で見ていなければ null */
+export function soundStrikeProb(frames: Frame[], idx: number, frame: number, half = 2): number | null {
+  if ((frames[0] as any)?.snd_model == null) return null;
+  let best = 0;
+  for (let j = Math.max(0, frame - half); j <= Math.min(frames.length - 1, frame + half); j++) {
+    const p = (frames[j] as any).snd?.[idx];
+    if (typeof p === 'number' && p > best) best = p;
+  }
+  return best;
+}

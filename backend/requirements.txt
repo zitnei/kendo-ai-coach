@@ -20,3 +20,4 @@ tqdm
 fastapi
 uvicorn[standard]
 python-multipart
+imageio-ffmpeg   # 動画の音を取り出す ffmpeg（音と骨格の打突 strike_sound.py）。ffmpeg が入っていれば無くてもよい
