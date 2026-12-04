@@ -19,7 +19,12 @@
     py -3 fine_tip.py eval                 すべての印で測る
     py -3 fine_tip.py eval --test 動画名    その動画だけで測る
     py -3 fine_tip.py eval --images 16      結果の絵を MODEL_DIR/fine_tip_examples.jpg に16枚
+    py -3 fine_tip.py tune                 失敗を減らす数字を自動で試す（動画ごとに分けて、ずるをしない）
     py -3 fine_tip.py selftest             動画なしで、描いた棒を見つけられるか確かめる
+
+失敗すると、eval の最後に「なぜ失敗したか」を理由ごとに数えて、次に何を直すとよいかを出す
+（画面のはし・選手が小さい・竹刀が写っていない・向きちがい・長すぎ・短すぎ など）。
+失敗した例の絵は MODEL_DIR/fine_tip_failures.jpg（黄色の字が理由）。
 
 正しさの決まりは web_labels.py eval と同じ（剣先のずれが肩〜腰の0.5倍以内）。
 「出したものの正しさ」が9割を超えるまでは、アプリで竹刀を表示しない。
@@ -39,7 +44,13 @@ LEN_MIN, LEN_MAX = 1.0, 5.0       # 竹刀の長さ（肩〜腰の倍数）。we
 START = 0.3                       # 手元からこの長さ（肩〜腰の倍数）より先を見る（手・小手を避ける）
 ANG_STEP = 1.0                    # 角度を何度ずつ回すか
 OLD_WIN, OLD_IN = 7.5, 256        # tip_point.py の切り出し（くらべる用）
-W_LINE, W_MOVE = 1.0, 0.6         # 線らしさ と 前後のコマとの差 の重み
+W_LINE = 1.0                      # 線らしさの重み
+# 下の3つは tune で自動に試して変えられる数字（P に入れて持つ）
+P = dict(
+    w_move=0.6,     # 前後のコマとの差（ぶれの跡）の重み
+    gain_th=1.5,    # まわりのふつうの値の何倍から「棒らしい」とみなすか
+    gap_k=0.25,     # 棒らしさがこの長さ（肩〜腰の倍数）途切れたら、そこを剣先とする
+)
 
 
 def read_frames(cap, t):
@@ -72,10 +83,8 @@ def _bilinear(im, xs, ys):
     return np.where(ok, v, np.nan)
 
 
-def find_tip(frames, hand, scale, shrink=1.0):
-    """frames = [前, いま, 後] (BGR)。hand = 手元(画素)、scale = 肩〜腰(画素)。
-    shrink > 1 なら、いったんその倍率で縮めてから探す（いまのやり方と同じ細かさでくらべる用）。
-    返り値: dict(tip, angle, length, score, margin) か、棒が無ければ None"""
+def crop_frames(frames, hand, scale):
+    """手元のまわり（竹刀が届く範囲）だけ切り出す。返り値: (切り出し3枚, 切り出しの中の手元, 左上) か None"""
     hx, hy = hand
     R = int(math.ceil(scale * (LEN_MAX + 0.5)))
     H, W = frames[1].shape[:2]
@@ -83,14 +92,20 @@ def find_tip(frames, hand, scale, shrink=1.0):
     x1, y1 = min(W, int(hx) + R + 1), min(H, int(hy) + R + 1)
     if x1 - x0 < 8 or y1 - y0 < 8:
         return None
-    g = [_gray(f[y0:y1, x0:x1]) for f in frames]
+    return [_gray(f[y0:y1, x0:x1]) for f in frames], (hx - x0, hy - y0), (x0, y0)
+
+
+def features(g, chand, scale, shrink=1.0):
+    """切り出し3枚から、向きごと・手元からの長さごとの「棒らしさ」を出す。
+    返り値: gain[向き, 長さ]（プラス = 棒らしい）, 向き(ラジアン), 長さ(画素), lo（最短の長さの番号）"""
+    h, w = g[1].shape
     if shrink > 1.0:
         small = [cv2.resize(a, None, fx=1 / shrink, fy=1 / shrink, interpolation=cv2.INTER_AREA) for a in g]
-        g = [cv2.resize(a, (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR) for a in small]
+        g = [cv2.resize(a, (w, h), interpolation=cv2.INTER_LINEAR) for a in small]
     cur = cv2.GaussianBlur(g[1], (0, 0), 0.7)
     move = np.abs(g[1] - g[0]) + np.abs(g[2] - g[1])
     move = cv2.GaussianBlur(move, (0, 0), 1.0)
-    cx, cy = hx - x0, hy - y0
+    cx, cy = chand
 
     half = max(2.0, 0.035 * scale)                  # 竹刀の太さの半分くらい（両脇をどこで見るか）
     d = np.arange(START * scale, LEN_MAX * scale, 1.0)
@@ -103,12 +118,26 @@ def find_tip(frames, hand, scale, shrink=1.0):
                   + _bilinear(cur, px - nx * half * 2, py - ny * half * 2))
     line = np.abs(mid - side)                        # 細い線は、両脇と明るさがちがう
     mv = _bilinear(move, px, py)
-    feat = W_LINE * line + W_MOVE * mv
+    feat = W_LINE * line + P['w_move'] * mv
     feat = np.where(np.isnan(feat), 0.0, feat)
     base = float(np.median(feat)) + 1e-3             # そのあたり全体の「ふつうの」値
-    gain = feat / base - 1.5                         # ふつうの1.5倍より強い所だけプラス
-    cum = np.cumsum(gain, axis=1)                    # 手元側から、棒らしさを足していく
+    gain = feat / base - P['gain_th']                # ふつうの何倍より強い所だけプラス
     lo = int(max(0, (LEN_MIN - START) * scale))
+    return gain, angs, d, lo
+
+
+def find_tip(frames, hand, scale, shrink=1.0, cropped=None):
+    """frames = [前, いま, 後] (BGR)。hand = 手元(画素)、scale = 肩〜腰(画素)。
+    shrink > 1 なら、いったんその倍率で縮めてから探す（いまのやり方と同じ細かさでくらべる用）。
+    cropped に crop_frames の答えを渡すと、切り出しをやり直さない（tune で何度も試すとき用）。
+    返り値: dict(tip, angle, length, score, margin) か、棒が無ければ None"""
+    c = cropped or crop_frames(frames, hand, scale)
+    if c is None:
+        return None
+    g, chand, _ = c
+    hx, hy = hand
+    gain, angs, d, lo = features(g, chand, scale, shrink)
+    cum = np.cumsum(gain, axis=1)                    # 手元側から、棒らしさを足していく
     best_L = lo + np.argmax(cum[:, lo:], axis=1)
     score = cum[np.arange(len(angs)), best_L] / scale   # 長さで割らない（長く続くほど強い）
     k = int(np.argmax(score))
@@ -129,7 +158,7 @@ def _tip_index(g, scale, lo):
     足し算の最大だけで決めると、剣先の先でまたいだ床の線などまで伸ばしてしまうため"""
     w = max(3, int(0.08 * scale)) | 1
     sm = np.convolve(g, np.ones(w) / w, mode='same')
-    gap = max(3, int(0.25 * scale))
+    gap = max(3, int(P['gap_k'] * scale))
     last_on, run = None, 0
     for i, v in enumerate(sm):
         if v > 0:
@@ -143,6 +172,48 @@ def _tip_index(g, scale, lo):
     return last_on
 
 
+REASONS = [
+    ('edge', '竹刀の先が画面のはし・外'),
+    ('small', '選手が小さく写っている（肩〜腰が45画素未満）'),
+    ('faint', '本当の竹刀の所に、棒らしさがほとんど無い（細い・ぶれ・背景と同じ色・隠れている）'),
+    ('none', '自信のある棒が見つからなかった'),
+    ('angle', '向きがちがう（腕・相手の竹刀・床の線などをえらんだ）'),
+    ('long', '向きは合っているが長すぎ（先を越えて伸ばした）'),
+    ('short', '向きは合っているが短すぎ（途中で切れた）'),
+]
+
+
+def diagnose(x, r, cropped, err):
+    """失敗した1件の理由を1つ返す（REASONS のかぎ）。正しければ None"""
+    if r is not None and err is not None and err <= TIP_OK:
+        return None
+    s = x['scale']
+    (hx, hy), (tx, ty) = x['hand'], x['tip']
+    if cropped is not None:
+        g, chand, (x0, y0) = cropped
+        h, w = g[1].shape
+        lx, ly = tx - x0, ty - y0
+        if lx < 2 or ly < 2 or lx > w - 3 or ly > h - 3:
+            return 'edge'
+    else:
+        return 'edge'
+    if s < 45:
+        return 'small'
+    a_true = math.atan2(ty - hy, tx - hx)
+    l_true = math.hypot(tx - hx, ty - hy)
+    gain, angs, d, lo = features(g, chand, s)
+    k = int(round((math.degrees(a_true) % 360) / ANG_STEP)) % len(angs)
+    seg = gain[k][d <= l_true]
+    if len(seg) == 0 or float(np.mean(seg > 0)) < 0.25:
+        return 'faint'
+    if r is None:
+        return 'none'
+    da = abs(((math.degrees(a_true) - r['angle']) + 180) % 360 - 180)
+    if da > 10:
+        return 'angle'
+    return 'long' if r['length'] * s > l_true else 'short'
+
+
 def _shrink_now(scale):
     """いまのやり方（tip_point.py）が、この選手の大きさのとき何分の1に縮めているか"""
     return max(1.0, scale * OLD_WIN / OLD_IN)
@@ -152,7 +223,7 @@ def evaluate(items, images=0):
     import web_labels as WL
     caps = {}
     res = {'fine': [], 'now': []}
-    shots = []
+    shots, bad = [], []
     for x in items:
         if not x.get('visible'):
             continue
@@ -160,12 +231,17 @@ def evaluate(items, images=0):
         fr = read_frames(cap, x['time'])
         if fr is None:
             continue
+        cropped = crop_frames(fr, x['hand'], x['scale'])
         for key, sh in (('fine', 1.0), ('now', _shrink_now(x['scale']))):
-            r = find_tip(fr, x['hand'], x['scale'], shrink=sh)
+            r = find_tip(fr, x['hand'], x['scale'], shrink=sh, cropped=cropped)
             err = None if r is None else math.hypot(r['tip'][0] - x['tip'][0], r['tip'][1] - x['tip'][1]) / x['scale']
-            res[key].append(dict(r=r, err=err, video=os.path.basename(x['video']), shrink=sh))
-            if key == 'fine' and images and len(shots) < images:
-                shots.append((fr[1], x, r, err))
+            why = diagnose(x, r, cropped, err) if key == 'fine' else None
+            res[key].append(dict(r=r, err=err, video=os.path.basename(x['video']), shrink=sh, why=why))
+            if key == 'fine' and images:
+                if why is None and len(shots) < images // 2:
+                    shots.append((fr[1], x, r, err))
+                elif why is not None and len(bad) < images:
+                    bad.append((fr[1], x, r, err, why))
     for c in caps.values():
         c.release()
     n = len(res['fine'])
@@ -195,13 +271,43 @@ def evaluate(items, images=0):
         print('  %s  %d件中 %d件正しい (%.0f%%)' % (v, a, b, b / max(1, a) * 100))
     print('\n参考: いつも同じ点を答えるだけで約16%。tip_point.py は学んでいない動画で25〜30%。')
     print('「出したものの正しさ」が9割を超えるしきいが無ければ、まだアプリには出さない。')
+    report_reasons(res['fine'])
     if shots:
         save_examples(shots, os.path.join(WL.paths.MODEL_DIR, 'fine_tip_examples.jpg'))
+    if bad:
+        save_examples([b[:4] for b in bad], os.path.join(WL.paths.MODEL_DIR, 'fine_tip_failures.jpg'),
+                      labels=[b[4] for b in bad])
 
 
-def save_examples(shots, path, S=320):
+def report_reasons(rs):
+    """失敗の理由ごとの数と、次に何を直すとよいか"""
+    ng = [r for r in rs if r['why']]
+    if not ng:
+        print('\n失敗はありませんでした。')
+        return
+    print('\n=== なぜ失敗したか（縮めずに・しきいなし、失敗 %d件） ===' % len(ng))
+    count = {}
+    for r in ng:
+        count[r['why']] = count.get(r['why'], 0) + 1
+    hint = {
+        'edge': '画面のはしで切れている。撮り方の問題なので、プログラムでは直しにくい',
+        'small': '遠くから撮っている。打突の前後だけ、もっと大きく切り出しても画素が足りない。撮り方の案内か、ここは「分からない」にする',
+        'faint': '竹刀そのものが写っていない。ぶれ・隠れ。前後のコマを増やす（±2コマ）か、ここは「分からない」にする',
+        'none': '自信が足りなかった。tune で「棒らしさ」のしきいを下げる候補',
+        'angle': 'ほかの線をえらんだ。腕の向き（ひじ→手首）や相手の竹刀を除く決まりを足す候補',
+        'long': '先を越えた。tune で「途切れの長さ」を短くする候補',
+        'short': '途中で切れた。tune で「途切れの長さ」を長くする候補',
+    }
+    for key, name in REASONS:
+        if key in count:
+            print('  %-6s %3d件 (%3.0f%%)  %s' % (key, count[key], count[key] / len(ng) * 100, name))
+            print('         → %s' % hint[key])
+    print('  自動で数字を試すには: py -3 fine_tip.py tune')
+
+
+def save_examples(shots, path, S=320, labels=None):
     tiles = []
-    for img, x, r, err in shots:
+    for i, (img, x, r, err) in enumerate(shots):
         s = x['scale']
         R = s * (LEN_MAX + 0.5)
         hx, hy = x['hand']
@@ -218,13 +324,15 @@ def save_examples(shots, path, S=320):
                         (0, 180, 0) if ok else (0, 0, 255), 2)
         else:
             cv2.putText(t, 'none', (4, 18), 0, 0.5, (0, 0, 255), 2)
+        if labels:
+            cv2.putText(t, labels[i], (4, S - 8), 0, 0.6, (0, 255, 255), 2)
         tiles.append(t)
     while len(tiles) % 4:
         tiles.append(np.zeros_like(tiles[0]))
     rows = [np.hstack(tiles[i:i + 4]) for i in range(0, len(tiles), 4)]
     os.makedirs(os.path.dirname(path), exist_ok=True)
     cv2.imwrite(path, np.vstack(rows))
-    print('\n絵: %s（白=手元・緑の輪=人が押した剣先・紫=見つけた竹刀）' % path)
+    print('\n絵: %s（白=手元・緑の輪=人が押した剣先・紫=見つけた竹刀・黄=失敗の理由）' % path)
 
 
 def selftest():
@@ -264,8 +372,75 @@ def selftest():
     print('（描いた絵での確かめです。本物の試合動画での正しさは eval で測ってください）')
 
 
+GRID = dict(w_move=[0.0, 0.3, 0.6, 1.0], gain_th=[1.2, 1.5, 2.0], gap_k=[0.15, 0.25, 0.4])
+
+
+def _score(data):
+    """いまの P で、正しく出せた数"""
+    ok = 0
+    for x, cropped in data:
+        r = find_tip(None, x['hand'], x['scale'], cropped=cropped)
+        ok += int(r is not None and math.hypot(r['tip'][0] - x['tip'][0], r['tip'][1] - x['tip'][1]) / x['scale'] <= TIP_OK)
+    return ok
+
+
+def tune(items):
+    """数字の組み合わせを自動で試す。ずるをしないように、動画ごとに
+    「ほかの動画で一番よかった組み合わせ」を、その動画（学んでいない動画）で採点する。"""
+    import itertools
+    caps, data = {}, {}
+    for x in items:
+        if not x.get('visible'):
+            continue
+        cap = caps.get(x['video']) or caps.setdefault(x['video'], cv2.VideoCapture(x['video']))
+        fr = read_frames(cap, x['time'])
+        c = crop_frames(fr, x['hand'], x['scale']) if fr is not None else None
+        if c is not None:
+            data.setdefault(os.path.basename(x['video']), []).append((x, c))
+    for c in caps.values():
+        c.release()
+    vids = sorted(data)
+    if len(vids) < 2:
+        print('動画が2本以上ないと、学んでいない動画で採点できません（いま %d本）。印のある動画を増やしてください。' % len(vids))
+        return
+    default = dict(P)
+    combos = [dict(zip(GRID, v)) for v in itertools.product(*GRID.values())]
+    n_all = sum(len(v) for v in data.values())
+    print('印 %d件・動画 %d本で、%d通りを試します（数分〜十数分かかります）' % (n_all, len(vids), len(combos)))
+    table = {}   # (組み合わせ番号, 動画) → 正しい数
+    for ci, cb in enumerate(combos):
+        P.update(cb)
+        for v in vids:
+            table[(ci, v)] = _score(data[v])
+        print('  %2d/%d  %s' % (ci + 1, len(combos), ' '.join('%s=%s' % kv for kv in cb.items())), flush=True)
+    P.clear()
+    P.update(default)
+    base = {v: _score(data[v]) for v in vids}
+    print('\n=== 学んでいない動画での正しさ ===')
+    print('  動画            いまの数字         自動で選んだ数字（ほかの動画で一番よかったもの）')
+    got = 0
+    for v in vids:
+        others = [u for u in vids if u != v]
+        best = max(range(len(combos)), key=lambda ci: sum(table[(ci, u)] for u in others))
+        got += table[(best, v)]
+        print('  %-14s %3d/%d (%3.0f%%)    %3d/%d (%3.0f%%)  %s' % (
+            v[:14], base[v], len(data[v]), base[v] / len(data[v]) * 100,
+            table[(best, v)], len(data[v]), table[(best, v)] / len(data[v]) * 100,
+            ' '.join('%s=%s' % kv for kv in combos[best].items())))
+    b = sum(base.values())
+    print('  合計           %3d/%d (%3.0f%%)    %3d/%d (%3.0f%%)' % (b, n_all, b / n_all * 100, got, n_all, got / n_all * 100))
+    whole = max(range(len(combos)), key=lambda ci: sum(table[(ci, u)] for u in vids))
+    if got > b:
+        print('\n学んでいない動画でも良くなりました。全部の動画で一番よかった数字:')
+        print('  ' + ' '.join('%s=%s' % kv for kv in combos[whole].items()))
+        print('  この数字を fine_tip.py の P に入れて、もう一度 eval で確かめてください。')
+    else:
+        print('\n学んでいない動画では良くなりませんでした。数字を変えても直らない失敗です。')
+        print('eval の「なぜ失敗したか」を見て、決まり（やり方）を変える必要があります。')
+
+
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ('eval', 'selftest'):
+    if len(sys.argv) < 2 or sys.argv[1] not in ('eval', 'selftest', 'tune'):
         print(__doc__)
         return
     if sys.argv[1] == 'selftest':
@@ -274,6 +449,9 @@ def main():
     import web_labels as WL
     test = WL.test_videos(sys.argv)
     items = WL.load_items(only=test or None)
+    if sys.argv[1] == 'tune':
+        tune(items)
+        return
     images = int(sys.argv[sys.argv.index('--images') + 1]) if '--images' in sys.argv else 0
     evaluate(items, images=images)
 
