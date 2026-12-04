@@ -1,6 +1,7 @@
 // 動画から実際の骨格（姿勢）を抽出する（MediaPipe Pose・最大2人）。バックエンド不要。
 import { PoseLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 import type { Frame } from '@/lib/types';
+import { matchSides, carryFix } from '@/lib/poseEdit';
 
 const LANDMARK_MAP = {
   0: 'nose',
@@ -182,9 +183,18 @@ export function fillShortGaps(got: Map<number, any>, maxGap = 6): Map<number, an
  * times[i] は骨格のコマ i の動画上の秒。tapIdx のコマで tap（正規化座標）に一番近い人から始め、
  * 前へ・後ろへそれぞれ span コマまで追う。見失いが続いたらその向きはそこで止める。
  * 戻り値: コマ番号 → 骨格（取れたコマだけ）。押した所に人がいなければ空。
+ *
+ * 「AIで直す」用:
+ *  ・seed … 人が直した tapIdx のコマの形。このコマはAIで取り直さず、この形の人を前後へ追う。
+ *           同じコマでAIが取った形との差を、前後 carry コマへ弱めながら足す（人が直した形になめらかにつながる）
+ *  ・anchors … 人が直したほかのコマ（コマ番号 → 骨格）。そこではAIで取らず、その形に合わせ直して先へ追う
+ *  ・keepSides … 左右を前のコマにそろえる（AIが左右を取り違えたコマを入れ替える）
  */
 export async function trackPersonFromTap(videoUrl: string, times: number[], tapIdx: number, tap: { x: number; y: number },
-  { span = 30, onProgress }: { span?: number; onProgress?: (p: number) => void } = {}): Promise<Map<number, any>> {
+  { span = 30, onProgress, seed = null, anchors, keepSides = false, carry = 0 }: {
+    span?: number; onProgress?: (p: number) => void;
+    seed?: any | null; anchors?: Map<number, any>; keepSides?: boolean; carry?: number;
+  } = {}): Promise<Map<number, any>> {
   const landmarker: any = await withTimeout(getLandmarker(), 60000, 'AIモデルの読み込みがタイムアウトしました。通信環境をご確認のうえ、再試行してください。');
   const video = document.createElement('video');
   video.src = videoUrl; video.muted = true; video.playsInline = true; video.preload = 'auto';
@@ -230,16 +240,37 @@ export async function trackPersonFromTap(videoUrl: string, times: number[], tapI
   const hOf = (x: any) => x.b.y1 - x.b.y0;
   const inside = scored.filter((x: any) => tap.x >= x.b.x0 && tap.x <= x.b.x1 && tap.y >= x.b.y0 && tap.y <= x.b.y1)
     .sort((a: any, b: any) => (hOf(b) - dist(b) * 0.5) - (hOf(a) - dist(a) * 0.5));
-  const first: any = inside[0] || scored.filter((x: any) => dist(x) <= 0.15).sort((a: any, b: any) => dist(a) - dist(b))[0];
+  let first: any = inside[0] || scored.filter((x: any) => dist(x) <= 0.15).sort((a: any, b: any) => dist(a) - dist(b))[0];
+  // 人が直した形から始めるとき: その形をそのまま使う。同じコマでAIが取った形（いちばん近い人）は、差を広げるために覚えておく
+  let seedDet: any = null;
+  if (seed) {
+    const sc = poseCenter(seed), sb = bodyBox(seed);
+    if (!sc || !sb) { video.removeAttribute('src'); return out; }
+    const far = (x: any) => Math.hypot(x.c.x - sc.x, x.c.y - sc.y);
+    const near = scored.filter((x: any) => far(x) <= 0.12).sort((a: any, b: any) => far(a) - far(b))[0];
+    seedDet = near ? matchSides(seed, near.p) : null;
+    first = { p: seed, c: sc, b: sb };
+  }
   tick();
   if (!first) return out;
   out.set(tapIdx, first.p);
   for (const dir of [1, -1]) {
     let pos: { x: number; y: number } = first.c, scale = poseScale(first.p), misses = 0;
     let bodyH = first.b.y1 - first.b.y0;
+    let prev: any = first.p;
     for (let s = 1; s <= span; s++) {
       const i = tapIdx + dir * s;
       if (i < 0 || i >= times.length) break;
+      const anchor = anchors?.get(i);
+      if (anchor) {   // 人が直したコマ: AIで取らず、その形に合わせ直して先へ
+        const ac = poseCenter(anchor), ab = bodyBox(anchor);
+        out.set(i, anchor); prev = anchor; misses = 0;
+        if (ac) pos = ac;
+        scale = poseScale(anchor) || scale;
+        if (ab) bodyH = ab.y1 - ab.y0;
+        tick();
+        continue;
+      }
       await seekTo(video, times[i]);
       let best: any = null, bestScore = Infinity;
       let list = cands(pos, sideFor(bodyH)).filter(isPlausibleBody);
@@ -256,6 +287,8 @@ export async function trackPersonFromTap(videoUrl: string, times: number[], tapI
       }
       tick();
       if (best) {
+        if (keepSides) best = matchSides(prev, best);
+        prev = best;
         out.set(i, best); pos = poseCenter(best) || pos; scale = poseScale(best) || scale; misses = 0;
         const bb = bodyBox(best); if (bb) bodyH = bb.y1 - bb.y0;
       }
@@ -263,6 +296,7 @@ export async function trackPersonFromTap(videoUrl: string, times: number[], tapI
     }
   }
   video.removeAttribute('src'); try { video.load(); } catch { /* ignore */ }
+  if (seed && seedDet && carry > 0) carryFix(out, tapIdx, seed, seedDet, carry, (i) => !!anchors?.has(i));
   return fillShortGaps(out);
 }
 

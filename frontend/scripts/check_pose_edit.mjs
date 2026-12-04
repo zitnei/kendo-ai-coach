@@ -143,5 +143,39 @@ ok(z.rect.w === 1600 && z.rect.x === -400 && near(z.cx, 0.5), '2倍で真ん中'
 const zc = m.zoomRect(base, 800, 490, 2, 0, 1);
 ok(zc.rect.x === 0 && zc.rect.y === 490 - 900 && near(zc.cx, 0.25), '端より外へは動かさない（実際の真ん中を返す）');
 
+// AIで直す
+{
+  const full = (x, y = 0.5) => ({
+    ...pose(x, y), right_hip: { x: x - 0.02, y, visibility: 0.9 },
+    left_wrist: { x: x + 0.05, y: y - 0.1, visibility: 0.9 }, right_wrist: { x: x - 0.05, y: y - 0.1, visibility: 0.9 },
+  });
+  const a = full(0.5), flipped = m.swapSides(full(0.505), 'all');
+  ok(m.matchSides(a, flipped).left_wrist.x > 0.5 && m.matchSides(a, full(0.505)).left_wrist.x > 0.5, '左右を前のコマにそろえる（取り違えだけ入れ替える）');
+  const side = full(0.5); for (const n of Object.keys(side)) side[n] = { ...side[n], x: 0.5 + (side[n].x - 0.5) * 0.02 };
+  ok(m.matchSides(side, m.swapSides(side, 'all')).left_wrist.x === m.swapSides(side, 'all').left_wrist.x && m.matchSides(null, flipped) === flipped, '横向きで左右が重なるとき・前のコマが無いときは変えない');
+
+  // 人が直した形との差を前後へ広げる
+  const seed = m.shiftJoint(full(0.5), 'left_wrist', 0.04, 0); seed.right_wrist.visibility = 0;
+  const got = new Map([[5, seed], ...[2, 3, 4, 6, 7, 8, 9].map((i) => [i, full(0.5)])]);
+  m.carryFix(got, 5, seed, full(0.5), 3, (i) => i === 3);
+  const dx = (i) => got.get(i).left_wrist.x - 0.55;
+  ok(dx(6) > dx(7) && dx(7) > dx(8) && dx(8) > 0 && near(dx(9), 0) && dx(6) < 0.04, '直した差を、離れるほど弱く足す（radius の先は変えない）');
+  ok(dx(4) > 0 && near(dx(3), 0) && near(dx(2), 0), '人が直した別のコマから先へは足さない');
+  ok(got.get(6).right_wrist.visibility === 0 && got.get(8).right_wrist.visibility === 0.9 && near(got.get(6).nose.x, 0.5), '隠した関節は近いコマでも隠す・動かしていない関節は変えない');
+
+  // AIが取った骨格を入れる
+  const F = [0, 1, 2, 3, 4, 5].map((i) => fr(i === 4 ? null : pose(0.3), pose(0.8)));
+  const hand = m.editWithSpread(F, 0, 1, m.shiftJoint(F[1].poses[0], 'nose', 0.01, 0), 0);
+  const handPose = F[1].poses[0], seedPose = F[2].poses[0];
+  const tr = new Map([[1, full(0.6)], [2, full(0.6)], [3, full(0.6)], [4, { ...full(0.6), interpolated: true }], [9, full(0.6)]]);
+  const e = m.applyTracked(F, 0, tr, 2);
+  ok(e.count === 2 && F[1].poses[0] === handPose && F[2].poses[0] === seedPose && near(F[3].poses[0].nose.x, 0.6), '人が直したコマと、もとにした形のコマは変えない');
+  ok(F[4].status[0] === 'interpolated' && F[4].poses[0].interpolated === undefined && F[3].status[0] === 'tracked' && F[5].poses[0].nose.x === 0.5 - 0.2, 'つないだコマは「推定」・取れなかったコマはそのまま');
+  ok(m.isKeyed(F[2], 0) && m.keyedPoses(F, 0).size === 2 && m.keyedPoses(F, 1).size === 0, 'もとにした形のコマは「人が直したコマ」になる');
+  e.before.forEach((b, n) => { F[e.from + n].poses[0] = b.pose; }); m.undoKey(F, e);
+  ok(!m.isKeyed(F[2], 0) && F[3].poses[0].nose.x !== 0.6 && F[4].poses[0] === null && m.isKeyed(F[1], 0), '1つ戻すと、骨格も印も元に戻る');
+  ok(m.applyTracked(F, 0, new Map([[1, full(0.6)]])) === null && hand.keyAt === 1, '入れるコマが無ければ null');
+}
+
 console.log(fails ? `\n${fails} 件 NG` : '\nすべて ok');
 process.exit(fails ? 1 : 0);

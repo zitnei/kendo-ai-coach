@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Play, Pause, ChevronLeft, ChevronRight, Repeat, Pencil, Undo2, Save, X, ArrowLeftRight, Eraser,
   Volume2, Loader2, Flag, RotateCcw, Info, UserPlus, Wand2,
-  SkipForward,
+  SkipForward, Sparkles,
 } from 'lucide-react';
 import { Crosshair, Calculator } from 'lucide-react';
 import type { Analysis, Frame, Pose } from '@/lib/types';
@@ -35,6 +35,7 @@ import {
   clonePose, drawPoseFine, editRange, nearestPose, placeJoint, poseHeight, scalePose, setJointVisible,
   shiftJoint, shiftPose, standingPose, tweenRange, zoomRect, JOINT_JP,
   editWithSpread, swapSides, undoKey, countChanged, type SidePart,
+  applyTracked, keyedPoses, isKeyed,
 } from '@/lib/poseEdit';
 import { rescoreAnalysis } from '@/lib/rescore';
 import { syncPoseFixes } from '@/lib/poseFixSync';
@@ -540,8 +541,50 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     } finally { setAttaching(null); if (!again) setAttachTo(null); force((n) => n + 1); }
   };
 
+  // AIで直す: 今のコマの骨格の人を、AIが前後 aiSec 秒ぶん取り直す（押す場所は、今の骨格の体の真ん中を使う）。
+  //  ・fromPose=false … 今のコマもAIが取り直す（だいたいの骨格を作る）
+  //  ・fromPose=true  … 今のコマの形（手で直した形）はそのままにして、その形からAIが前後の続きを作る
+  // 人が直したコマはどちらでも変えず、AIはそこで形を合わせ直して先へ進む
+  const [aiSec, setAiSec] = useState(3);   // 0 は「見失うまで」
+  const aiFix = async (k: 0 | 1, fromPose: boolean) => {
+    if (!draft || attaching != null) return;
+    const i = Math.min(frameIdx, draft.length - 1);
+    const here: any = posesOf(draft[i])[k];
+    const cur: Pose | null = here && !here.position_only ? here : null;
+    // 人が直したコマは取り直さない（その形から続きを作る）
+    const useSeed = !!cur && (fromPose || isKeyed(draft[i], k));
+    if (fromPose && !cur) { setMsg({ ok: false, text: `このコマには${PLAYER[k]}の骨格がありません。先に「細かく直す」で形を作ってください。` }); return; }
+    const maxLook = Math.round(fps);   // 今のコマに無ければ、前後1秒までの骨格の場所を使う
+    const a = nearestPose(draft, i, k, -1), b = nearestPose(draft, i, k, 1);
+    const nearP = [a, b].filter((x): x is { index: number; pose: Pose } => !!x && Math.abs(x.index - i) <= maxLook).sort((x, y) => Math.abs(x.index - i) - Math.abs(y.index - i))[0];
+    const base: any = cur ?? nearP?.pose;
+    const mid = (p: any, q: any) => (p && q ? { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 } : null);
+    const sh = mid(base?.left_shoulder, base?.right_shoulder), hp = mid(base?.left_hip, base?.right_hip);
+    const tap = mid(sh, hp) ?? hp ?? sh;
+    if (!tap) { setMsg({ ok: false, text: `近くのコマに${PLAYER[k]}の骨格が無いので、AIがどの人か分かりません。下の「この人を${PLAYER[k]}にする」を押してから、その人の体を押してください。` }); return; }
+    const times = draft.map((f, n) => (typeof (f as any).source_time_sec === 'number' ? (f as any).source_time_sec : n / fps));
+    const span = aiSec ? Math.max(1, Math.round(aiSec * fps)) : times.length;
+    setAttachTo(null); setTapMark(null); setAttaching(0); setMsg(null);
+    try {
+      const got = await trackPersonFromTap(videoUrl, times, i, tap, {
+        span, onProgress: setAttaching, keepSides: true,
+        seed: useSeed ? cur : null, anchors: keyedPoses(draft, k), carry: Math.round(0.5 * fps),
+      });
+      if (!got.size) { setMsg({ ok: false, text: `AIが${PLAYER[k]}を見つけられませんでした。このコマを「細かく直す」で手で直してから、「この形からAIが続きを作る」を押してください。` }); return; }
+      const e = applyTracked(draft, k, got, useSeed ? i : undefined);
+      if (!e) { setMsg({ ok: false, text: useSeed ? 'AIは前後のコマで同じ人を見つけられませんでした。1コマ進めて形を直し、もう一度押してください。' : '直せるコマがありませんでした（人が直したコマは変えません）。' }); return; }
+      setHistory((h) => [...h, e]);
+      setMsg({ ok: true, text: useSeed
+        ? `このコマの形から、AIが${PLAYER[k]}の前後 ${e.count} コマ（${(e.count / fps).toFixed(1)}秒分）を作りました。◀ ▶ で確かめ、合わないコマを手で直して、もう一度押すとそこから作り直します。`
+        : `AIが${PLAYER[k]}の骨格を ${e.count} コマ（${(e.count / fps).toFixed(1)}秒分）取り直しました。まだ合わないコマは「細かく直す」で手で直し、「この形からAIが続きを作る」を押してください。だめなら「1つ戻す」。` });
+    } catch (err: any) {
+      setMsg({ ok: false, text: `AIで直せませんでした（${err?.message || 'このブラウザでは動きませんでした'}）。` });
+    } finally { setAttaching(null); force((n) => n + 1); }
+  };
+
   const onDown = (ev: React.PointerEvent) => {
     if (!editing || !draft) return;
+    if (attaching != null) return;   // AIが骨格を取っている間は動かさない
     if (attachTo != null) { if (attaching == null) void attachAt(toNorm(ev), attachTo); return; }
     const i = Math.min(frameIdx, draft.length - 1), f = draft[i], r = rectRef.current, p = toNorm(ev);
     let best: { k: number; joint: string; d: number } | null = null;
@@ -957,6 +1000,37 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                 </>
               ) : (
                 <div className="w-full space-y-1.5 rounded-xl bg-amber-50 border border-amber-200 p-2.5">
+                  {/* AIで直す → 合わなければ手で直す → その形からAIが続きを作る */}
+                  <div className="space-y-1.5 rounded-lg border border-brand-300 bg-white p-2" data-testid="ai-fix">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold text-brand-800">1. AIで直す</span>
+                      {finePlayers.map((k) => (
+                        <button key={k} disabled={attaching != null} onClick={() => void aiFix(k, false)} data-testid={`ai-fix-${k}`}
+                          className="flex h-9 items-center gap-1 rounded-lg bg-brand-600 px-3 text-xs font-bold text-white disabled:opacity-40">
+                          <Sparkles className="h-3.5 w-3.5" />{PLAYER[k]}をAIで直す
+                        </button>
+                      ))}
+                      <span className="text-xs text-stone-600">直す長さ</span>
+                      {([[1, '前後1秒'], [3, '前後3秒'], [0, '見失うまで']] as const).map(([v, l]) => (
+                        <button key={v} disabled={attaching != null} onClick={() => setAiSec(v)} className={`h-8 rounded-lg border px-2 text-xs disabled:opacity-40 ${aiSec === v ? 'border-brand-600 bg-brand-600 font-bold text-white' : 'border-amber-300 bg-white'}`}>{l}</button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold text-brand-800">2. 合わなければ、このコマを手で直してから</span>
+                      {finePlayers.map((k) => {
+                        const p: any = curPoses[k];
+                        return (
+                          <button key={k} disabled={attaching != null || !p || p.position_only} onClick={() => void aiFix(k, true)} data-testid={`ai-continue-${k}`}
+                            className="flex h-9 items-center gap-1 rounded-lg border border-brand-600 bg-white px-3 text-xs font-bold text-brand-800 disabled:opacity-40">
+                            <Sparkles className="h-3.5 w-3.5" />{PLAYER[k]}: この形からAIが続きを作る
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {attaching != null && attachTo == null
+                      ? <p className="flex items-center gap-1 text-xs font-bold text-brand-800"><Loader2 className="h-3.5 w-3.5 animate-spin" />AIが骨格を作っています… {attaching}%</p>
+                      : <p className="text-[11px] text-stone-600">止めたコマで押します。AIが今の骨格の人を取り直します（動画はどこにも送りません）。手で直したコマはAIが変えず、その形に合わせて前後を作ります。合わなければ「1つ戻す」。</p>}
+                  </div>
                   <div className="flex flex-wrap items-center gap-1.5" data-testid="spread">
                     <span className="text-xs font-bold text-amber-900">前後のコマも一緒に直す</span>
                     {([[0, 'しない'], [0.3, '前後0.3秒'], [0.5, '前後0.5秒'], [1, '前後1秒']] as const).map(([v, l]) => (

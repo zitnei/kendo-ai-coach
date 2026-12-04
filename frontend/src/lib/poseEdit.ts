@@ -238,6 +238,85 @@ export function swapSides(p: Pose, part: SidePart): Pose {
   return out as Pose;
 }
 
+// ---- AIで直す（AIが取り直した骨格を、人が直したコマに合わせて入れる） ----
+
+const SIDE_PAIRS = ['shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle'];
+
+/**
+ * AIが取った骨格 cand の左右を、前のコマ prev にそろえる。
+ * 左右を入れ替えたほうが前のコマにはっきり近いときだけ入れ替える（横向きで左右が重なるときは変えない）。
+ */
+export function matchSides(prev: Pose | null | undefined, cand: Pose): Pose {
+  if (!prev) return cand;
+  let same = 0, flip = 0, n = 0;
+  for (const s of SIDE_PAIRS) {
+    const pl: any = prev[`left_${s}`], pr: any = prev[`right_${s}`], cl: any = cand[`left_${s}`], cr: any = cand[`right_${s}`];
+    if (!isJoint(pl) || !isJoint(pr) || !isJoint(cl) || !isJoint(cr)) continue;
+    same += Math.hypot(pl.x - cl.x, pl.y - cl.y) + Math.hypot(pr.x - cr.x, pr.y - cr.y);
+    flip += Math.hypot(pl.x - cr.x, pl.y - cr.y) + Math.hypot(pr.x - cl.x, pr.y - cl.y);
+    n += 2;
+  }
+  if (!n) return cand;
+  return flip < same * 0.6 && (same - flip) / n > 0.008 ? swapSides(cand, 'all') : cand;
+}
+
+/**
+ * 人が直したコマ i0 の形（seed）と、同じコマでAIが取った形（det）の差を、AIが取った前後のコマにも足す。
+ * 離れるほど弱くし、radius コマ先で 0 にする。stop のコマ（人が直した別のコマ）から先へは足さない。
+ * 人が隠した関節（見えていない）は、足す間は同じように隠す。got を書き換えて返す。
+ */
+export function carryFix(got: Map<number, Pose>, i0: number, seed: Pose, det: Pose, radius: number, stop?: (i: number) => boolean): Map<number, Pose> {
+  const delta: Record<string, { x: number; y: number }> = {}, hide: string[] = [];
+  for (const n of EDIT_JOINTS) {
+    const s: any = seed[n], d: any = det[n];
+    if (!isJoint(s) || !isJoint(d)) continue;
+    if ((s.visibility ?? 1) <= 0.3) { hide.push(n); continue; }
+    const dx = s.x - d.x, dy = s.y - d.y;
+    // 大きすぎる差（AIが別の所を見ている）は広げない
+    if (Math.hypot(dx, dy) < 0.2) delta[n] = { x: dx, y: dy };
+  }
+  for (const dir of [-1, 1]) for (let d = 1; d <= radius; d++) {
+    const i = i0 + dir * d;
+    if (stop?.(i)) break;
+    const p = got.get(i);
+    if (!p) continue;
+    const w = 0.5 * (1 + Math.cos((Math.PI * d) / (radius + 1)));
+    const out: any = structuredClone(p);
+    for (const n of Object.keys(delta)) if (isJoint(out[n])) { out[n].x = clamp01(out[n].x + delta[n].x * w); out[n].y = clamp01(out[n].y + delta[n].y * w); }
+    for (const n of hide) if (isJoint(out[n]) && w > 0.5) out[n].visibility = 0;
+    got.set(i, out);
+  }
+  return got;
+}
+
+/**
+ * AIが取り直した骨格（コマ番号 → 骨格）を選手 k に入れる。人が直したコマ（keyed）は変えない。
+ * keyAt を渡すと、そのコマを「人が直したコマ」にする（その形からAIに続きを作らせたとき）。
+ * 入れたコマが無ければ null。
+ */
+export function applyTracked(frames: Frame[], k: number, got: Map<number, any>, keyAt?: number): (RangeEdit & { count: number }) | null {
+  const idx = [...got.keys()].filter((i) => i >= 0 && i < frames.length && i !== keyAt && !isKeyed(frames[i], k));
+  if (!idx.length) return null;
+  const from = Math.min(...idx, keyAt ?? Infinity), to = Math.max(...idx, keyAt ?? -Infinity);
+  const use = new Set(idx);
+  const e = editRange(frames, k, from, to, (_p, i) => {
+    if (!use.has(i)) return undefined;
+    const { interpolated, position_only: _po, ...pose } = got.get(i);
+    return { pose: pose as Pose, status: interpolated ? 'interpolated' : 'tracked' };
+  });
+  if (keyAt == null) return { ...e, count: idx.length };
+  const keyWas = isKeyed(frames[keyAt], k);
+  setKeyed(frames[keyAt], k, true);
+  return { ...e, keyAt, keyWas, count: idx.length };
+}
+
+/** 選手 k の、人が直したコマ（コマ番号 → 骨格）。AIが追うときの目印にする */
+export function keyedPoses(frames: Frame[], k: number): Map<number, Pose> {
+  const out = new Map<number, Pose>();
+  frames.forEach((f, i) => { const p = isKeyed(f, k) ? poseAt(f, k) : null; if (p) out.set(i, p); });
+  return out;
+}
+
 /** 選手 k の、元の骨格と違うコマの数（直す前・後の比較に出す） */
 export function countChanged(orig: Frame[] | null | undefined, now: Frame[] | null | undefined, k: number): number {
   if (!orig || !now) return 0;
