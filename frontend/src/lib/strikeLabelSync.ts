@@ -7,6 +7,7 @@ import type { Frame } from './types';
 import type { StrikeMarks } from './strikeMarks';
 import { strikeLabels, type StrikeLabel } from './api';
 import { isAuthed } from './authState';
+import { techOf } from './sceneNotes';
 
 const JOINTS = ['nose', 'left_shoulder', 'right_shoulder', 'left_elbow', 'right_elbow', 'left_wrist', 'right_wrist',
   'left_hip', 'right_hip', 'left_knee', 'right_knee', 'left_ankle', 'right_ankle'] as const;
@@ -48,6 +49,13 @@ export function labelsFromMarks(marks: StrikeMarks, frames: Frame[], fps: number
   for (const m of marks.added) {
     if (!m.part) continue;
     out.push({ t: m.t, part: m.part, striker: m.player, added: true, pose: snippet(frames, fps, m.t, m.player) });
+  }
+  // 見えない場面に人が「打った」と入れたもの（部位の分かる技だけ）。骨格は無いことが多いが、時刻と部位の正解になる
+  for (const n of marks.scenes ?? []) {
+    const part = n.state === 'strike' ? techOf(n.tech)?.part : null;
+    if (!part) continue;
+    const t = n.t ?? (n.from + n.to) / 2;
+    out.push({ t, part, striker: n.player, added: true, pose: snippet(frames, fps, t, n.player) });
   }
   return out;
 }

@@ -24,6 +24,8 @@ import { readCode, readSummary, readBands, opponentEstimated, isReadable, lostRu
 import { saveEditedSkeleton, getOriginalAnalysisSkeleton, restoreOriginalSkeleton } from '@/lib/store';
 import { trackPersonFromTap } from '@/lib/poseExtraction';
 import { skeletonFps, frameAtTime } from '@/lib/skeletonTime';
+import { hiddenRunAt, noteFor, setScene, removeScene, sceneLabel, frameSec } from '@/lib/sceneNotes';
+import SceneNotePanel from '@/components/kendo/SceneNotePanel';
 import { fixTracks } from '@/lib/fixTracks';
 import { assignTracks, displayPoses } from '@/lib/guardTracks';
 import { opponentPositionOnly } from '@/lib/playerPick';
@@ -311,6 +313,13 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     return marked;
   }, [allEvents, marks, fps]);
   const markCount = countMarks(marks);
+  // 骨格が見えない場面で、何が起きていたかを人が入れる
+  const [sceneFor, setSceneFor] = useState<0 | 1 | null>(null);
+  const hiddenNow = useMemo(() => [0, 1].map((k) => {
+    const r = editing ? null : hiddenRunAt(shown, k as 0 | 1, nowIdx, fps);
+    return r ? { from: frameSec(shown, r.from, fps), to: frameSec(shown, r.to, fps) } : null;
+  }), [editing, shown, nowIdx, fps]);
+  const sceneNow = [0, 1].map((k) => (hiddenNow[k] ? noteFor(marks.scenes ?? [], k as 0 | 1, hiddenNow[k]!.from, hiddenNow[k]!.to) : null));
   const doubtN = events.filter((e) => e.kind === 'strike' && e.doubt && !(e as MarkedStrike).added).length;
   const filtered = events.filter((e) => {
     if (hideDoubt && e.kind === 'strike' && e.doubt && !(e as MarkedStrike).added) return false;
@@ -1038,6 +1047,11 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                   <b className="shrink-0" style={{ color: TEXT_COLORS[k] }}>{PLAYER[k]}</b>
                   <span className={isReadable(readNow[k]) ? 'text-emerald-700' : 'text-amber-800'}>
                     {isReadable(readNow[k]) ? '' : '技を読めていない理由: '}{READ_JP[readNow[k]]}
+                    {hiddenNow[k] && (
+                      sceneNow[k]
+                        ? <button onClick={() => setSceneFor(k as 0 | 1)} className="ml-1.5 rounded border border-purple-300 bg-white px-1.5 py-0.5 text-[11px] font-bold text-purple-800" data-testid="scene-done">入力済み: {sceneLabel(sceneNow[k]!)}（直す）</button>
+                        : <button onClick={() => { videoRef.current?.pause(); setSceneFor(k as 0 | 1); }} className="ml-1.5 rounded border border-purple-300 bg-white px-1.5 py-0.5 text-[11px] font-bold text-purple-800" data-testid="scene-open">何が起きていたか入れる</button>
+                    )}
                     {readNow[k] === 'lost' && hasSkel && (
                       <button onClick={() => { startEdit(); setTapMark(null); setAttachTo(k as 0 | 1); }} className="ml-1.5 rounded border border-red-300 bg-white px-1.5 py-0.5 text-[11px] font-bold text-red-700" data-testid="fix-lost-here">
                         押して付け直す
@@ -1046,6 +1060,15 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                   </span>
                 </p>
               ))}
+              {sceneFor != null && hiddenNow[sceneFor] && (
+                <div className="mt-1.5">
+                  <SceneNotePanel key={`${sceneFor}-${hiddenNow[sceneFor]!.from}`} who={PLAYER[sceneFor]} color={TEXT_COLORS[sceneFor]}
+                    from={hiddenNow[sceneFor]!.from} to={hiddenNow[sceneFor]!.to} now={time} note={sceneNow[sceneFor]}
+                    onSave={(v) => { const h = hiddenNow[sceneFor]!; void saveMarks({ ...marks, scenes: setScene(marks.scenes ?? [], { ...v, player: sceneFor, from: h.from, to: h.to, id: sceneNow[sceneFor]?.id }) }); setSceneFor(null); }}
+                    onRemove={() => { const n = sceneNow[sceneFor]; if (n) void saveMarks({ ...marks, scenes: removeScene(marks.scenes ?? [], n.id) }); setSceneFor(null); }}
+                    onClose={() => setSceneFor(null)} />
+                </div>
+              )}
               <button onClick={() => setShowWhy((v) => !v)} className="mt-1 text-[11px] text-brand-700 underline">
                 {showWhy ? '動画全体のまとめを閉じる' : '動画全体で、技を読めなかった理由のまとめを見る'}
               </button>
@@ -1076,8 +1099,8 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
               {[0, 1].map((k) => (
                 <button key={k} onClick={() => addHere(k as 0 | 1)} className="h-8 rounded-lg border border-stone-300 bg-white px-2.5 font-medium" style={{ color: TEXT_COLORS[k] }}>{PLAYER[k]}が打った</button>
               ))}
-              {(markCount.decided > 0 || markCount.rejected > 0 || markCount.added > 0) && (
-                <span className="text-stone-500">人が決めた部位 {markCount.decided}・外した {markCount.rejected}・足した {markCount.added}</span>
+              {(markCount.decided > 0 || markCount.rejected > 0 || markCount.added > 0 || markCount.scenes > 0) && (
+                <span className="text-stone-500">人が決めた部位 {markCount.decided}・外した {markCount.rejected}・足した {markCount.added}{markCount.scenes ? `・見えない場面の入力 ${markCount.scenes}` : ''}</span>
               )}
             </div>
           )}
@@ -1164,6 +1187,12 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                           {frames && (
                             <StrikeMasterPanel frames={frames} player={e.player} frame={e.frame} t={e.t} tech={e.tech} />
                           )}
+                          {(e as MarkedStrike).fromScene ? (
+                            <div className="space-y-1 rounded-lg border border-purple-200 bg-purple-50/60 p-2" data-testid="scene-strike">
+                              <p className="text-stone-700">骨格が見えない場面に、人が「{e.name}」と入れた打突です。直すときは、この時刻で動画の下の「入力済み」を押してください。</p>
+                              <button onClick={() => { void saveMarks({ ...marks, scenes: removeScene(marks.scenes ?? [], e.id) }); setOpenId(null); }} className="h-9 rounded-lg border border-stone-300 bg-white px-3 text-xs text-stone-600">この入力を消す</button>
+                            </div>
+                          ) : (
                           <div className="space-y-1 rounded-lg border border-brand-200 bg-brand-50/60 p-2" data-testid="part-pick">
                             <p className="font-semibold text-stone-800">どこを打ちましたか？（見て分かったら押してください）</p>
                             <div className="flex flex-wrap gap-1.5">
@@ -1179,6 +1208,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                             </div>
                             <p className="text-stone-500">{(e as MarkedStrike).userPart ? '人が決めた部位です（もう一度押すと取り消し）。' : 'まだ決めていません。自動では部位が分かりませんでした。'}{(e as MarkedStrike).added ? ' これは人が足した打突です。' : ''}</p>
                           </div>
+                          )}
                           {debug && <PartDebugPanel e={e} />}
                           <p className="font-semibold text-stone-700">審判が見ること（○＝動画で目安あり ×＝目安なし ？＝動画では分からない）</p>
                           <ul className="space-y-0.5">

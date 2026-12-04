@@ -6,6 +6,7 @@
 import type { MatchEvent, StrikeEvent } from '@/lib/matchEvents';
 import type { Tech } from '@/lib/matchAnalysis';
 import { PART_JP, type Part } from '@/lib/strikePart';
+import { parseScenes, techOf, type SceneNote } from '@/lib/sceneNotes';
 
 export type UserPart = Part | 'none';   // none = 打っていない（誤検出）
 export interface StrikeMarks {
@@ -14,6 +15,8 @@ export interface StrikeMarks {
   marks: { t: number; player: 0 | 1; part: UserPart | null; by?: 0 | 1 }[];   // by = 人が直した「打った選手」
   /** 人が足した打突（自動では見つからなかったもの） */
   added: { id: string; t: number; player: 0 | 1; part: Part | null }[];
+  /** 骨格が見えない場面で、人が入れた「何が起きていたか」（src/lib/sceneNotes.ts） */
+  scenes?: SceneNote[];
 }
 export const emptyMarks = (): StrikeMarks => ({ version: 1, marks: [], added: [] });
 
@@ -24,7 +27,9 @@ const TECH: Partial<Record<Part, Tech>> = { men: '面', kote: '小手', do: '胴
 export function parseMarks(raw: unknown): StrikeMarks {
   const m = raw as any;
   if (!m || !Array.isArray(m.marks) || !Array.isArray(m.added)) return emptyMarks();
-  return { version: 1, marks: m.marks.filter((x: any) => Number.isFinite(x?.t)), added: m.added.filter((x: any) => Number.isFinite(x?.t)) };
+  const scenes = parseScenes(m.scenes);
+  return { version: 1, marks: m.marks.filter((x: any) => Number.isFinite(x?.t)), added: m.added.filter((x: any) => Number.isFinite(x?.t)),
+    ...(scenes.length ? { scenes } : {}) };
 }
 
 /** 自動で出た打突に印を付ける（part=null で取り消し） */
@@ -61,6 +66,8 @@ export interface MarkedStrike extends StrikeEvent {
   added?: boolean;
   /** 自動で付いた選手（人が直す前）。印を引くときの鍵 */
   autoPlayer?: 0 | 1;
+  /** 骨格が見えない場面に、人が「打った」と入れたもの（鍵は場面の id） */
+  fromScene?: boolean;
 }
 export type MarkedEvent = MarkedStrike | Exclude<MatchEvent, StrikeEvent>;
 
@@ -89,11 +96,20 @@ export function applyMarks(events: MatchEvent[], m: StrikeMarks, fps = 10, showR
       userPart: a.part ?? undefined, tech: a.part ? TECH[a.part] ?? null : null, name: jp ?? '打突（部位は分からない）',
       cat: 'shikake', chance: null, renzoku: false, checks: { part: a.part ? 'ok' : 'unknown', sound: 'unknown', stop: 'unknown' } });
   }
+  for (const n of m.scenes ?? []) {
+    if (n.state !== 'strike') continue;
+    const tk = techOf(n.tech);
+    const part = tk?.part ?? null;
+    const t = n.t ?? (n.from + n.to) / 2;
+    out.push({ kind: 'strike', id: n.id, t, frame: Math.round(t * fps), player: n.player, added: true, fromScene: true,
+      userPart: part ?? undefined, tech: part ? TECH[part] ?? null : null, name: tk && tk.key !== 'unknown' ? tk.jp : '打突（技は分からない）',
+      cat: tk?.hiki ? 'hiki' : 'shikake', chance: null, renzoku: false, checks: { part: part ? 'ok' : 'unknown', sound: 'unknown', stop: 'unknown' } });
+  }
   return out.sort((a, b) => a.t - b.t);
 }
 
 /** 人の印の数（画面の説明用） */
 export function countMarks(m: StrikeMarks) {
   return { decided: m.marks.filter((x) => x.part && x.part !== 'none').length + m.added.filter((x) => x.part).length,
-    rejected: m.marks.filter((x) => x.part === 'none').length, added: m.added.length };
+    rejected: m.marks.filter((x) => x.part === 'none').length, added: m.added.length, scenes: (m.scenes ?? []).length };
 }
