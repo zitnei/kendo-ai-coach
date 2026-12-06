@@ -1,10 +1,10 @@
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import BackgroundJobBar from '@/components/kendo/BackgroundJobBar';
 import { useAuth } from '@/lib/AuthContext';
 import { ROLE_LABEL } from '@/lib/api';
-import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, ClipboardList, ShieldCheck, House, BookOpen, ArrowLeft, MoreHorizontal, X, Settings } from 'lucide-react';
+import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, ClipboardList, ShieldCheck, House, BookOpen, ArrowLeft, MoreHorizontal, X, Settings, Database, ChevronDown } from 'lucide-react';
 import ThemePicker from '@/components/kendo/ThemePicker';
 import { useTheme } from '@/lib/theme';
 import { Button } from '@/components/ui/button';
@@ -29,17 +29,28 @@ const NAV_ITEMS = [
   { path: '/my-data', label: 'データの管理・削除', kid: 'データを けす', icon: ShieldCheck },
   // 親と子どもだけ: 家族コードと家族の人
   { path: '/family', label: '家族', kid: 'わたしの かぞく', icon: House, roles: ['parent', 'child'] },
+  // 運営データ管理（PCの左のメニューでは1つにまとめ、マウスを近づけると3つが開く）
   // 管理者だけ: 利用者・家族・スタッフの担当
-  { path: '/admin', label: '管理者', kid: 'かんりしゃ', icon: ShieldCheck, roles: ['admin'] },
-  { path: '/label', label: '正解データづくり', kid: 'せいかいデータづくり', icon: ClipboardList, roles: ['admin', 'staff'] },
-  { path: '/ground-truth', label: '正解データ', kid: 'せいかいデータ', icon: ClipboardList, roles: ['admin', 'staff'] },
-] as { path: string; label: string; kid: string; kidLines?: string[]; icon: any; lines?: string[]; roles?: string[] }[];
+  { path: '/admin', label: '管理者', kid: 'かんりしゃ', icon: ShieldCheck, roles: ['admin'], group: 'ops' },
+  { path: '/label', label: '正解データづくり', kid: 'せいかいデータづくり', icon: ClipboardList, roles: ['admin', 'staff'], group: 'ops' },
+  { path: '/ground-truth', label: '正解データ', kid: 'せいかいデータ', icon: ClipboardList, roles: ['admin', 'staff'], group: 'ops' },
+] as { path: string; label: string; kid: string; kidLines?: string[]; icon: any; lines?: string[]; roles?: string[]; group?: 'ops' }[];
+
+const OPS_GROUP = { label: '運営データ管理', kid: 'うんえいの データ' };
 
 export default function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
   const [moreSettingsOnly, setMoreSettingsOnly] = useState(false);
+  // 運営データ管理: マウスを近づけたとき・キーボードで入ったとき・押したときに開く
+  const [opsHover, setOpsHover] = useState(false);
+  const [opsPinned, setOpsPinned] = useState(false);
+  const opsRef = useRef<HTMLDivElement | null>(null);
+  // 開いたとき、メニューの下のほうで3つ目が隠れないように、見える所まで動かす
+  useEffect(() => {
+    if (opsHover || opsPinned) opsRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [opsHover, opsPinned]);
   // デザイン（元の色・金・黒・加賀五彩）。全ページ共通。この端末に覚えておく
   const [theme, setTheme] = useTheme();
   // こどもモード（小学生向けのかわいい見た目）。色のテーマとは別のスイッチで、こどもモードでも色を選べる
@@ -137,7 +148,43 @@ export default function AppLayout() {
       {/* 左サイドバー — 常に表示。スマホはアイコンのみの細い列、PCはラベル付きの幅広 */}
       <aside className="app-side fixed left-0 top-14 bottom-0 z-40 hidden md:flex w-60 flex-col overflow-y-auto overscroll-contain px-3 pt-4 pb-4 bg-[#2b2926]/95 backdrop-blur-md border-r border-black/30 shadow-lg shadow-black/20">
         <nav className="flex-1 space-y-2">
-          {navItems.map(item => {
+          {navItems.map((item, idx) => {
+            if (item.group === 'ops') {
+              // まとまりの最初の項目の所に「運営データ管理」を1つだけ出す
+              if (navItems.findIndex((x) => x.group === 'ops') !== idx) return null;
+              const kidsOf = navItems.filter((x) => x.group === 'ops');
+              const here = kidsOf.some((x) => isPathActive(x.path));
+              const open = opsHover || opsPinned || here;
+              return (
+                <div key="ops" ref={opsRef} data-testid="nav-ops"
+                  onMouseEnter={() => setOpsHover(true)} onMouseLeave={() => setOpsHover(false)}
+                  onFocus={() => setOpsHover(true)}
+                  onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpsHover(false); }}>
+                  <button type="button" onClick={() => setOpsPinned((v) => !v)} aria-expanded={open} aria-controls="nav-ops-list"
+                    title={kids ? OPS_GROUP.kid : OPS_GROUP.label}
+                    className={`app-nav ${here ? 'is-active' : ''} flex w-full items-center justify-center md:justify-start gap-3 min-h-11 md:py-1.5 rounded-lg px-0 md:px-3 text-sm font-semibold border shadow-sm transition-all
+                      ${here ? 'bg-brand-600 border-brand-500 text-white shadow-black/20' : 'bg-white/10 border-white/10 text-stone-100 hover:bg-white/20 hover:border-brand-400/60 hover:text-white hover:shadow'}`}>
+                    <Database className="h-5 w-5 shrink-0" />
+                    <span className="hidden md:inline whitespace-nowrap">{kids ? OPS_GROUP.kid : OPS_GROUP.label}</span>
+                    <ChevronDown className={`ml-auto hidden h-4 w-4 shrink-0 transition-transform md:block ${open ? 'rotate-180' : ''}`} />
+                  </button>
+                  <div id="nav-ops-list" hidden={!open} className="mt-1.5 space-y-1.5 border-l border-white/15 pl-3">
+                    {kidsOf.map((sub) => {
+                      const SubIcon = sub.icon;
+                      const on = location.pathname === sub.path;
+                      return (
+                        <Link key={sub.path} to={sub.path} title={kids ? sub.kid : sub.label}
+                          className={`app-nav ${on ? 'is-active' : ''} flex items-center gap-2.5 min-h-10 rounded-lg px-3 py-1 text-[13px] font-semibold border transition-all
+                            ${on ? 'bg-brand-600 border-brand-500 text-white' : 'bg-white/5 border-white/10 text-stone-200 hover:bg-white/20 hover:text-white'}`}>
+                          <SubIcon className="h-4 w-4 shrink-0" />
+                          <span className="whitespace-nowrap">{kids ? sub.kid : sub.label}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            }
             const Icon = item.icon;
             const active = location.pathname === item.path;
             return (
