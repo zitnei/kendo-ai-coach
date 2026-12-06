@@ -438,13 +438,16 @@ html[data-kids] .app-side {
   box-shadow: none !important;
   backdrop-filter: none !important;
 }
-html[data-kids] .app-side nav > .app-nav:nth-child(7n+1) { --kc: #ff7aa5; }
-html[data-kids] .app-side nav > .app-nav:nth-child(7n+2) { --kc: #ff9a4d; }
-html[data-kids] .app-side nav > .app-nav:nth-child(7n+3) { --kc: #e9b800; }
-html[data-kids] .app-side nav > .app-nav:nth-child(7n+4) { --kc: #45bf5c; }
-html[data-kids] .app-side nav > .app-nav:nth-child(7n+5) { --kc: #2ea8ee; }
-html[data-kids] .app-side nav > .app-nav:nth-child(7n+6) { --kc: #6f7ff7; }
-html[data-kids] .app-side nav > .app-nav:nth-child(7n+7) { --kc: #ac6ff0; }
+html[data-kids] .app-side .app-nav[data-k7="1"] { --kc: #ff7aa5; }
+html[data-kids] .app-side .app-nav[data-k7="2"] { --kc: #ff9a4d; }
+html[data-kids] .app-side .app-nav[data-k7="3"] { --kc: #e9b800; }
+html[data-kids] .app-side .app-nav[data-k7="4"] { --kc: #45bf5c; }
+html[data-kids] .app-side .app-nav[data-k7="5"] { --kc: #2ea8ee; }
+html[data-kids] .app-side .app-nav[data-k7="6"] { --kc: #6f7ff7; }
+html[data-kids] .app-side .app-nav[data-k7="7"] { --kc: #ac6ff0; }
+/* 左のメニューの見出し（クリーム色の地でも読めるこげ茶色） */
+html[data-kids] .app-side .app-side-head { color: #9a5b00 !important; }
+html[data-kids][data-theme="black"] .app-side .app-side-head { color: #ffe066 !important; }
 html[data-kids] .app-nav {
   background: #fff !important;
   color: #4a3b66 !important;
@@ -536,11 +539,11 @@ html[data-kids][data-theme="kaga"] .app-header {
   background-image: linear-gradient(90deg, #9e2a2b 0 20%, #2b4b7e 20% 40%, #c08a2b 40% 60%, #5b7a3a 60% 80%, #6c4675 80% 100%) !important;
 }
 html[data-kids][data-theme="kaga"] .app-header .text-stone-800 { color: #9e2a2b !important; }
-html[data-kids][data-theme="kaga"] .app-side nav > .app-nav:nth-child(5n+1) { --kc: #b8474a; }
-html[data-kids][data-theme="kaga"] .app-side nav > .app-nav:nth-child(5n+2) { --kc: #3d62a0; }
-html[data-kids][data-theme="kaga"] .app-side nav > .app-nav:nth-child(5n+3) { --kc: #c08a2b; }
-html[data-kids][data-theme="kaga"] .app-side nav > .app-nav:nth-child(5n+4) { --kc: #5b7a3a; }
-html[data-kids][data-theme="kaga"] .app-side nav > .app-nav:nth-child(5n+5) { --kc: #7e5689; }
+html[data-kids][data-theme="kaga"] .app-side .app-nav[data-k5="1"] { --kc: #b8474a; }
+html[data-kids][data-theme="kaga"] .app-side .app-nav[data-k5="2"] { --kc: #3d62a0; }
+html[data-kids][data-theme="kaga"] .app-side .app-nav[data-k5="3"] { --kc: #c08a2b; }
+html[data-kids][data-theme="kaga"] .app-side .app-nav[data-k5="4"] { --kc: #5b7a3a; }
+html[data-kids][data-theme="kaga"] .app-side .app-nav[data-k5="5"] { --kc: #7e5689; }
 html[data-kids][data-theme="kaga"] .app-content h1 { color: #9e2a2b !important; }
 html[data-kids][data-theme="kaga"] .app-content :is(button, a):is([class*="bg-stone-900"], [class*="bg-brand-600"], [class*="bg-primary"], [class*="bg-[#e8553d]"]) {
   background: linear-gradient(90deg, #9e2a2b, #6c4675) !important; box-shadow: 0 4px 0 #5a1d22 !important;

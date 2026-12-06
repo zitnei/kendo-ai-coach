@@ -4,7 +4,7 @@ import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import BackgroundJobBar from '@/components/kendo/BackgroundJobBar';
 import { useAuth } from '@/lib/AuthContext';
 import { ROLE_LABEL } from '@/lib/api';
-import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, ClipboardList, ShieldCheck, House, BookOpen, ArrowLeft, MoreHorizontal, X, Settings, Database, ChevronDown } from 'lucide-react';
+import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, ClipboardList, ShieldCheck, House, BookOpen, ArrowLeft, MoreHorizontal, X, Settings, ChevronDown } from 'lucide-react';
 import ThemePicker from '@/components/kendo/ThemePicker';
 import { useTheme } from '@/lib/theme';
 import { Button } from '@/components/ui/button';
@@ -37,6 +37,14 @@ const NAV_ITEMS = [
 ] as { path: string; label: string; kid: string; kidLines?: string[]; icon: any; lines?: string[]; roles?: string[]; group?: 'ops' }[];
 
 const OPS_GROUP = { label: '運営データ管理', kid: 'うんえいの データ' };
+
+// PCの左のメニューの見出し（ホームは見出しなしで一番上、運営データ管理は一番下）。スマホの下のメニューとは別
+const NAV_SECTIONS: { label: string; kid: string; paths: string[] }[] = [
+  { label: '動画・選手分析', kid: 'どうが・せんしゅの ぶんせき', paths: ['/upload', '/analyses', '/players'] },
+  { label: '使い方・稽古サポート', kid: 'つかいかた・けいこの おたすけ', paths: ['/tutorial', '/reference-videos', '/chat'] },
+  { label: '剣道を学ぶ', kid: 'けんどうを まなぶ', paths: ['/kengo', '/by-age', '/trivia'] },
+  { label: '提案・データ管理', kid: 'アイデア・データ', paths: ['/proposals', '/my-data', '/family'] },
+];
 
 export default function AppLayout() {
   const location = useLocation();
@@ -100,6 +108,52 @@ export default function AppLayout() {
     : location.pathname === '/reference-videos' ? '教材'
     : navItems.find((item) => isPathActive(item.path))?.label || '剣道AIコーチ';
 
+  const opsItems = navItems.filter((x) => x.group === 'ops');
+  // こどもモードの色分け（にじ色）は、上から何番目かで決める。見出しで包んでも順番がそろうように番号を付ける
+  const sideOrder = [
+    ...navItems.filter((i) => i.path === '/home').map((i) => i.path),
+    ...NAV_SECTIONS.flatMap((sec) => sec.paths.filter((path) => navItems.some((i) => i.path === path))),
+    ...(opsItems.length ? ['#ops', ...opsItems.map((i) => i.path)] : []),
+  ];
+  const kc = (key: string) => {
+    const n = sideOrder.indexOf(key);
+    return n < 0 ? {} : { 'data-k7': String((n % 7) + 1), 'data-k5': String((n % 5) + 1) };
+  };
+  const opsHere = opsItems.some((x) => isPathActive(x.path));
+  const opsOpen = opsHover || opsPinned || opsHere;
+  // 左のメニューの1項目（運営データ管理の中の3つは別に描く）
+  const renderNavItem = (item: (typeof NAV_ITEMS)[number]) => {
+    const Icon = item.icon;
+    const active = location.pathname === item.path;
+    return (
+      <Link
+        key={item.path}
+        to={item.path}
+        {...kc(item.path)}
+        title={kids ? item.kid : item.label}
+        className={`app-nav ${active ? 'is-active' : ''} flex items-center justify-center md:justify-start gap-3 min-h-11 md:py-1.5 rounded-lg px-0 md:px-3 text-sm font-semibold border shadow-sm transition-all active:translate-y-px
+          ${active
+            ? 'bg-brand-600 border-brand-500 text-white shadow-black/20'
+            : 'bg-white/10 border-white/10 text-stone-100 hover:bg-white/20 hover:border-brand-400/60 hover:text-white hover:shadow'}`}
+      >
+        <Icon className="h-5 w-5 shrink-0" />
+        {kids ? (
+          item.kidLines ? (
+            <span className="hidden md:inline leading-snug">
+              {item.kidLines.map((l, i) => <span key={i} className="block whitespace-nowrap">{l}</span>)}
+            </span>
+          ) : <span className="hidden md:inline whitespace-nowrap">{item.kid}</span>
+        ) : item.lines ? (
+          <span className="hidden md:inline leading-snug">
+            {item.lines.map((l, i) => <span key={i} className="block whitespace-nowrap">{l}</span>)}
+          </span>
+        ) : (
+          <span className="hidden md:inline whitespace-nowrap">{item.label}</span>
+        )}
+      </Link>
+    );
+  };
+
   return (
     <div className="app-bg min-h-screen bg-gradient-to-b from-[#f7f2e8] via-[#f4efe4] to-[#efe6d4]">
       {/* Top bar */}
@@ -147,73 +201,48 @@ export default function AppLayout() {
 
       {/* 左サイドバー — 常に表示。スマホはアイコンのみの細い列、PCはラベル付きの幅広 */}
       <aside className="app-side fixed left-0 top-14 bottom-0 z-40 hidden md:flex w-60 flex-col overflow-y-auto overscroll-contain px-3 pt-4 pb-4 bg-[#2b2926]/95 backdrop-blur-md border-r border-black/30 shadow-lg shadow-black/20">
-        <nav className="flex-1 space-y-2">
-          {navItems.map((item, idx) => {
-            if (item.group === 'ops') {
-              // まとまりの最初の項目の所に「運営データ管理」を1つだけ出す
-              if (navItems.findIndex((x) => x.group === 'ops') !== idx) return null;
-              const kidsOf = navItems.filter((x) => x.group === 'ops');
-              const here = kidsOf.some((x) => isPathActive(x.path));
-              const open = opsHover || opsPinned || here;
-              return (
-                <div key="ops" ref={opsRef} data-testid="nav-ops"
-                  onMouseEnter={() => setOpsHover(true)} onMouseLeave={() => setOpsHover(false)}
-                  onFocus={() => setOpsHover(true)}
-                  onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpsHover(false); }}>
-                  <button type="button" onClick={() => setOpsPinned((v) => !v)} aria-expanded={open} aria-controls="nav-ops-list"
-                    title={kids ? OPS_GROUP.kid : OPS_GROUP.label}
-                    className={`app-nav ${here ? 'is-active' : ''} flex w-full items-center justify-center md:justify-start gap-3 min-h-11 md:py-1.5 rounded-lg px-0 md:px-3 text-sm font-semibold border shadow-sm transition-all
-                      ${here ? 'bg-brand-600 border-brand-500 text-white shadow-black/20' : 'bg-white/10 border-white/10 text-stone-100 hover:bg-white/20 hover:border-brand-400/60 hover:text-white hover:shadow'}`}>
-                    <Database className="h-5 w-5 shrink-0" />
-                    <span className="hidden md:inline whitespace-nowrap">{kids ? OPS_GROUP.kid : OPS_GROUP.label}</span>
-                    <ChevronDown className={`ml-auto hidden h-4 w-4 shrink-0 transition-transform md:block ${open ? 'rotate-180' : ''}`} />
-                  </button>
-                  <div id="nav-ops-list" hidden={!open} className="mt-1.5 space-y-1.5 border-l border-white/15 pl-3">
-                    {kidsOf.map((sub) => {
-                      const SubIcon = sub.icon;
-                      const on = location.pathname === sub.path;
-                      return (
-                        <Link key={sub.path} to={sub.path} title={kids ? sub.kid : sub.label}
-                          className={`app-nav ${on ? 'is-active' : ''} flex items-center gap-2.5 min-h-10 rounded-lg px-3 py-1 text-[13px] font-semibold border transition-all
-                            ${on ? 'bg-brand-600 border-brand-500 text-white' : 'bg-white/5 border-white/10 text-stone-200 hover:bg-white/20 hover:text-white'}`}>
-                          <SubIcon className="h-4 w-4 shrink-0" />
-                          <span className="whitespace-nowrap">{kids ? sub.kid : sub.label}</span>
-                        </Link>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            }
-            const Icon = item.icon;
-            const active = location.pathname === item.path;
+        <nav className="flex-1">
+          {/* ホームは見出しなしで一番上。そのあとは目的ごとの見出しで分ける */}
+          {navItems.filter((i) => i.path === '/home').map(renderNavItem)}
+          {NAV_SECTIONS.map((sec) => {
+            const items = sec.paths.flatMap((path) => navItems.filter((i) => i.path === path));
+            if (!items.length) return null;
             return (
-              <Link
-                key={item.path}
-                to={item.path}
-                title={kids ? item.kid : item.label}
-                className={`app-nav ${active ? 'is-active' : ''} flex items-center justify-center md:justify-start gap-3 min-h-11 md:py-1.5 rounded-lg px-0 md:px-3 text-sm font-semibold border shadow-sm transition-all active:translate-y-px
-                  ${active
-                    ? 'bg-brand-600 border-brand-500 text-white shadow-black/20'
-                    : 'bg-white/10 border-white/10 text-stone-100 hover:bg-white/20 hover:border-brand-400/60 hover:text-white hover:shadow'}`}
-              >
-                <Icon className="h-5 w-5 shrink-0" />
-                {kids ? (
-                  item.kidLines ? (
-                    <span className="hidden md:inline leading-snug">
-                      {item.kidLines.map((l, i) => <span key={i} className="block whitespace-nowrap">{l}</span>)}
-                    </span>
-                  ) : <span className="hidden md:inline whitespace-nowrap">{item.kid}</span>
-                ) : item.lines ? (
-                  <span className="hidden md:inline leading-snug">
-                    {item.lines.map((l, i) => <span key={i} className="block whitespace-nowrap">{l}</span>)}
-                  </span>
-                ) : (
-                  <span className="hidden md:inline whitespace-nowrap">{item.label}</span>
-                )}
-              </Link>
+              <section key={sec.label} aria-label={sec.label} className="mt-4">
+                <h2 className="app-side-head mb-1.5 px-1 text-[13px] font-bold tracking-wide text-[#d9b46a]">{kids ? sec.kid : sec.label}</h2>
+                <div className="space-y-2">{items.map(renderNavItem)}</div>
+              </section>
             );
           })}
+          {opsItems.length > 0 && (
+            <div key="ops" ref={opsRef} data-testid="nav-ops" className="mt-6"
+              onMouseEnter={() => setOpsHover(true)} onMouseLeave={() => setOpsHover(false)}
+              onFocus={() => setOpsHover(true)}
+              onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpsHover(false); }}>
+              <button type="button" {...kc('#ops')} onClick={() => setOpsPinned((v) => !v)} aria-expanded={opsOpen} aria-controls="nav-ops-list"
+                title={kids ? OPS_GROUP.kid : OPS_GROUP.label}
+                className={`app-nav ${opsHere ? 'is-active' : ''} flex w-full items-center justify-center md:justify-start gap-3 min-h-11 md:py-1.5 rounded-lg px-0 md:px-3 text-sm font-semibold border shadow-sm transition-all
+                  ${opsHere ? 'bg-brand-600 border-brand-500 text-white shadow-black/20' : 'bg-white/10 border-white/10 text-stone-100 hover:bg-white/20 hover:border-brand-400/60 hover:text-white hover:shadow'}`}>
+                <Settings className="h-5 w-5 shrink-0" />
+                <span className="hidden md:inline whitespace-nowrap">{kids ? OPS_GROUP.kid : OPS_GROUP.label}</span>
+                <ChevronDown className={`ml-auto hidden h-4 w-4 shrink-0 transition-transform md:block ${opsOpen ? 'rotate-180' : ''}`} />
+              </button>
+              <div id="nav-ops-list" hidden={!opsOpen} className="mt-1.5 space-y-1.5 border-l border-white/15 pl-3">
+                {opsItems.map((sub) => {
+                  const SubIcon = sub.icon;
+                  const on = location.pathname === sub.path;
+                  return (
+                    <Link key={sub.path} to={sub.path} {...kc(sub.path)} title={kids ? sub.kid : sub.label}
+                      className={`app-nav ${on ? 'is-active' : ''} flex items-center gap-2.5 min-h-10 rounded-lg px-3 py-1 text-[13px] font-semibold border transition-all
+                        ${on ? 'bg-brand-600 border-brand-500 text-white' : 'bg-white/5 border-white/10 text-stone-200 hover:bg-white/20 hover:text-white'}`}>
+                      <SubIcon className="h-4 w-4 shrink-0" />
+                      <span className="whitespace-nowrap">{kids ? sub.kid : sub.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </nav>
       </aside>
 
