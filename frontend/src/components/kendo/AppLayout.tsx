@@ -4,7 +4,7 @@ import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import BackgroundJobBar from '@/components/kendo/BackgroundJobBar';
 import { useAuth } from '@/lib/AuthContext';
 import { ROLE_LABEL } from '@/lib/api';
-import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, ClipboardList, ShieldCheck, House, BookOpen, ArrowLeft, MoreHorizontal, X, Settings, ChevronDown } from 'lucide-react';
+import { Home, Upload, ListChecks, Video, LogOut, Users, Scroll, MessageCircle, Lightbulb, PersonStanding, ClipboardList, ShieldCheck, House, BookOpen, ArrowLeft, MoreHorizontal, X, Settings, ChevronDown, ChevronRight } from 'lucide-react';
 import ThemePicker from '@/components/kendo/ThemePicker';
 import { useTheme } from '@/lib/theme';
 import { Button } from '@/components/ui/button';
@@ -39,12 +39,21 @@ const NAV_ITEMS = [
 const OPS_GROUP = { label: '運営データ管理', kid: 'うんえいの データ' };
 
 // PCの左のメニューの見出し（ホームは見出しなしで一番上、運営データ管理は一番下）。スマホの下のメニューとは別
-const NAV_SECTIONS: { label: string; kid: string; paths: string[] }[] = [
-  { label: '動画・選手分析', kid: 'どうが・せんしゅの ぶんせき', paths: ['/upload', '/analyses', '/players'] },
-  { label: '使い方・稽古サポート', kid: 'つかいかた・けいこの おたすけ', paths: ['/tutorial', '/reference-videos', '/chat'] },
-  { label: '剣道を学ぶ', kid: 'けんどうを まなぶ', paths: ['/kengo', '/by-age', '/trivia'] },
-  { label: '提案・データ管理', kid: 'アイデア・データ', paths: ['/proposals', '/my-data', '/family'] },
+const NAV_SECTIONS: { key: string; label: string; kid: string; paths: string[] }[] = [
+  { key: 'video', label: '動画・選手分析', kid: 'どうが・せんしゅの ぶんせき', paths: ['/upload', '/analyses', '/players'] },
+  { key: 'howto', label: '使い方・稽古サポート', kid: 'つかいかた・けいこの おたすけ', paths: ['/tutorial', '/reference-videos', '/chat'] },
+  { key: 'learn', label: '剣道を学ぶ', kid: 'けんどうを まなぶ', paths: ['/kengo', '/by-age', '/trivia'] },
+  { key: 'data', label: '提案・データ管理', kid: 'アイデア・データ', paths: ['/proposals', '/my-data', '/family'] },
+  // 運営データ管理（管理者・スタッフだけ）。マウスを近づけても開く
+  { key: 'ops', label: OPS_GROUP.label, kid: OPS_GROUP.kid, paths: ['/admin', '/label', '/ground-truth'] },
 ];
+// 最初に開いておく見出し（ほかは折りたたむ）。開け閉めはこの端末に覚えておく
+const NAV_OPEN_DEFAULT = ['video'];
+const NAV_OPEN_KEY = 'kendo_nav_open';
+function loadNavOpen(): string[] {
+  try { const v = JSON.parse(localStorage.getItem(NAV_OPEN_KEY) || 'null'); if (Array.isArray(v)) return v.filter((x) => typeof x === 'string'); } catch { /* 読めなければ最初の形 */ }
+  return NAV_OPEN_DEFAULT;
+}
 
 export default function AppLayout() {
   const location = useLocation();
@@ -53,12 +62,17 @@ export default function AppLayout() {
   const [moreSettingsOnly, setMoreSettingsOnly] = useState(false);
   // 運営データ管理: マウスを近づけたとき・キーボードで入ったとき・押したときに開く
   const [opsHover, setOpsHover] = useState(false);
-  const [opsPinned, setOpsPinned] = useState(false);
+  const [navOpen, setNavOpen] = useState<string[]>(loadNavOpen);
+  const toggleNav = (key: string) => setNavOpen((cur) => {
+    const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
+    try { localStorage.setItem(NAV_OPEN_KEY, JSON.stringify(next)); } catch { /* 覚えられなくても使える */ }
+    return next;
+  });
   const opsRef = useRef<HTMLDivElement | null>(null);
   // 開いたとき、メニューの下のほうで3つ目が隠れないように、見える所まで動かす
   useEffect(() => {
-    if (opsHover || opsPinned) opsRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
-  }, [opsHover, opsPinned]);
+    if (opsHover || navOpen.includes('ops')) opsRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [opsHover, navOpen]);
   // デザイン（元の色・金・黒・加賀五彩）。全ページ共通。この端末に覚えておく
   const [theme, setTheme] = useTheme();
   // こどもモード（小学生向けのかわいい見た目）。色のテーマとは別のスイッチで、こどもモードでも色を選べる
@@ -108,19 +122,15 @@ export default function AppLayout() {
     : location.pathname === '/reference-videos' ? '教材'
     : navItems.find((item) => isPathActive(item.path))?.label || '剣道AIコーチ';
 
-  const opsItems = navItems.filter((x) => x.group === 'ops');
   // こどもモードの色分け（にじ色）は、上から何番目かで決める。見出しで包んでも順番がそろうように番号を付ける
   const sideOrder = [
     ...navItems.filter((i) => i.path === '/home').map((i) => i.path),
     ...NAV_SECTIONS.flatMap((sec) => sec.paths.filter((path) => navItems.some((i) => i.path === path))),
-    ...(opsItems.length ? ['#ops', ...opsItems.map((i) => i.path)] : []),
   ];
   const kc = (key: string) => {
     const n = sideOrder.indexOf(key);
     return n < 0 ? {} : { 'data-k7': String((n % 7) + 1), 'data-k5': String((n % 5) + 1) };
   };
-  const opsHere = opsItems.some((x) => isPathActive(x.path));
-  const opsOpen = opsHover || opsPinned || opsHere;
   // 左のメニューの1項目（運営データ管理の中の3つは別に描く）
   const renderNavItem = (item: (typeof NAV_ITEMS)[number]) => {
     const Icon = item.icon;
@@ -202,47 +212,34 @@ export default function AppLayout() {
       {/* 左サイドバー — 常に表示。スマホはアイコンのみの細い列、PCはラベル付きの幅広 */}
       <aside className="app-side fixed left-0 top-14 bottom-0 z-40 hidden md:flex w-60 flex-col overflow-y-auto overscroll-contain px-3 pt-4 pb-4 bg-[#2b2926]/95 backdrop-blur-md border-r border-black/30 shadow-lg shadow-black/20">
         <nav className="flex-1">
-          {/* ホームは見出しなしで一番上。そのあとは目的ごとの見出しで分ける */}
+          {/* ホームはいつも出す。そのあとは見出しごとに折りたためる（今いるページの見出しは開いておく） */}
           {navItems.filter((i) => i.path === '/home').map(renderNavItem)}
           {NAV_SECTIONS.map((sec) => {
             const items = sec.paths.flatMap((path) => navItems.filter((i) => i.path === path));
             if (!items.length) return null;
+            const here = items.some((i) => isPathActive(i.path));
+            const open = navOpen.includes(sec.key) || here || (sec.key === 'ops' && opsHover);
+            const isOps = sec.key === 'ops';
             return (
-              <section key={sec.label} aria-label={sec.label} className="mt-4">
-                <h2 className="app-side-head mb-1.5 px-1 text-[13px] font-bold tracking-wide text-[#d9b46a]">{kids ? sec.kid : sec.label}</h2>
-                <div className="space-y-2">{items.map(renderNavItem)}</div>
+              <section key={sec.key} aria-label={sec.label} data-testid={`nav-sec-${sec.key}`} ref={isOps ? opsRef : undefined}
+                className={isOps ? 'mt-5 border-t border-white/10 pt-3' : 'mt-3'}
+                {...(isOps ? {
+                  onMouseEnter: () => setOpsHover(true), onMouseLeave: () => setOpsHover(false),
+                  onFocus: () => setOpsHover(true),
+                  onBlur: (e: React.FocusEvent<HTMLElement>) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpsHover(false); },
+                } : {})}>
+                <h2 className="m-0">
+                  <button type="button" onClick={() => toggleNav(sec.key)} aria-expanded={open} aria-controls={`nav-sec-list-${sec.key}`}
+                    className="app-side-head flex min-h-9 w-full items-center gap-1.5 rounded-md px-1 text-left text-[13px] font-bold tracking-wide text-[#d9b46a] hover:bg-white/5">
+                    {open ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
+                    {isOps && <Settings className="h-4 w-4 shrink-0" />}
+                    <span>{kids ? sec.kid : sec.label}</span>
+                  </button>
+                </h2>
+                <div id={`nav-sec-list-${sec.key}`} hidden={!open} className="mt-1 space-y-2">{items.map(renderNavItem)}</div>
               </section>
             );
           })}
-          {opsItems.length > 0 && (
-            <div key="ops" ref={opsRef} data-testid="nav-ops" className="mt-6"
-              onMouseEnter={() => setOpsHover(true)} onMouseLeave={() => setOpsHover(false)}
-              onFocus={() => setOpsHover(true)}
-              onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpsHover(false); }}>
-              <button type="button" {...kc('#ops')} onClick={() => setOpsPinned((v) => !v)} aria-expanded={opsOpen} aria-controls="nav-ops-list"
-                title={kids ? OPS_GROUP.kid : OPS_GROUP.label}
-                className={`app-nav ${opsHere ? 'is-active' : ''} flex w-full items-center justify-center md:justify-start gap-3 min-h-11 md:py-1.5 rounded-lg px-0 md:px-3 text-sm font-semibold border shadow-sm transition-all
-                  ${opsHere ? 'bg-brand-600 border-brand-500 text-white shadow-black/20' : 'bg-white/10 border-white/10 text-stone-100 hover:bg-white/20 hover:border-brand-400/60 hover:text-white hover:shadow'}`}>
-                <Settings className="h-5 w-5 shrink-0" />
-                <span className="hidden md:inline whitespace-nowrap">{kids ? OPS_GROUP.kid : OPS_GROUP.label}</span>
-                <ChevronDown className={`ml-auto hidden h-4 w-4 shrink-0 transition-transform md:block ${opsOpen ? 'rotate-180' : ''}`} />
-              </button>
-              <div id="nav-ops-list" hidden={!opsOpen} className="mt-1.5 space-y-1.5 border-l border-white/15 pl-3">
-                {opsItems.map((sub) => {
-                  const SubIcon = sub.icon;
-                  const on = location.pathname === sub.path;
-                  return (
-                    <Link key={sub.path} to={sub.path} {...kc(sub.path)} title={kids ? sub.kid : sub.label}
-                      className={`app-nav ${on ? 'is-active' : ''} flex items-center gap-2.5 min-h-10 rounded-lg px-3 py-1 text-[13px] font-semibold border transition-all
-                        ${on ? 'bg-brand-600 border-brand-500 text-white' : 'bg-white/5 border-white/10 text-stone-200 hover:bg-white/20 hover:text-white'}`}>
-                      <SubIcon className="h-4 w-4 shrink-0" />
-                      <span className="whitespace-nowrap">{kids ? sub.kid : sub.label}</span>
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </nav>
       </aside>
 
