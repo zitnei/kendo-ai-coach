@@ -474,6 +474,17 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     if (e.added) void saveMarks(part === 'none' ? removeAdded(marks, e.id) : setAddedPart(marks, e.id, part));
     else void saveMarks(setMark(marks, { t: e.t, player: e.autoPlayer ?? e.player }, part));
   };
+  // 一覧の「消す」ボタン。打突でない候補を一覧から外す（相打ちは、消した選手の分だけ外す）。すぐ元に戻せる
+  const [undoDel, setUndoDel] = useState<{ prev: StrikeMarks; label: string } | null>(null);
+  const deleteStrike = (e: MarkedStrike) => {
+    const key = { t: e.t, player: e.autoPlayer ?? e.player };
+    const both = !e.added && marks.marks.some((x) => x.both && x.player === key.player && Math.abs(x.t - key.t) <= 0.25);
+    const next = e.added ? removeAdded(marks, e.id) : both ? setStrikeWho(marks, key, (1 - e.player) as 0 | 1) : setMark(marks, key, 'none');
+    setUndoDel({ prev: marks, label: `${fmtTime(e.t)} の${e.name}` });
+    if (openId === e.id) setOpenId(null);
+    if (confirmId === e.id) showConfirm(null);
+    void saveMarks(next);
+  };
   // 打った選手を入れ替える（音だけでは、どちらが打ったかは分からないため）
   const swapPlayer = (e: MarkedStrike) => {
     if (e.added) return;
@@ -1414,13 +1425,20 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
           )}
           <p className="flex gap-1 text-[11px] leading-snug text-stone-500"><Info className="mt-0.5 h-3 w-3 shrink-0" />{DISCLAIMER}</p>
 
+          {undoDel && (
+            <p className="flex items-center gap-2 rounded-lg bg-stone-100 px-2.5 py-1.5 text-xs text-stone-700" data-testid="undo-delete">
+              <span className="min-w-0 flex-1 truncate">{undoDel.label} を消しました</span>
+              <button onClick={() => { void saveMarks(undoDel.prev); setUndoDel(null); }} className="flex h-8 shrink-0 items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 font-bold text-stone-700"><Undo2 className="h-3.5 w-3.5" />元に戻す</button>
+            </p>
+          )}
           <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto max-h-[50vh] lg:max-h-none pr-0.5">
             {!filtered.length && <li className="py-6 text-center text-xs text-stone-400">{events.length ? 'この条件の出来事はありません' : '打突は見つかりませんでした'}</li>}
             {filtered.map((e) => {
               const active = activeId === e.id, open = openId === e.id;
               return (
                 <li key={e.id} className={`rounded-xl border ${active ? 'border-brand-400 bg-brand-50' : 'border-stone-100 bg-white'}`}>
-                  <button onClick={() => jump(e)} className="flex w-full items-center gap-2 px-2.5 py-2 text-left">
+                  <div className="flex items-center">
+                  <button onClick={() => jump(e)} className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left">
                     <span className="w-14 shrink-0 font-mono text-xs tabular-nums text-stone-500">{fmtTime(e.t)}</span>
                     {e.kind === 'strike' ? (
                       <>
@@ -1445,6 +1463,11 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                     )}
                     {loop?.id === e.id && <Repeat className="h-3.5 w-3.5 shrink-0 text-amber-600" />}
                   </button>
+                  {e.kind === 'strike' && (
+                    <button onClick={() => deleteStrike(e as MarkedStrike)} aria-label={`${fmtTime(e.t)} の${e.name}を消す`} title="この打突を一覧から消す（打っていない）" data-testid="delete-strike"
+                      className="mr-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-stone-400 hover:bg-red-50 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
+                  )}
+                  </div>
                   {open && (
                     <div className="space-y-1.5 border-t border-stone-100 px-2.5 py-2 text-[11px] leading-relaxed text-stone-600">
                       {e.kind === 'strike' ? (
