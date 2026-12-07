@@ -3,12 +3,17 @@ import type { PickMode } from '@/lib/playerPick';
 
 // 分析する選手の選び方。動画の下に出す。
 // 自分だけ（基本）／二人とも（相手の同意を押したときだけ）。
-export default function PlayerPickPanel({ mode, consent, onMode, onConsent, disabled = false }: {
+// 同意を押すと、分析する2人を選ぶ画面（PlayerTapPickDialog）を開く（onPickOpen）。
+export default function PlayerPickPanel({ mode, consent, onMode, onConsent, disabled = false, pickedCount = 0, onPickOpen }: {
   mode: PickMode;
   consent: boolean;
   onMode: (m: PickMode) => void;
   onConsent: (v: boolean) => void;
   disabled?: boolean;
+  /** この動画で選んである選手の数 */
+  pickedCount?: number;
+  /** 分析する2人を選ぶ画面を開く */
+  onPickOpen?: () => void;
 }) {
   const both = mode === 'both';
   const tab = (m: PickMode, text: string) => (
@@ -35,7 +40,7 @@ export default function PlayerPickPanel({ mode, consent, onMode, onConsent, disa
           <button
             type="button"
             disabled={disabled}
-            onClick={() => onConsent(true)}
+            onClick={() => { onConsent(true); onPickOpen?.(); }}
             className="min-h-11 w-full rounded-lg border border-[#b8913a] bg-white px-3 text-sm font-bold text-[#76591f]"
           >
             相手の同意をもらいました
@@ -43,9 +48,26 @@ export default function PlayerPickPanel({ mode, consent, onMode, onConsent, disa
         </div>
       )}
       {both && consent && (
-        <p className="text-sm text-stone-600">
-          相手の同意あり。二人とも分析します。<button type="button" disabled={disabled} onClick={() => onConsent(false)} className="min-h-11 text-[#76591f] underline">取り消す</button>
-        </p>
+        <div className="space-y-2">
+          <p className="text-sm text-stone-600">
+            相手の同意あり。二人とも分析します。<button type="button" disabled={disabled} onClick={() => onConsent(false)} className="min-h-11 text-[#76591f] underline">取り消す</button>
+          </p>
+          {pickedCount >= 2 ? (
+            <p className="text-sm text-stone-700">
+              <b>2人を選びました。</b>この2人だけに骨格を出します。
+              <button type="button" disabled={disabled} onClick={onPickOpen} className="ml-1 min-h-11 text-[#76591f] underline">選び直す</button>
+            </p>
+          ) : (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={onPickOpen}
+              className="min-h-11 w-full rounded-lg bg-[#1b2d4f] px-3 text-sm font-bold text-white"
+            >
+              分析する2人を選ぶ
+            </button>
+          )}
+        </div>
       )}
       {!(both && consent) && (
         <p className="text-sm leading-relaxed text-stone-600">

@@ -7,6 +7,14 @@ export default function VideoPlayer({ videoUrl, label, onTimeUpdate, skeletonOve
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  // 動画そのものの縦横比（幅÷高さ）。枠（16:9）と違うと上下か左右に黒い帯が出るので、
+  // タップの位置と印は、帯を除いた「映像の中」の割合に直す（縦長の動画でも選手に正しく当たるように）
+  const [videoAspect, setVideoAspect] = useState(0);
+  const BOX = 16 / 9;
+  // 枠の中で映像が占める範囲（枠に対する割合）
+  const content = !videoAspect ? { x: 0, y: 0, w: 1, h: 1 }
+    : videoAspect > BOX ? { x: 0, y: (1 - BOX / videoAspect) / 2, w: 1, h: BOX / videoAspect }
+    : { x: (1 - videoAspect / BOX) / 2, y: 0, w: videoAspect / BOX, h: 1 };
 
   const togglePlay = () => {
     if (!videoRef.current) return;
@@ -32,7 +40,11 @@ export default function VideoPlayer({ videoUrl, label, onTimeUpdate, skeletonOve
       setCurrentTime(video.currentTime);
       if (onTimeUpdate) onTimeUpdate(video.currentTime);
     };
-    const handleLoaded = () => setDuration(video.duration);
+    const handleLoaded = () => {
+      setDuration(video.duration);
+      if (video.videoWidth && video.videoHeight) setVideoAspect(video.videoWidth / video.videoHeight);
+    };
+    if (video.readyState >= 1) handleLoaded();
     const handleEnded = () => setPlaying(false);
     video.addEventListener('timeupdate', handleTime);
     video.addEventListener('loadedmetadata', handleLoaded);
@@ -61,8 +73,9 @@ export default function VideoPlayer({ videoUrl, label, onTimeUpdate, skeletonOve
               // 再生中はタップ選択もマーカー表示もしない（選手が動いてズレるため）
               if (!onPick || playing) return;
               const rect = e.currentTarget.getBoundingClientRect();
-              const x = (e.clientX - rect.left) / rect.width;
-              const y = (e.clientY - rect.top) / rect.height;
+              const x = ((e.clientX - rect.left) / rect.width - content.x) / content.w;
+              const y = ((e.clientY - rect.top) / rect.height - content.y) / content.h;
+              if (x < 0 || x > 1 || y < 0 || y > 1) return;   // 黒い帯を押したときは何もしない
               onPick({ x, y });
             }}
           >
@@ -70,7 +83,7 @@ export default function VideoPlayer({ videoUrl, label, onTimeUpdate, skeletonOve
               <div
                 key={i}
                 className="absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full border-2 border-white bg-brand-500 text-white text-xs font-bold flex items-center justify-center shadow-lg"
-                style={{ left: `${m.x * 100}%`, top: `${m.y * 100}%` }}
+                style={{ left: `${(content.x + m.x * content.w) * 100}%`, top: `${(content.y + m.y * content.h) * 100}%` }}
               >
                 {i + 1}
               </div>
