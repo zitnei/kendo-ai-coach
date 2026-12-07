@@ -86,9 +86,12 @@ function swapFrame(f: Frame) {
   (f as any).edited = true;
 }
 
-function drawPose(ctx: CanvasRenderingContext2D, pose: Pose, r: Rect, color: string, big: boolean) {
+/** est=true は「推定」（前後のコマからつないだ骨格。実際にそのコマで取れた骨格ではない）。点線・うすめに描いて見分けられるようにする */
+function drawPose(ctx: CanvasRenderingContext2D, pose: Pose, r: Rect, color: string, big: boolean, est = false) {
   const P = (j: any) => [r.x + j.x * r.w, r.y + j.y * r.h];
+  ctx.save();
   ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = big ? 3 : 2;
+  if (est) { ctx.setLineDash([5, 4]); ctx.globalAlpha = 0.75; }
   for (const [a, b] of CONNECTIONS) {
     const s = pose[a], e = pose[b];
     if (s && e && (s.visibility ?? 1) > 0.3 && (e.visibility ?? 1) > 0.3) {
@@ -103,6 +106,7 @@ function drawPose(ctx: CanvasRenderingContext2D, pose: Pose, r: Rect, color: str
     ctx.beginPath(); ctx.arc(x, y, big ? 7 : 4, 0, Math.PI * 2); ctx.fill();
     if (big) { ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.strokeStyle = color; ctx.lineWidth = 3; }
   }
+  ctx.restore();
 }
 
 function drawShinai(ctx: CanvasRenderingContext2D, s: any, r: Rect, color: string) {
@@ -397,7 +401,9 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
     // 相手が「位置だけ」（自分だけ選んだとき）なら描かない
     const dp = drawn?.[Math.min(frameIdx, shown.length - 1)];
-    // 直していないときは、assignTracks で選んだ骨格（別の選手へ移ったコマは消すか入れ替える／一瞬ならつなぐ）を描く
+    // 直していないときは、assignTracks で選んだ骨格（一瞬だけ別の選手へ飛んだコマは消して、前後をつなぐ）を描く。
+    // 推定の骨格（サーバーが前後からつないだ interpolated、表示でつないだ estimated）は点線にする
+    const isEst = (p: any, k: number) => !editing && (!!p?.estimated || (p === posesOf(f)[k] && (f as any)?.status?.[k] === 'interpolated'));
     // 直す前の骨格を白い点線で重ねる（比べる）
     const cmpBase = compare ? (editing ? orig ?? frames : orig) : null;
     if (cmpBase) posesOf(cmpBase[Math.min(frameIdx, cmpBase.length - 1)]).forEach((p: any) => { if (p && !p.position_only) drawPoseFine(ctx, p, r, '#ffffff', null, true); });
@@ -407,7 +413,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
       if (ghost && fi > 0) { const g: any = posesOf(shown[fi - 1])[fineK]; if (g && !g.position_only) drawPoseFine(ctx, g, r, POSE_COLORS[fineK], null, true); }
       posesOf(f).forEach((p: any, k: number) => { if (p && !p.position_only) drawPoseFine(ctx, p, r, POSE_COLORS[k], k !== fineK ? null : whole ? '*' : sel?.k === k ? sel.joint : null); });
     } else
-    (dp ?? posesOf(f)).forEach((p: any, k: number) => { if (p && !p.position_only) drawPose(ctx, p, r, POSE_COLORS[k], editing); });
+    (dp ?? posesOf(f)).forEach((p: any, k: number) => { if (p && !p.position_only) drawPose(ctx, p, r, POSE_COLORS[k], editing, isEst(p, k)); });
     if (!editing && Array.isArray((f as any)?.shinai)) (f as any).shinai.forEach((s: any, k: number) => s && (!dp || dp[k % 2] === posesOf(f)[k % 2]) && drawShinai(ctx, s, r, POSE_COLORS[k % 2]));
     if (editing) {
       // 番号を腰の上に出す（どちらが①か分かるように）
@@ -1029,7 +1035,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
               !editing ? (
                 <>
                   <label className="flex items-center gap-1 text-xs text-stone-600">
-                    <input type="checkbox" checked={showSkel} onChange={(e) => setShowSkel(e.target.checked)} /> 骨格を表示
+                    <input type="checkbox" checked={showSkel} onChange={(e) => setShowSkel(e.target.checked)} /> 骨格を表示<span className="text-[11px] text-stone-500">（点線＝前後からつないだ推定）</span>
                   </label>
                   <label className="flex items-center gap-1 text-xs text-stone-600" title="面・小手・胴・突きの的、打つ人と相手、候補ごとの点、部位不明の理由を出します">
                     <input type="checkbox" checked={debug} onChange={(e) => setDebug(e.target.checked)} /> 部位の判定を見る

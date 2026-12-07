@@ -8,9 +8,19 @@
 // （正解のある6本で①②の向きが 84.9%→70.4%）。ここでは表示だけを決める:
 // 人ごとに「最後に信用できた腰の位置（基準）」を持ち、各コマで、どのデータを①②として描くかを選ぶ。
 //  - 自分の基準から、経過時間に見合う距離にいる骨格はそのまま描く（ゆっくりしたすれ違いはこれで続く）
-//  - 相手の基準のほうがはっきり近い骨格は、その人としては描かない
-//  - 二人とも取った分析で、1コマで相手の基準へ飛んだ骨格は、相手の骨格として描く（入れ替わりの直し）。
-//    「自分だけ」の分析（②が腰の位置だけ）では入れ替えない（同意のない相手の骨格を出さない）
+//  - 相手の基準のほうがはっきり近い骨格は、一瞬（trustGapSec 秒まで）だけ描かない。それより長く続くなら、
+//    選手が本当に左右を入れ替わった（打って抜けた・つば競りのあと）とみて、サーバーの骨格をそのまま描く。
+//    サーバーは見た目で選手を見分けているので、時間がたったあとは位置よりサーバーのほうが当たる。
+//    ただし、相手のデータと同じ人に重なっている骨格と、補間の骨格は描かない
+//  - 位置だけを見て①②を入れ替えて描くことは、ふだんはしない（swap: true のときだけ）
+//
+// 2026-12-07 正解のある6本（選手の枠582件）で測った。前の作り（基準が古くなっても相手側の骨格を隠し続け、
+// 位置で入れ替えて描く）は、選手が左右を入れ替わるたびに骨格を隠したまま戻らなくなっていた
+// （1本で②を130秒間 隠し続けた例）:
+//   サーバーの骨格そのまま      正しい選手に 71.5%・相手に 16.5%・別の人に 2.2%・出ていない  9.8%
+//   前の作り                    正しい選手に 41.4%・相手に 21.1%・別の人に 1.5%・出ていない 35.9%
+//   今の作り                    正しい選手に 71.5%・相手に 12.9%・別の人に 1.9%・出ていない 13.7%
+// 測り方: node scripts/apply_guard_display.mjs → py backend/tools/score_display_stages.py
 //  - 遠くへ飛んだ骨格でも、同じ所で holdSec 秒続き、相手の基準にも近くなければ受け入れ直す（カメラの切り替え）
 //  - 補間の骨格は、基準の近く（1コマで動ける距離）にあるときだけ描き、基準は動かさない
 import type { Frame } from './types';
@@ -31,13 +41,19 @@ export interface GuardOptions {
   margin?: number;
   /** 入れ替えて描いてよいのは、その人の基準がこの秒数以内に見えているときだけ */
   swapMaxAgeSec?: number;
+  /** 2つのデータが同じ人に乗っているとみなす腰の距離 */
+  dupDist?: number;
+  /** 自分の基準がこの秒数より古いときは、相手の基準に近くてもサーバーの骨格をそのまま信じる（0=ずっと隠す） */
+  trustGapSec?: number;
+  /** true で、1コマで相手の基準へ飛んだ骨格を相手の骨格として描く（正解6本では直した14件・壊した56件なので、ふだんは使わない） */
+  swap?: boolean;
 }
 
 /** 各コマで ①・② として描くデータの番号（0=poses[0], 1=poses[1], null=描かない） */
 export type Assign = [0 | 1 | null, 0 | 1 | null];
 
 export function assignTracks(frames: Frame[] | null | undefined, opt: GuardOptions = {}): Assign[] {
-  const { stepPerFrame = 0.12, speed = 0.8, holdSec = 0.6, margin = 0.02, swapMaxAgeSec = 1.5 } = opt;
+  const { stepPerFrame = 0.12, speed = 0.8, holdSec = 0.6, margin = 0.02, swapMaxAgeSec = 1.5, dupDist = 0.06, trustGapSec = 0.25, swap = false } = opt;
   if (!Array.isArray(frames)) return [];
   const n = frames.length;
   // 「自分だけ」の分析（②が腰の位置だけ）かどうか
@@ -72,16 +88,21 @@ export function assignTracks(frames: Frame[] | null | undefined, opt: GuardOptio
       if (!cj) return null;
       const a = anchor[k]?.c, oa = anchor[1 - k]?.c;
       if (j !== k) {
-        // 入れ替え: 二人とも取った分析で、その人の基準が新しく、補間でない骨格だけ
+        // 入れ替え（swap: true のときだけ）: 二人とも取った分析で、その人の基準が新しく、補間でない骨格だけ
         // （もう一人が長く見えていなくても、その人の続きとして描ける）
-        if (selfOnly || interp[j] || !a) return null;
+        if (!swap || selfOnly || interp[j] || !a) return null;
         if (t - anchor[k]!.t > swapMaxAgeSec) return null;
         const d = dist(cj, a);
         return d <= lim(k) && (!oa || d + margin < dist(cj, oa)) ? d : null;
       }
       if (!a) return !interp[j] && !(oa && dist(cj, oa) < 0.06) ? 0 : null;
       const d = dist(cj, a);
-      if (oa && dist(cj, oa) + margin < d) return null;          // 相手に乗っている
+      if (oa && dist(cj, oa) + margin < d) {                       // 相手の基準のほうが近い
+        const co = c[1 - k];
+        const dup = !!co && dist(cj, co) < dupDist;                 // 相手のデータと同じ人に乗っている
+        const stale = trustGapSec > 0 && t - anchor[k]!.t > trustGapSec;
+        return stale && !interp[j] && !dup ? d : null;
+      }
       if (interp[j]) return d <= stepPerFrame ? d : null;          // 補間は基準の近くだけ
       if (d <= lim(k)) return d;
       return held[k] ? d : null;                                   // カメラの切り替えなど
@@ -122,7 +143,7 @@ export function guardTracks(frames: Frame[] | null | undefined, opt: GuardOption
  * 画面に描く①②の骨格。assignTracks で選んだデータを描き、描けないコマのうち短い抜け（maxGapSec 秒まで）で、
  * 前後の描けるコマが同じ人として続いている（間の時間に見合う距離しか離れていない）ときだけ、
  * 前後の骨格を時間でつないで出す。サーバーが一瞬だけ相手を①として出したコマで、骨格が消えないようにするため。
- * 長い抜けは、その人の骨格がデータに無いので出さない。
+ * 長い抜けは、その人の骨格がデータに無いので出さない。つないだ骨格には estimated: true を付ける（実測ではない）。
  */
 export function displayPoses(
   frames: Frame[] | null | undefined,
@@ -153,6 +174,7 @@ export function displayPoses(
               Q[key] = { ...pa, x: pa.x + (pb.x - pa.x) * w, y: pa.y + (pb.y - pa.y) * w, visibility: Math.min(pa.visibility ?? 1, pb.visibility ?? 1) };
             } else if (typeof pa === 'boolean') Q[key] = pa;
           }
+          Q.estimated = true;   // 画面で実測の骨格と見分ける（点線で描く）
           out[m][k] = Q;
         }
       }
