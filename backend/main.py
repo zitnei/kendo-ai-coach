@@ -56,6 +56,7 @@ import shinai_detect
 import scene_cuts
 import strike_sound
 import player_reid
+import player_select
 import llm_comment
 import chat_ai
 
@@ -137,6 +138,10 @@ MAX_SECONDS_DEFAULT = float(os.environ.get("MAX_SECONDS_DEFAULT", "300"))
 # 顔の肌色率がこの値を超えたら「素顔（面を着けていない＝審判・観客の疑い）」とみなす。
 # 【重要】これは除外条件ではなく“診断・順位付け用のスコア”。ここで人物を捨ててはいけない。
 BARE_FACE_THR = float(os.environ.get("BARE_FACE_THR", "0.15"))
+
+# 自動で対戦選手を選ぶ仕組み。select = player_select.py（2人組として動画全体で選ぶ。2026-12〜の既定）、
+# reid = 今までの順（見た目を覚えて追う仕組み → 今までの追跡）。うまくいかない動画が出たら reid に戻せる
+SELECT_MODE = os.environ.get("KENDO_SELECT", "select").strip().lower()
 
 
 def _cuda_available() -> bool:
@@ -243,6 +248,25 @@ COCO_MAP = {
     13: "left_knee", 14: "right_knee",
     15: "left_ankle", 16: "right_ankle",
 }
+
+
+def detect_people(det_model, frame):
+    """人物検出。枠と検出の信頼度を返す（信頼度が取れない形のモデルなら None）。
+
+    rtmlib の YOLOX は枠だけを返して信頼度を捨てるので、同じ前処理・推論・後処理をここで行い、
+    信頼度も残す（ログと、対戦選手の選択の手がかりに使う）。足切りは rtmlib と同じ（NMS入りのONNXは 0.3 超）
+    なので、候補になる人は今までと変わらない。うまくいかなければ今までどおりの呼び出しに戻す。"""
+    try:
+        img, ratio = det_model.preprocess(frame)
+        out = det_model.inference(img)[0]
+        if out.shape[-1] == 5:        # NMS 入りの ONNX（YOLOX-m humanart）: [x1, y1, x2, y2, 信頼度]
+            boxes = out[0, :, :4] / ratio
+            scores = out[0, :, 4]
+            keep = scores > 0.3
+            return boxes[keep], scores[keep]
+        return det_model.postprocess(out, ratio), None
+    except Exception:
+        return det_model(frame), None
 
 
 def kpts_to_joints(kxy, kconf, w, h):
@@ -949,6 +973,81 @@ def recover_missing(video_path, per_frame, assignments, pose_model, fps, max_sec
     return out
 
 
+REPOSE_MAX = 3000           # 選手の枠で骨格を取り直すのは最大この数まで（長い動画で時間がかかりすぎないように）
+REPOSE_MIN_CONF = 0.35      # 取り直した骨格の平均信頼度がこれ未満なら使わない（何も写っていない枠に無理に出した骨格）
+
+
+def repose_players(video_path, targets, det_model, pose_model, fps, max_seconds):
+    """選手が決まった後、骨格が取れなかった・見失ったコマで、選手の枠の中を検出し直して骨格を取る。
+
+    targets: [(コマ, 役, 枠(正規化 xyxy), 理由)]（player_select.build_frames の repose）
+    枠を少し広げて切り抜き、その中で人物を検出し直す。予測した枠と重なる人が見つかればその枠で、
+    見つからなければ予測した枠のまま骨格を推定する。戻り値 [(コマ, 役, 検出dict)]"""
+    if not targets:
+        return []
+    by_frame = {}
+    for f, r, box, _why in targets[:REPOSE_MAX]:
+        by_frame.setdefault(f, []).append((r, box))
+    out = []
+    cap = cv2.VideoCapture(video_path)
+    try:
+        vfps = cap.get(cv2.CAP_PROP_FPS) or 30
+        step = max(1, int(round(vfps / fps)))
+        idx = n = 0
+        while by_frame:
+            ok, frame = cap.read()
+            if not ok or idx / vfps > max_seconds:
+                break
+            if idx % step == 0:
+                items = by_frame.pop(n, None)
+                if items:
+                    H, W = frame.shape[:2]
+                    boxes = []
+                    for r, b in items:
+                        bw, bh = b[2] - b[0], b[3] - b[1]
+                        pad = player_select.REDETECT_PAD
+                        x1, y1 = max(0, int((b[0] - pad * bw) * W)), max(0, int((b[1] - pad * bh) * H))
+                        x2, y2 = min(W, int((b[2] + pad * bw) * W)), min(H, int((b[3] + pad * bh) * H))
+                        best = None
+                        if x2 - x1 > 8 and y2 - y1 > 8:
+                            try:
+                                found, _ = detect_people(det_model, frame[y1:y2, x1:x2])
+                            except Exception:
+                                found = []
+                            want = (b[0] * W, b[1] * H, b[2] * W, b[3] * H)
+                            for fb in found:
+                                cand = (fb[0] + x1, fb[1] + y1, fb[2] + x1, fb[3] + y1)
+                                ov = _box_iou(cand, want)
+                                if ov >= 0.3 and (best is None or ov > best[0]):
+                                    best = (ov, cand)
+                        boxes.append(best[1] if best else (b[0] * W, b[1] * H, b[2] * W, b[3] * H))
+                    arr = np.array(boxes, dtype=np.float32)
+                    kps, scores = pose_batch(pose_model, frame, arr)
+                    for k, (r, _b) in enumerate(items):
+                        conf = _mean(list(scores[k]))
+                        if conf is None or conf < REPOSE_MIN_CONF:
+                            continue
+                        x1, y1, x2, y2 = (float(v) for v in arr[k])
+                        out.append((n, r, {
+                            "joints": kpts_to_joints(kps[k], scores[k], W, H),
+                            "kconf": conf,
+                            "bbox": (x1 / W, y1 / H, x2 / W, y2 / H),
+                        }))
+                n += 1
+            idx += 1
+    finally:
+        cap.release()
+    return out
+
+
+def _box_iou(a, b):
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    u = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / u if u > 0 else 0.0
+
+
 def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progress_cb=None, roi=None,
                    court_corners=None, court_w=COURT_SIZE_DEFAULT, court_h=COURT_SIZE_DEFAULT):
     """動画1本を解析して結果dictを返す（処理の本体・同期）。
@@ -983,6 +1082,10 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         reid_frames = None
         reid_seed = None
         reid_info = None
+        sel_frames = None       # 対戦選手の認識（player_select.py）の結果
+        sel_info = None
+        sel_rows = None
+        sel_error = None
         sampled_times = []  # 元動画上の秒。GT は browser currentTime 秒なので必ず保持する。
         idx = 0
         truncated = False
@@ -1011,7 +1114,7 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                     court_H = build_court_homography(court_corners, w, h, court_w, court_h)
                     horizon_y = floor_horizon_y(court_H, w)
                 # 人物検出(YOLOX) → 検出枠ごとに姿勢推定(RTMPose)。追跡は自前で行う。
-                bboxes = det_model(frame)  # (N,4) xyxy（画素座標）
+                bboxes, det_scores = detect_people(det_model, frame)  # (N,4) xyxy（画素座標）, (N,) or None
                 det = []
                 if len(bboxes) > 0:
                     keypoints, scores = pose_batch(pose_model, frame, bboxes)  # (N,17,2),(N,17)
@@ -1062,9 +1165,16 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                             "skin": skin,                                   # 顔の肌色率。高い=素顔(審判/観客)の疑い
                             "bare": (skin is not None and skin > BARE_FACE_THR),
                             "kconf": _mean(scores[i]),                      # 姿勢推定の平均信頼度
+                            "det_score": (float(det_scores[i]) if det_scores is not None else None),  # 人物検出の信頼度
                             "wrist": wrist,                                 # 手首の平均信頼度
                             "center_dist": ((cx - 0.5) ** 2 + (cy - 0.5) ** 2) ** 0.5,
                         })
+                if det and not reid_on:
+                    try:   # 服の色（①②を見分ける。player_select.py が使う）
+                        for d_, c_ in zip(det, player_reid.color_features(frame, det)):
+                            d_["color"] = c_
+                    except Exception:
+                        pass
                 if reid_on and det:
                     # 体の見た目（全員）と面の確率（3コマに1コマ）。動画を読み直さないよう、ここで計算する
                     _t0 = time.monotonic()
@@ -1127,8 +1237,31 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                 import pickle
                 with open(dump_path, "wb") as f:
                     pickle.dump({"per_frame": per_frame, "max_move": max_move}, f)
-            if reid_on:
-                # まず選手の見た目を覚えて追う仕組み。出発点が見つからない・失敗したときは今までの追跡
+            # 対戦選手の認識（player_select.py）: 人物検出 → 2人組として選ぶ → 動画全体で追い直す → 選手の枠で骨格。
+            # KENDO_SELECT=reid にすると今までの順（見た目を覚えて追う仕組み → 今までの追跡）に戻せる
+            if SELECT_MODE == "select":
+                _t0 = time.monotonic()
+                try:
+                    ps_assign, _, _ = run_tracking(per_frame, max_court_move=max_move)
+                    sel_frames, sel_repose, sel_info, sel_rows = player_select.run(per_frame, ps_assign)
+                    if sel_frames is not None:
+                        # 骨格が取れなかった・見失ったコマは、選手の枠の中で人物を検出し直して骨格を取る
+                        _t1 = time.monotonic()
+                        rec = repose_players(video_path, sel_repose, det_model, pose_model, fps, max_seconds)
+                        sel_info["repose_filled"] = player_select.apply_repose(sel_frames, rec)
+                        sel_info["repose_sec"] = round(time.monotonic() - _t1, 1)
+                    sel_info["log_file"] = player_select.write_log(sel_rows, {
+                        k: sel_info.get(k) for k in ("ok", "pair_tracks", "pair_score", "runner_up", "needs_confirm",
+                                                     "shown", "filled_from_other_ids", "swaps_fixed",
+                                                     "repose_targets", "repose_filled")})
+                except Exception as e:
+                    sel_frames = None
+                    sel_error = f"{type(e).__name__}: {e}"
+                reid_time["select"] = time.monotonic() - _t0
+            if sel_frames is not None:
+                pass
+            elif reid_on:
+                # 見た目を覚えて追う仕組み。出発点が見つからない・失敗したときは今までの追跡
                 _t0 = time.monotonic()
                 try:
                     seed = player_reid.propose_seed(per_frame)
@@ -1140,7 +1273,10 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                     reid_frames = None
                     reid_error = f"{type(e).__name__}: {e}"
                 reid_time["track"] = time.monotonic() - _t0
-            if reid_frames is not None:
+            if sel_frames is not None:
+                frames_out = sel_frames
+                tracking_info = dict(sel_info)
+            elif reid_frames is not None:
                 # 新しい追跡がうまくいったときは、今までの追跡（動画を読み直して姿勢を取り直す重い処理を含む）は動かさない
                 frames_out = reid_frames
                 tracking_info = dict(reid_info)
@@ -1151,7 +1287,7 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                 # かけ直して拾う。鍔迫り合いで2人が1つの枠に融合する場面を埋めるため。
                 recovered = recover_missing(video_path, per_frame, assignments, pose_model,
                                             fps, max_seconds, max_move)
-            if reid_frames is not None:
+            if sel_frames is not None or reid_frames is not None:
                 pass
             elif id_a is not None:
                 frames_out, lock_info = emit_frames(assignments, id_a, id_b,
@@ -1267,12 +1403,19 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         result = {"frames": frames_out, "pose_fps": fps, "truncated": truncated, "diagnostics": diagnostics}
         if reid_error:
             diagnostics["reid_error"] = reid_error
+        if sel_error:
+            diagnostics["select_error"] = sel_error
         diagnostics["timing"] = {"total": round(time.monotonic() - t_start, 1),
                                  **{k: round(v, 1) for k, v in reid_time.items()}}
         # 画面で「この2人で合っていますか？」と確かめ、違えば /retrack で選び直せるようにする
-        if reid_on and not tgts and per_frame:
+        if not tgts and per_frame:
             try:
-                seed_f, chosen = reid_seed if reid_frames is not None else _fallback_seed(per_frame, frames_out)
+                if sel_frames is not None and sel_info.get("seed_frame") is not None:
+                    seed_f, chosen = sel_info["seed_frame"], sel_info["seed"]
+                elif reid_frames is not None:
+                    seed_f, chosen = reid_seed
+                else:
+                    seed_f, chosen = _fallback_seed(per_frame, frames_out)
                 if seed_f is not None:
                     _t0 = time.monotonic()
                     result["reid"] = {
@@ -1281,6 +1424,8 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                         "seed_time": float(sampled_times[seed_f] if seed_f < len(sampled_times) else seed_f / fps),
                         "chosen": [int(c) for c in chosen],
                         "candidates": player_reid.candidates(per_frame[seed_f]),
+                        # 自動の選択に自信が無い（1位と2位の組が近い等）。画面で確かめてもらう
+                        "needs_confirm": bool(sel_info.get("needs_confirm")) if sel_frames is not None else True,
                     }
                     if snd_events:      # 選び直したあとも音の打突を付け直せるように
                         strike_sound.save_events(player_reid.CACHE_DIR, result["reid"]["token"], snd_events)
@@ -1289,6 +1434,9 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                 diagnostics["reid_cache_error"] = f"{type(e).__name__}: {e}"
 
         # debug=1 のときだけ、人物ごとの明細を返す（重いので既定は返さない）。
+        if want_debug and sel_rows is not None:
+            # 全人物の 枠・検出の信頼度・骨格の信頼度・選手らしさ・選ばなかった理由
+            result["selection_log"] = sel_rows
         if want_debug:
             result["debug_frames"] = [
                 {
@@ -1328,7 +1476,7 @@ def _fallback_seed(per_frame, frames_out):
         if None in idx or idx[0] == idx[1]:
             continue
         a, b = per_frame[i][idx[0]], per_frame[i][idx[1]]
-        if a.get("feat") is None or b.get("feat") is None:
+        if player_reid.available() and (a.get("feat") is None or b.get("feat") is None):
             continue
         if ((a["cx"] - b["cx"]) ** 2 + (a["cy"] - b["cy"]) ** 2) ** 0.5 >= player_reid.SEP * max(a["h"], b["h"]):
             return i, idx
@@ -1554,7 +1702,13 @@ def retrack(body: dict = Body(...)):
     try:
         frames_out, info = player_reid.track(per_frame, feats, frame, idx)
     except ValueError as e:
-        return JSONResponse({"error": str(e)}, status_code=400)
+        # 見た目の特徴が無い・例が足りないときは、指定された2人を出発点に player_select.py で追い直す
+        try:
+            frames_out, _, info, _ = player_select.run(per_frame, forced_seed=(frame, idx))
+        except Exception:
+            frames_out = None
+        if frames_out is None:
+            return JSONResponse({"error": str(e)}, status_code=400)
     frames_out, stab_info = stabilize_frames(frames_out, fps)
     for i, fr in enumerate(frames_out):
         fr["source_time_sec"] = float(sampled_times[i] if i < len(sampled_times) else i / fps)

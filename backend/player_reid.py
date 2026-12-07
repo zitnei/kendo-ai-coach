@@ -584,7 +584,10 @@ def save_cache(per_frame, fps, sampled_times):
             c = d.get("color")
             colors.append(c if c is not None else np.zeros(COLOR_DIM, np.float16))
             dets.append({"joints": d["joints"], "cx": d["cx"], "cy": d["cy"], "h": d["h"],
-                         "bbox": list(d["bbox"]), "has": e is not None, "hasc": d.get("color") is not None})
+                         "bbox": list(d["bbox"]), "has": e is not None, "hasc": d.get("color") is not None,
+                         # 見た目の部品が無いときの選び直し（player_select.py）で使う手がかり
+                         "kconf": d.get("kconf"), "skin": d.get("skin"), "torso_v": d.get("torso_v"),
+                         "det_score": d.get("det_score")})
         off.append(off[-1] + len(fr))
     np.savez_compressed(os.path.join(CACHE_DIR, token + ".npz"),
                         feat=np.array(feats, np.float16).reshape(-1, 1024),
@@ -615,7 +618,9 @@ def load_cache(token):
         for k in range(int(off[i]), int(off[i + 1])):
             d = flat[k]
             fr.append({"joints": d["joints"], "cx": d["cx"], "cy": d["cy"], "h": d["h"], "bbox": tuple(d["bbox"]),
-                       "color": color[k] if (color is not None and d.get("hasc")) else None})
+                       "color": color[k] if (color is not None and d.get("hasc")) else None,
+                       "kconf": d.get("kconf") if d.get("kconf") is not None else 0.5, "skin": d.get("skin"),
+                       "torso_v": d.get("torso_v"), "det_score": d.get("det_score")})
             fs.append(feat[k] if d["has"] else None)
         per_frame.append(fr)
         feats.append(fs)
@@ -623,5 +628,7 @@ def load_cache(token):
 
 
 def candidates(dets):
-    """出発点のコマで、画面で選べる人（小さく写る人は除く）"""
-    return [{"idx": j, "bbox": [round(float(v), 4) for v in d["bbox"]]} for j, d in enumerate(dets) if d.get("feat") is not None]
+    """出発点のコマで、画面で選べる人（小さく写る人は除く）。
+    見た目の特徴が無いとき（部品が無いサーバー）は大きさだけで決める（選び直しは player_select.py が行う）"""
+    return [{"idx": j, "bbox": [round(float(v), 4) for v in d["bbox"]]} for j, d in enumerate(dets)
+            if d.get("feat") is not None or d["h"] >= MIN_H]

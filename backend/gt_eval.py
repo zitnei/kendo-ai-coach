@@ -212,6 +212,11 @@ def run_evaluation(video_path: str, labels: dict, mode: str, progress_cb=None, s
     metrics = {}
     if positions:
         metrics["tracking"] = score_tracking(positions, result, start or 0)
+        try:   # 対戦選手認識率・背景人物誤認識率・ID入れ替わり回数・骨格検出率（selection_metrics.py）
+            import selection_metrics
+            metrics["selection"] = selection_metrics.from_positions(positions, result, start or 0)
+        except Exception as e:
+            metrics["selection"] = {"error": str(e)}
     if labels.get("strikes"):
         strike_labels = labels["strikes"]
         if start:
