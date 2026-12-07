@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Play, Pause, ChevronLeft, ChevronRight, Repeat, Pencil, Undo2, Save, X, ArrowLeftRight, Eraser,
   Volume2, Loader2, Flag, RotateCcw, Info, UserPlus, Wand2,
-  SkipForward, Sparkles, CheckCircle2,
+  SkipForward, Sparkles, CheckCircle2, Trash2,
 } from 'lucide-react';
 import { Crosshair, Calculator } from 'lucide-react';
 import type { Analysis, Frame, Pose } from '@/lib/types';
@@ -323,6 +323,25 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
       if (frames) syncStrikeLabels(analysis.id, next, frames, fps);
     } catch { setMarkMsg('印を保存できませんでした。画面には残っていますが、開き直すと消えます。'); }
   };
+  // 印の「元に戻す」: 変える前の印を積んでおく（新しい順に最大30回）
+  const [markUndo, setMarkUndo] = useState<{ marks: StrikeMarks; label: string }[]>([]);
+  const [showRemoved, setShowRemoved] = useState(false);
+  const changeMarks = (next: StrikeMarks, label: string) => {
+    setMarkUndo((u) => [...u.slice(-29), { marks, label }]);
+    void saveMarks(next);
+  };
+  const undoMarks = () => {
+    const last = markUndo[markUndo.length - 1];
+    if (!last) return;
+    setMarkUndo((u) => u.slice(0, -1));
+    void saveMarks(last.marks);
+  };
+  const undoMarksRef = useRef(undoMarks); undoMarksRef.current = undoMarks;
+  // 人が削除した打突候補（「打っていない」の印）。あとから1本ずつ戻せる
+  const removedEvents = useMemo(
+    () => applyMarks(allEvents, marks, fps, true).filter((e) => e.kind === 'strike' && (e as MarkedStrike).userPart === 'none') as MarkedStrike[],
+    [allEvents, marks, fps],
+  );
   const events = useMemo(() => {
     const marked = applyMarks(allEvents, marks, fps);
     // 人が決めた・足した打突は、音のしぼり込みに関係なく残す
@@ -471,14 +490,24 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
 
   // 部位を押して決める。none は「打っていない」（一覧から外す）
   const pickPart = (e: MarkedStrike, part: UserPart | null) => {
-    if (e.added) void saveMarks(part === 'none' ? removeAdded(marks, e.id) : setAddedPart(marks, e.id, part));
-    else void saveMarks(setMark(marks, { t: e.t, player: e.autoPlayer ?? e.player }, part));
+    const label = part === 'none' ? `${fmtTime(e.t)} の候補を削除` : `${fmtTime(e.t)} の部位`;
+    if (e.added) changeMarks(part === 'none' ? removeAdded(marks, e.id) : setAddedPart(marks, e.id, part), label);
+    else changeMarks(setMark(marks, { t: e.t, player: e.autoPlayer ?? e.player }, part), label);
+  };
+  // 打突候補を削除する（「打っていない」と同じ。元に戻す・削除した候補から戻すができる）
+  const removeCand = (e: MarkedStrike) => {
+    if (openId === e.id) setOpenId(null);
+    pickPart(e, 'none');
+  };
+  // 削除した候補を1本戻す
+  const restoreCand = (e: MarkedStrike) => {
+    changeMarks(setMark(marks, { t: e.t, player: e.autoPlayer ?? e.player }, null), `${fmtTime(e.t)} の候補を戻す`);
   };
   // 打った選手を入れ替える（音だけでは、どちらが打ったかは分からないため）
   const swapPlayer = (e: MarkedStrike) => {
     if (e.added) return;
     const auto = e.autoPlayer ?? e.player;
-    void saveMarks(setBy(marks, { t: e.t, player: auto }, (1 - e.player) as 0 | 1));
+    changeMarks(setBy(marks, { t: e.t, player: auto }, (1 - e.player) as 0 | 1), `${fmtTime(e.t)} の打った選手`);
     setOpenId(null);
   };
   // ---- どちらが打ったかを順に確かめる ----
@@ -497,8 +526,8 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     const e = confirmE;
     if (!e) return;
     const key = { t: e.t, player: e.autoPlayer ?? e.player };
-    if (who === 'none') void saveMarks(setMark(marks, key, 'none'));
-    else if (who !== 'skip') void saveMarks(setStrikeWho(marks, key, who));
+    if (who === 'none') changeMarks(setMark(marks, key, 'none'), `${fmtTime(e.t)} の候補を削除`);
+    else if (who !== 'skip') changeMarks(setStrikeWho(marks, key, who), `${fmtTime(e.t)} のどちらが打ったか`);
     showConfirm(nextUnsure(e));
   };
   const answerRef = useRef(answerWho); answerRef.current = answerWho;
@@ -520,7 +549,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   const addHere = (player: 0 | 1) => {
     videoRef.current?.pause();
     const next = addStrike(marks, time, player, null);
-    void saveMarks(next);
+    changeMarks(next, `${fmtTime(time)} に足した打突`);
     setOpenId(next.added[next.added.length - 1].id);
   };
 
@@ -892,6 +921,17 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     else if (e.key === ',') step(-1 / fps);
     else if (e.key === '.') step(1 / fps);
   };
+  // 骨格を直していないときは、Ctrl+Z（⌘Z）で打突候補の印を1つ戻す
+  useEffect(() => {
+    if (editing) return;
+    const h = (ev: KeyboardEvent) => {
+      const t = ev.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key.toLowerCase() === 'z') { ev.preventDefault(); undoMarksRef.current(); }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [editing]);
   useEffect(() => {
     if (!editing) return;
     const h = (e: KeyboardEvent) => keyRef.current(e);
@@ -1315,13 +1355,45 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
           )}
           <p className="flex gap-1 text-[11px] leading-snug text-stone-500"><Info className="mt-0.5 h-3 w-3 shrink-0" />{DISCLAIMER}</p>
 
+          {(markUndo.length > 0 || removedEvents.length > 0) && (
+            <div className="space-y-1.5 rounded-xl border border-stone-200 bg-white p-2 text-xs text-stone-600" data-testid="cand-undo">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button onClick={undoMarks} disabled={!markUndo.length} className="flex h-8 items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 font-bold text-stone-800 disabled:opacity-40">
+                  <Undo2 className="h-3.5 w-3.5" />元に戻す
+                </button>
+                {markUndo.length > 0 && <span className="min-w-0 flex-1 truncate text-[11px] text-stone-500">直前: {markUndo[markUndo.length - 1].label}（Ctrl+Z でも戻せます）</span>}
+                {removedEvents.length > 0 && (
+                  <button onClick={() => setShowRemoved((v) => !v)} className="ml-auto h-8 rounded-lg px-2 text-[11px] text-stone-600 underline">
+                    削除した候補 {removedEvents.length}本を{showRemoved ? '隠す' : '見る'}
+                  </button>
+                )}
+              </div>
+              {showRemoved && removedEvents.length > 0 && (
+                <ul className="max-h-40 space-y-1 overflow-y-auto">
+                  {removedEvents.map((e) => (
+                    <li key={e.id} className="flex items-center gap-2 rounded-lg bg-stone-50 px-2 py-1.5">
+                      <button onClick={() => seek(e.t)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                        <span className="w-14 shrink-0 font-mono tabular-nums text-stone-400">{fmtTime(e.t)}</span>
+                        <span className="truncate text-stone-400 line-through">{PLAYER[e.player]} 打突の候補</span>
+                      </button>
+                      <button onClick={() => restoreCand(e)} className="flex h-7 shrink-0 items-center gap-1 rounded-lg border border-stone-300 bg-white px-2 text-[11px] font-bold text-stone-700">
+                        <RotateCcw className="h-3 w-3" />戻す
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
           <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto max-h-[50vh] lg:max-h-none pr-0.5">
             {!filtered.length && <li className="py-6 text-center text-xs text-stone-400">{events.length ? 'この条件の出来事はありません' : '打突は見つかりませんでした'}</li>}
             {filtered.map((e) => {
               const active = activeId === e.id, open = openId === e.id;
               return (
                 <li key={e.id} className={`rounded-xl border ${active ? 'border-brand-400 bg-brand-50' : 'border-stone-100 bg-white'}`}>
-                  <button onClick={() => jump(e)} className="flex w-full items-center gap-2 px-2.5 py-2 text-left">
+                  <div className="flex items-stretch">
+                  <button onClick={() => jump(e)} className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left">
                     <span className="w-14 shrink-0 font-mono text-xs tabular-nums text-stone-500">{fmtTime(e.t)}</span>
                     {e.kind === 'strike' ? (
                       <>
@@ -1346,6 +1418,13 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                     )}
                     {loop?.id === e.id && <Repeat className="h-3.5 w-3.5 shrink-0 text-amber-600" />}
                   </button>
+                  {e.kind === 'strike' && !(e as MarkedStrike).twin && (
+                    <button onClick={() => removeCand(e as MarkedStrike)} title="この打突候補を削除（あとで元に戻せます）" aria-label={`${fmtTime(e.t)} の打突候補を削除`}
+                      className="flex w-10 shrink-0 items-center justify-center rounded-r-xl text-stone-400 hover:bg-red-50 hover:text-red-600">
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                  </div>
                   {open && (
                     <div className="space-y-1.5 border-t border-stone-100 px-2.5 py-2 text-[11px] leading-relaxed text-stone-600">
                       {e.kind === 'strike' ? (
