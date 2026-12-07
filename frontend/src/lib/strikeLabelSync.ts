@@ -43,11 +43,11 @@ export function labelsFromMarks(marks: StrikeMarks, frames: Frame[], fps: number
   for (const m of marks.marks) {
     if (!m.part) continue;
     const striker = (m.by ?? m.player) as 0 | 1;
-    out.push({ t: m.t, part: m.part, striker, added: false, pose: snippet(frames, fps, m.t, striker) });
+    out.push({ t: m.t, part: m.part, striker, added: false, ...(typeof m.hit === 'boolean' && m.part !== 'none' ? { hit: m.hit } : {}), pose: snippet(frames, fps, m.t, striker) });
   }
   for (const m of marks.added) {
     if (!m.part) continue;
-    out.push({ t: m.t, part: m.part, striker: m.player, added: true, pose: snippet(frames, fps, m.t, m.player) });
+    out.push({ t: m.t, part: m.part, striker: m.player, added: true, ...(typeof m.hit === 'boolean' ? { hit: m.hit } : {}), pose: snippet(frames, fps, m.t, m.player) });
   }
   return out;
 }

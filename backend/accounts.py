@@ -846,6 +846,8 @@ async def put_strike_labels(aid: str, request: Request, user: dict = Depends(cur
             continue
         pose = x.get("pose") if isinstance(x.get("pose"), list) else None
         clean.append({"t": round(t, 2), "part": x["part"], "striker": striker, "added": bool(x.get("added")),
+                      # hit = 人が見た当たり（True）／外れ（False）。決めていなければ入れない
+                      **({"hit": x["hit"]} if isinstance(x.get("hit"), bool) else {}),
                       "pose": pose[:40] if pose else None})
     fps = b.get("fps") if isinstance(b.get("fps"), (int, float)) else 10
     with db() as c:

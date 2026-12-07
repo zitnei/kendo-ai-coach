@@ -39,6 +39,30 @@ ok(c.decided === 2 && c.rejected === 1 && c.added === 1, `数（決めた${c.dec
 ok(m.parseMarks(JSON.parse(JSON.stringify(k))).marks.length === k.marks.length && m.parseMarks(null).marks.length === 0, '保存して読み直せる・壊れていれば空');
 k = m.removeAdded(k, a.id); ok(k.added.length === 0, '足した打突を消せる');
 
+// 当たり／外れ
+{
+  let h = m.emptyMarks();
+  h = m.setHit(h, ev[0], false);
+  let q = m.applyMarks(ev, h);
+  ok(q[0].hit === false && q[0].userPart === undefined && q.length === 4, '部位を決めなくても「外れ」を付けられる（一覧には残る）');
+  h = m.setMark(h, ev[0], 'men'); q = m.applyMarks(ev, h);
+  ok(q[0].hit === false && q[0].userPart === 'men', '部位を決めても「外れ」は残る');
+  h = m.setHit(h, ev[0], true); ok(m.applyMarks(ev, h)[0].hit === true && h.marks.length === 1, '「当たり」に変えられる');
+  h = m.setWho(h, ev[0], 'both'); q = m.applyMarks(ev, h);
+  ok(q.filter((e) => e.t === 3).length === 2 && q.find((e) => e.t === 3 && !e.twin).hit === true && q.find((e) => e.twin).hit === undefined, '相打ちにしても印は残り、もう一方はまだ決めていない');
+  h = m.setHit(h, ev[0], false, true); q = m.applyMarks(ev, h);
+  ok(q.find((e) => e.twin).hit === false && q.find((e) => e.t === 3 && !e.twin).hit === true, '相打ちは選手ごとに当たり／外れを決められる');
+  const c = m.countMarks(h); ok(c.hit === 1 && c.miss === 1, '当たり・外れの数');
+  h = m.setBy(h, ev[0], 1); ok(h.marks[0].hit === true, '打った選手を直しても印は残る');
+  h = m.setHit(h, ev[0], null); ok(m.applyMarks(ev, h).find((e) => e.t === 3 && !e.twin).hit === undefined, 'もう一度押すと取り消し');
+  h = m.setHit(m.emptyMarks(), ev[2], true); h = m.setHit(h, ev[2], null); ok(h.marks.length === 0, '取り消したら印ごと消える');
+  h = m.setHit(m.emptyMarks(), ev[2], true); h = m.setMark(h, ev[2], 'none'); ok(h.marks[0].hit === undefined && !m.applyMarks(ev, h).some((e) => e.t === 8), '「打っていない」にしたら当たりの印は消える');
+  h = m.setHit(h, ev[2], false); ok(m.applyMarks(ev, h).some((e) => e.t === 8 && e.hit === false), '「打っていない」のあとに外れを付けたら一覧に戻る');
+  h = m.addStrike(m.emptyMarks(), 4, 1, 'men'); h = m.setAddedHit(h, h.added[0].id, true);
+  ok(m.applyMarks(ev, h).find((e) => e.added).hit === true, '足した打突にも付けられる');
+  h = m.setAddedHit(h, h.added[0].id, null); ok(!('hit' in h.added[0]), '足した打突の印を取り消せる');
+}
+
 // 音からの候補: 二人が向かい合って立つだけ（骨格の動きでは打突0本）でも、音のコマを渡せば候補になる
 const J = (x, y) => ({ x, y, visibility: 1 });
 const P = (x) => ({ nose: J(x, 0.3), left_shoulder: J(x + 0.03, 0.38), right_shoulder: J(x - 0.03, 0.38), left_hip: J(x + 0.02, 0.58), right_hip: J(x - 0.02, 0.58), left_wrist: J(x + 0.05, 0.45), right_wrist: J(x + 0.06, 0.44) });

@@ -14,7 +14,7 @@ import type { Analysis, Frame, Pose } from '@/lib/types';
 import { analyzeMatch, type MatchAnalysis } from '@/lib/matchAnalysis';
 import { soundStrikeFrames, SOUND_STRIKE_RISE_DB } from '@/lib/soundStrikes';
 import { soundEventThresholds } from '@/lib/strikeScore';
-import { applyMarks, parseMarks, setBy, setMark, setWho as setStrikeWho, addStrike, setAddedPart, removeAdded, countMarks, type StrikeMarks, type MarkedStrike, type UserPart } from '@/lib/strikeMarks';
+import { applyMarks, parseMarks, setBy, setMark, setWho as setStrikeWho, addStrike, setAddedPart, setHit, setAddedHit, removeAdded, countMarks, type StrikeMarks, type MarkedStrike, type UserPart } from '@/lib/strikeMarks';
 import { updateAnalysis } from '@/lib/store';
 import { syncStrikeLabels } from '@/lib/strikeLabelSync';
 import { targetZones, PARTS, PART_JP, type Part } from '@/lib/strikePart';
@@ -473,6 +473,11 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   const pickPart = (e: MarkedStrike, part: UserPart | null) => {
     if (e.added) void saveMarks(part === 'none' ? removeAdded(marks, e.id) : setAddedPart(marks, e.id, part));
     else void saveMarks(setMark(marks, { t: e.t, player: e.autoPlayer ?? e.player }, part));
+  };
+  // 当たり／外れを押して決める（外れ＝打ったが当たらなかった・受けられた）。もう一度押すと取り消し
+  const pickHit = (e: MarkedStrike, hit: boolean | null) => {
+    if (e.added) void saveMarks(setAddedHit(marks, e.id, hit));
+    else void saveMarks(setHit(marks, { t: e.t, player: e.autoPlayer ?? e.player }, hit, !!e.twin));
   };
   // 一覧の「消す」ボタン。打突でない候補を一覧から外す（相打ちは、消した選手の分だけ外す）。すぐ元に戻せる
   const [undoDel, setUndoDel] = useState<{ prev: StrikeMarks; label: string } | null>(null);
@@ -1369,8 +1374,8 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
               {[0, 1].map((k) => (
                 <button key={k} onClick={() => addHere(k as 0 | 1)} className="h-8 rounded-lg border border-stone-300 bg-white px-2.5 font-medium" style={{ color: TEXT_COLORS[k] }}>{PLAYER[k]}が打った</button>
               ))}
-              {(markCount.decided > 0 || markCount.rejected > 0 || markCount.added > 0) && (
-                <span className="text-stone-500">人が決めた部位 {markCount.decided}・外した {markCount.rejected}・足した {markCount.added}</span>
+              {(markCount.decided > 0 || markCount.rejected > 0 || markCount.added > 0 || markCount.hit + markCount.miss > 0) && (
+                <span className="text-stone-500">人が決めた部位 {markCount.decided}・外した {markCount.rejected}・足した {markCount.added}{markCount.hit + markCount.miss > 0 ? `・当たり ${markCount.hit}・外れ ${markCount.miss}` : ''}</span>
               )}
             </div>
           )}
@@ -1446,7 +1451,12 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                           ? <span className="shrink-0 rounded bg-amber-100 px-1 text-sm font-bold text-amber-800" title="どちらが打ったか、まだ確かめていません">？</span>
                           : <span className="shrink-0 text-sm font-bold" style={{ color: TEXT_COLORS[e.player] }}>{PLAYER[e.player]}</span>}
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-bold text-stone-900">{e.name}</span>
+                          <span className="flex items-center gap-1.5">
+                            <span className="min-w-0 truncate text-sm font-bold text-stone-900">{e.name}</span>
+                            {(e as MarkedStrike).hit != null && (
+                              <span data-testid="hit-badge" className={`shrink-0 rounded px-1.5 text-[11px] font-bold ${(e as MarkedStrike).hit ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-200 text-stone-700'}`}>{(e as MarkedStrike).hit ? '当たり' : '外れ'}</span>
+                            )}
+                          </span>
                           <span className="block truncate text-[11px] text-stone-500">{CAT_LABEL[e.cat]}{e.chance ? `・${CHANCE_LABEL[e.chance] || e.chance}` : ''}{e.checks.stop === 'ok' ? '・打った後に止まった' : ''}</span>
                           {needSide(e) && <span className="block text-[11px] text-amber-800">どちらが打ったか未確認（見当は{PLAYER[e.player]}）</span>}
                           {e.doubt && <span className="block text-[11px] text-red-700">打突でない可能性: {e.doubt}</span>}
@@ -1494,6 +1504,19 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                               {!(e as MarkedStrike).added && <button onClick={() => swapPlayer(e as MarkedStrike)} className="h-9 rounded-lg border border-stone-300 bg-white px-3 text-xs text-stone-600">打ったのは{PLAYER[1 - e.player]}</button>}
                             </div>
                             <p className="text-stone-500">{(e as MarkedStrike).userPart ? '人が決めた部位です（もう一度押すと取り消し）。' : 'まだ決めていません。自動では部位が分かりませんでした。'}{(e as MarkedStrike).added ? ' これは人が足した打突です。' : ''}</p>
+                          </div>
+                          <div className="space-y-1 rounded-lg border border-brand-200 bg-brand-50/60 p-2" data-testid="hit-pick">
+                            <p className="font-semibold text-stone-800">当たりましたか？（見て分かったら押してください）</p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {([[true, '当たり'], [false, '外れ']] as const).map(([v, label]) => {
+                                const on = (e as MarkedStrike).hit === v;
+                                return (
+                                  <button key={label} onClick={() => pickHit(e as MarkedStrike, on ? null : v)} aria-pressed={on}
+                                    className={`h-9 min-w-[64px] rounded-lg border px-3 text-sm font-bold ${on ? (v ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-stone-600 bg-stone-600 text-white') : 'border-stone-300 bg-white text-stone-700'}`}>{label}</button>
+                                );
+                              })}
+                            </div>
+                            <p className="text-stone-500">外れ＝打ったが、当たらなかった・受けられた打ち。竹刀を振っていなければ「打っていない」（消す）です。{(e as MarkedStrike).hit != null ? '人が決めた印です（もう一度押すと取り消し）。' : ''}一本かどうかは審判が決めます。</p>
                           </div>
                           {debug && <PartDebugPanel e={e} />}
                           <p className="font-semibold text-stone-700">審判が見ること（○＝動画で目安あり ×＝目安なし ？＝動画では分からない）</p>
