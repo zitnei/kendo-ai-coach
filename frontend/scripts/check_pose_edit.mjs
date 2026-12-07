@@ -177,5 +177,41 @@ ok(zc.rect.x === 0 && zc.rect.y === 490 - 900 && near(zc.cx, 0.25), '端より�
   ok(m.applyTracked(F, 0, new Map([[1, full(0.6)]])) === null && hand.keyAt === 1, '入れるコマが無ければ null');
 }
 
+// まちがった骨格を消す
+{
+  const F = [0, 1, 2, 3, 4, 5].map((i) => fr(i === 4 ? null : pose(0.3), pose(0.8)));
+  m.editWithSpread(F, 0, 2, m.shiftJoint(F[2].poses[0], 'nose', 0.01, 0), 0);
+  const keep = F[2].poses[0];
+  const e = m.eraseRange(F, 0, 1, 4);
+  ok(e.count === 3 && [1, 2, 3, 4].every((i) => F[i].poses[0] === null && F[i].status[0] === 'undetected') && F[0].poses[0] && F[5].poses[0] && F[2].poses[1], '選んだコマの骨格だけ消す（相手・ほかのコマは残す）');
+  ok(!m.isKeyed(F[2], 0) && F[1].edited && !F[0].edited, '消したコマは「人が直したコマ」の印も外す');
+  ok(m.applyTracked(F, 0, new Map([[2, pose(0.6)]])).count === 1 && F[2].poses[0].nose.x === 0.6, '消したコマには、あとでAIが骨格を入れられる');
+  F[2].poses[0] = null;
+  e.before.forEach((b, n) => { F[e.from + n].poses[0] = b.pose; F[e.from + n].status[0] = b.status; }); m.undoKey(F, e);
+  ok(F[2].poses[0] === keep && m.isKeyed(F[2], 0) && F[4].poses[0] === null && F[1].poses[0], '1つ戻すと、骨格も印も元に戻る');
+  ok(m.eraseRange(F, 0, 4, 4) === null && m.eraseRange(F, 0, 3, 99).count === 2, '消す骨格が無ければ null・最後のコマを越えない');
+}
+
+// 自分で作った骨格から、その選手だけを追う
+{
+  const st = { pos: { x: 0.5, y: 0.5 }, h: 0.4, refH: 0.4, misses: 0 };
+  const c = (x, h = 0.4, y = 0.5) => ({ c: { x, y }, h });
+  ok(m.pickFollow([c(0.8), c(0.52), c(0.45)], st) === 1, 'いちばん近い人を選ぶ');
+  ok(m.pickFollow([c(0.5 + 0.4 * 0.36)], st) === -1 && m.pickFollow([c(0.5 + 0.4 * 0.34)], st) === 0, '体の高さの0.35倍より遠い人は選ばない');
+  ok(m.pickFollow([c(0.5 + 0.4 * 0.5)], { ...st, misses: 5 }) === 0 && m.pickFollow([c(0.5 + 0.4 * 0.65)], { ...st, misses: 30 }) === -1, '見失っている間は少し広げるが、0.6倍まで');
+  ok(m.pickFollow([c(0.5, 0.6)], st) === -1 && m.pickFollow([c(0.5, 0.27)], st) === -1 && m.pickFollow([c(0.5, 0.5)], st) === 0, '大きさが違いすぎる人は選ばない');
+  ok(m.pickFollow([c(0.5, 0.5)], { ...st, h: 0.5, refH: 0.36 }) === -1, '本来の大きさから外れた人は選ばない（少しずつ大きい人へ乗り移らない）');
+  ok(m.pickFollow([c(0.56)], st, { x: 0.57, y: 0.5 }) === -1 && m.pickFollow([c(0.52)], st, { x: 0.6, y: 0.5 }) === 0, '相手の骨格のほうに近い人は選ばない');
+  ok(m.pickFollow([{ ...c(0.5), s: 0.2 }], { ...st, refS: 0.1 }) === -1 && m.pickFollow([{ ...c(0.5), s: 0.11 }], { ...st, refS: 0.1 }) === 0, '胴の長さが本来から外れた人は選ばない');
+  ok(m.pickFollow([{ ...c(0.5), sim: 0.2 }], st) === -1 && m.pickFollow([{ ...c(0.52), sim: 0.5 }, { ...c(0.53), sim: 0.95 }], st) === 1, '服の色がはっきり違う人は選ばない・近い色の人を先に選ぶ');
+  const soft = (x) => ({ ...c(x), soft: true });
+  ok(m.pickFollow([soft(0.5 + 0.4 * 0.3)], st) === -1 && m.pickFollow([soft(0.5 + 0.4 * 0.2)], st) === 0 && m.pickFollow([c(0.5 + 0.4 * 0.3)], st) === 0, '粗い候補は、すぐ近くだけ選ぶ');
+  ok(m.pickFollow([soft(0.51)], { ...st, misses: 3 }) === -1 && m.pickFollow([c(0.51)], { ...st, misses: 3 }) === 0, '粗い候補では、見失った選手を拾い直さない');
+  let run = st; for (let n = 0; n < 10; n++) run = m.followStep(run, soft(0.5));
+  ok(run.softRun === 10 && m.pickFollow([soft(0.5)], run) === -1 && m.pickFollow([c(0.5)], run) === 0 && m.followStep(run, c(0.5)).softRun === 0, '粗い候補だけで追うのは続けて10コマまで（しっかりした骨格が出たら数え直す）');
+  const s1 = m.followStep(st, c(0.52, 0.44)), s2 = m.followStep(st, null);
+  ok(near(s1.pos.x, 0.52) && near(s1.h, 0.44) && near(s1.refH, 0.402) && s1.misses === 0 && s2.misses === 1 && s2.pos.x === 0.5, '本来の大きさはゆっくりだけ変える・見失った数を数える');
+}
+
 console.log(fails ? `\n${fails} 件 NG` : '\nすべて ok');
 process.exit(fails ? 1 : 0);

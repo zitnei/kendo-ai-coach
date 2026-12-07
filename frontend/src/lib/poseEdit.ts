@@ -21,6 +21,8 @@ export type RangeEdit = {
   type: 'erase'; from: number; to: number; k: number; before: Before[];
   /** このコマを「人が直したコマ」にした（戻すときに印も戻す） */
   keyAt?: number; keyWas?: boolean;
+  /** まとめて消したとき、消す前に「人が直したコマ」だったか（from からの順。戻すときに印も戻す） */
+  keysWere?: boolean[];
 };
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -165,6 +167,78 @@ function setKeyed(f: Frame, k: number, v: boolean) {
 /** 「1つ戻す」のあとで、人が直したコマの印も戻す */
 export function undoKey(frames: Frame[], e: RangeEdit) {
   if (e.keyAt != null && frames[e.keyAt]) setKeyed(frames[e.keyAt], e.k, !!e.keyWas);
+  e.keysWere?.forEach((v, n) => { if (frames[e.from + n]) setKeyed(frames[e.from + n], e.k, v); });
+}
+
+/**
+ * まちがった骨格を消す: 選手 k の from〜to のコマの骨格を無くす（「骨格なし」にする）。
+ * 「人が直したコマ」の印も外す（印が残ると、あとでAIが追ってもそのコマに骨格を入れられない）。
+ * 消す骨格が1つも無ければ null。
+ */
+export function eraseRange(frames: Frame[], k: number, from: number, to: number): (RangeEdit & { count: number }) | null {
+  const a = Math.max(0, Math.min(from, to)), b = Math.min(frames.length - 1, Math.max(from, to));
+  let count = 0;
+  for (let i = a; i <= b; i++) if ((frames[i]?.poses as any)?.[k]) count++;
+  if (!count) return null;
+  const keysWere: boolean[] = [];
+  for (let i = a; i <= b; i++) keysWere.push(isKeyed(frames[i], k));
+  const e = editRange(frames, k, a, b, (p, i) => (p || isKeyed(frames[i], k) ? { pose: null, status: 'undetected' } : undefined));
+  for (let i = a; i <= b; i++) if (keysWere[i - a]) setKeyed(frames[i], k, false);
+  return { ...e, keysWere, count };
+}
+
+// ---- 自分で作った骨格から、その選手だけを追う ----
+
+/** 追っている選手の今の様子。pos は体の真ん中、h は体の高さ、refH は本来の高さ（ゆっくりとしか変えない） */
+export type FollowState = { pos: { x: number; y: number }; h: number; refH: number; misses: number; /** 本来の胴の長さ（肩〜腰） */ refS?: number; /** 粗い候補だけで続けて追ったコマ数 */ softRun?: number };
+/**
+ * s は胴の長さ、sim は服の色の近さ（0〜1。分からなければ null）。
+ * soft は粗い候補（ブラウザのAIがその場で取った人。遠くの小さい選手を取りこぼし、後ろに立つ別の人を拾うことがある）
+ */
+export type FollowCand = { c: { x: number; y: number }; h: number; s?: number; sim?: number | null; soft?: boolean };
+
+const FOLLOW_STEP = 0.35;                 // 1コマで動いてよい距離（体の高さに対する比）
+const FOLLOW_MAX = 0.6;                   // 見失っている間に広げてよい上限
+const FOLLOW_SIZE = [0.7, 1.45];          // 前のコマの大きさから
+const FOLLOW_REF_SIZE = [0.75, 1.33];     // 本来の大きさから
+const FOLLOW_REF_TORSO = [0.7, 1.4];      // 本来の胴の長さから（脚が隠れて高さが小さく出た、手前の大きい人を外す）
+const FOLLOW_MIN_SIM = 0.35;              // 服の色がこれより違えば別の人
+const FOLLOW_SOFT_STEP = 0.25;            // 粗い候補は、すぐ近く（体の高さの0.25倍まで）だけ
+const FOLLOW_SOFT_MISS = 2;               // 粗い候補では、2コマより長く見失った選手を拾い直さない
+export const FOLLOW_SOFT_MAX = 10;        // 粗い候補だけで続けて追うのは10コマ（約1秒）まで
+export const FOLLOW_LOST_MAX = 15;        // これだけ続けて見つからなければ、追うのをやめる（別の人を拾わない）
+
+/**
+ * 次のコマで、追っている選手にあたる人を選ぶ（無ければ -1）。骨格の指し直し（lib/retrack.ts）と同じ決まり:
+ *  ・前のコマの位置から、体の高さの0.35倍まで（見失っている間は少しずつ広げ、0.6倍まで）
+ *  ・大きさが前のコマの0.7〜1.45倍、本来の大きさの0.75〜1.33倍（手前を横切る審判などへ少しずつ乗り移らない）
+ *  ・相手の選手の骨格（avoid）のほうに近い人は選ばない
+ *  ・胴の長さが本来の0.7〜1.4倍から外れる人、服の色がはっきり違う人は選ばない（分かるときだけ）
+ *  ・粗い候補（soft）は、見失っていない選手のすぐ近くだけ・続けて約1秒まで。
+ *    実際の試合動画で、選手が審判に隠れた所から後ろに立つ別の人へ乗り移ったため（大きさも服の色も似ていて見分けられない）
+ */
+export function pickFollow(list: FollowCand[], st: FollowState, avoid?: { x: number; y: number } | null): number {
+  const r = Math.min(FOLLOW_MAX, FOLLOW_STEP * (1 + 0.1 * st.misses)) * st.h;
+  let best = -1, bestCost = Infinity;
+  list.forEach((p, i) => {
+    const d = Math.hypot(p.c.x - st.pos.x, p.c.y - st.pos.y);
+    if (d > r) return;
+    if (p.soft && (st.misses > FOLLOW_SOFT_MISS || d > FOLLOW_SOFT_STEP * st.h || (st.softRun ?? 0) >= FOLLOW_SOFT_MAX)) return;
+    const ratio = p.h / (st.h || 1e-4), ref = p.h / (st.refH || 1e-4);
+    if (ratio < FOLLOW_SIZE[0] || ratio > FOLLOW_SIZE[1] || ref < FOLLOW_REF_SIZE[0] || ref > FOLLOW_REF_SIZE[1]) return;
+    if (avoid && Math.hypot(p.c.x - avoid.x, p.c.y - avoid.y) < d) return;
+    if (st.refS && p.s) { const t = p.s / st.refS; if (t < FOLLOW_REF_TORSO[0] || t > FOLLOW_REF_TORSO[1]) return; }
+    if (p.sim != null && p.sim < FOLLOW_MIN_SIM) return;
+    const cost = d / (st.h || 1e-4) + Math.abs(Math.log(ratio)) + (p.sim == null ? 0.3 : 1 - p.sim) + (p.soft ? 0.15 : 0);
+    if (cost < bestCost) { bestCost = cost; best = i; }
+  });
+  return best;
+}
+
+/** 選んだ人で、追っている選手の様子を進める（本来の大きさは5%ずつだけ寄せる） */
+export function followStep(st: FollowState, got: FollowCand | null): FollowState {
+  if (!got) return { ...st, misses: st.misses + 1 };
+  return { pos: got.c, h: got.h, refH: 0.95 * st.refH + 0.05 * got.h, misses: 0, refS: st.refS && got.s ? 0.95 * st.refS + 0.05 * got.s : st.refS ?? got.s, softRun: got.soft ? (st.softRun ?? 0) + 1 : 0 };
 }
 
 const centerOf = (p: Pose): { x: number; y: number } | null => {
@@ -308,6 +382,22 @@ export function applyTracked(frames: Frame[], k: number, got: Map<number, any>, 
   const keyWas = isKeyed(frames[keyAt], k);
   setKeyed(frames[keyAt], k, true);
   return { ...e, keyAt, keyWas, count: idx.length };
+}
+
+/** 色の分け方（赤・緑・青を4つずつ＝64通り）の割合どうしの近さ。同じなら1、まったく違えば0 */
+export function colorSim(a: number[] | null | undefined, b: number[] | null | undefined): number | null {
+  if (!a || !b || !a.length || a.length !== b.length) return null;
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += Math.sqrt(a[i] * b[i]);
+  return s;
+}
+
+/** 画素（RGBA の並び）を、色の分け方ごとの割合にする */
+export function colorHist(data: ArrayLike<number>): number[] | null {
+  const h = new Array(64).fill(0), n = Math.floor(data.length / 4);
+  if (!n) return null;
+  for (let i = 0; i < n; i++) h[(data[i * 4] >> 6) * 16 + (data[i * 4 + 1] >> 6) * 4 + (data[i * 4 + 2] >> 6)] += 1 / n;
+  return h;
 }
 
 /** 選手 k の、人が直したコマ（コマ番号 → 骨格）。AIが追うときの目印にする */

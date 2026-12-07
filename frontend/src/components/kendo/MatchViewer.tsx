@@ -5,7 +5,7 @@
 // 一本・旗はAIが決めない。動画から分かる目安だけを「AIの見立て（参考）」として出す。
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Play, Pause, ChevronLeft, ChevronRight, Repeat, Pencil, Undo2, Save, X, ArrowLeftRight, Eraser,
+  Play, Pause, ChevronLeft, ChevronRight, Repeat, Pencil, Undo2, Save, X, ArrowLeftRight, Trash2,
   Volume2, Loader2, Flag, RotateCcw, Info, UserPlus, Wand2,
   SkipForward, Sparkles, CheckCircle2,
 } from 'lucide-react';
@@ -36,7 +36,7 @@ import {
   clonePose, drawPoseFine, editRange, nearestPose, placeJoint, poseHeight, scalePose, setJointVisible,
   shiftJoint, shiftPose, standingPose, tweenRange, zoomRect, JOINT_JP,
   editWithSpread, swapSides, undoKey, countChanged, type SidePart,
-  applyTracked, keyedPoses, isKeyed,
+  applyTracked, keyedPoses, isKeyed, eraseRange,
 } from '@/lib/poseEdit';
 import { rescoreAnalysis } from '@/lib/rescore';
 import { syncPoseFixes } from '@/lib/poseFixSync';
@@ -60,7 +60,7 @@ type Rect = { x: number; y: number; w: number; h: number };
 type Edit =
   | { type: 'move'; i: number; k: number; joint: string; before: { x: number; y: number; visibility: number }; wasEdited: boolean }
   | { type: 'swap'; from: number; to?: number; wasEdited: boolean[] }
-  | { type: 'erase'; from: number; to: number; k: number; before: { pose: Pose | null; status: any; edited: boolean; hadStatus: boolean }[]; keyAt?: number; keyWas?: boolean }
+  | { type: 'erase'; from: number; to: number; k: number; before: { pose: Pose | null; status: any; edited: boolean; hadStatus: boolean }[]; keyAt?: number; keyWas?: boolean; keysWere?: boolean[] }
   | { type: 'whole'; before: Frame[] };
 
 /** そのコマの①②（古い1人分の形式も poses として読む） */
@@ -543,7 +543,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     setMsg(null);
     setEditing(true);
   };
-  const cancelEdit = () => { setEditing(false); setDraft(null); setHistory([]); setAttachTo(null); setTapMark(null); };
+  const cancelEdit = () => { setEditing(false); setDraft(null); setHistory([]); setAttachTo(null); setTapMark(null); setPlaceTo(null); };
   // 見失っている場面（0.5秒以上）。直している間は、直している途中の骨格で数え直す
   const lost = useMemo(() => [lostRuns(shown, 0, fps), lostRuns(shown, 1, fps)], [shown, fps, history.length]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 次の見失いの場面へ飛び、その選手を「押して付ける」状態にする（あとは画面の人を1回押すだけ）
@@ -642,6 +642,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   const onDown = (ev: React.PointerEvent) => {
     if (!editing || !draft) return;
     if (attaching != null) return;   // AIが骨格を取っている間は動かさない
+    if (placeTo != null) { placeAt(toNorm(ev), placeTo); return; }
     if (attachTo != null) { if (attaching == null) void attachAt(toNorm(ev), attachTo); return; }
     const i = Math.min(frameIdx, draft.length - 1), f = draft[i], r = rectRef.current, p = toNorm(ev);
     let best: { k: number; joint: string; d: number } | null = null;
@@ -762,20 +763,78 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     setHistory((h) => [...h, { type: 'swap', from, to, wasEdited }]);
     force((n) => n + 1);
   };
-  const erase = (k: number, sec: number) => {
+  // まちがった骨格を消す。delRange: 0 このコマ／1・3 ここから何秒／'end' ここから最後まで／'all' 動画ぜんぶ
+  const [delRange, setDelRange] = useState<0 | 1 | 3 | 'end' | 'all'>(0);
+  const erase = (k: number) => {
     if (!draft) return;
-    const from = Math.min(frameIdx, draft.length - 1), to = Math.min(draft.length - 1, from + Math.max(0, Math.round(sec * fps) - 1));
-    const before: { pose: Pose | null; status: any; edited: boolean; hadStatus: boolean }[] = [];
-    for (let i = from; i <= to; i++) {
-      const f = draft[i];
-      before.push({ pose: (f.poses as any)[k], status: Array.isArray(f.status) ? f.status[k] : undefined, edited: !!(f as any).edited, hadStatus: Array.isArray(f.status) });
-      (f.poses as any)[k] = null;
-      if (!Array.isArray(f.status)) f.status = ['tracked', 'tracked'] as any;
-      (f.status as any)[k] = 'undetected';
-      (f as any).edited = true;
-    }
-    setHistory((h) => [...h, { type: 'erase', from, to, k, before }]);
+    const i = Math.min(frameIdx, draft.length - 1), last = draft.length - 1;
+    const from = delRange === 'all' ? 0 : i;
+    const to = delRange === 'all' || delRange === 'end' ? last : Math.min(last, i + Math.max(0, Math.round(delRange * fps) - 1));
+    if (delRange === 'all' && !window.confirm(`${PLAYER[k]}の骨格を、動画ぜんぶで消します。よろしいですか？（「1つ戻す」で戻せます）`)) return;
+    const e = eraseRange(draft, k, from, to);
+    if (!e) { setMsg({ ok: false, text: `消す所に${PLAYER[k]}の骨格はありません。` }); return; }
+    setHistory((h) => [...h, e]);
+    setMsg({ ok: true, text: `${PLAYER[k]}の骨格を ${e.count} コマ（${(e.count / fps).toFixed(1)}秒分）消しました。まちがえたら「1つ戻す」。消した所は「自分で作る」か「この人を${PLAYER[k]}にする」で付け直せます。` });
     force((n) => n + 1);
+  };
+  // 骨格を自分で作る: ①②を選んでから、止めた画面で選手の腰のあたりを押すと、立った形をそこに置く。
+  // そのあと「体ぜんぶ」で重ね、関節を1つずつ合わせる（細かく直す）
+  const [placeTo, setPlaceTo] = useState<0 | 1 | null>(null);
+  const placeAt = (p: { x: number; y: number }, k: 0 | 1) => {
+    if (!draft) return;
+    const i = Math.min(frameIdx, draft.length - 1), v = videoRef.current;
+    const had: any = posesOf(draft[i])[k];
+    const h = poseHeight(had && !had.position_only ? had : null) ?? poseHeight(posesOf(draft[i])[1 - k]) ?? poseHeight(nearestPose(draft, i, k, -1)?.pose) ?? poseHeight(nearestPose(draft, i, k, 1)?.pose) ?? 0.45;
+    const e = editWithSpread(draft, k, i, standingPose(Math.max(0, Math.min(1, p.x)), Math.max(0, Math.min(1, p.y)), h, v && v.videoHeight ? v.videoWidth / v.videoHeight : ratio), 0);
+    setHistory((hh) => [...hh, e]);
+    setPlaceTo(null); setAttachTo(null); setFine(true); setFineK(k); setSel(null); setTweenFrom(null); setWhole(true);
+    setMsg({ ok: true, text: `${PLAYER[k]}の立った形を置きました。丸を引っぱって体ぜんぶを選手に重ね、「体を大きく・小さく」で大きさを合わせてから、「関節を1つずつ」で合わせてください。できたら「${PLAYER[k]}: 保存して、ここから追う」を押します。` });
+    force((n) => n + 1);
+  };
+  // 自分で作った（直した）今のコマの形を保存し、そこからその選手だけを、見失うまで前後へ追う。
+  // 追い方は別の人へ乗り移らない決まり（lib/poseEdit.ts の pickFollow）。相手の骨格のほうに近い人は選ばない。
+  // 長く追えるのは、分析のときにサーバーが取った骨格の上だけ（ブラウザのAIだけでは約1秒まで）。
+  // 人が作った・直したコマは変えない。追い終わったら、もう一度保存する
+  const trackFromHere = async (k: 0 | 1) => {
+    if (!draft || !frames || attaching != null || saving) return;
+    const i = Math.min(frameIdx, draft.length - 1);
+    const here: any = posesOf(draft[i])[k];
+    if (!here || here.position_only) { setMsg({ ok: false, text: `このコマには${PLAYER[k]}の骨格がありません。先に「${PLAYER[k]}を自分で作る」で形を作ってください。` }); return; }
+    const added: Edit[] = [];
+    if (!isKeyed(draft[i], k)) added.push(editWithSpread(draft, k, i, clonePose(here), 0));   // 今の形を「人が作ったコマ」にする
+    const seed = posesOf(draft[i])[k] as Pose;
+    const mid = (p: any, q: any) => (p && q ? { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 } : null);
+    const sh = mid((seed as any).left_shoulder, (seed as any).right_shoulder), hp = mid((seed as any).left_hip, (seed as any).right_hip);
+    const tap = mid(sh, hp) ?? hp ?? sh;
+    if (!tap) { setMsg({ ok: false, text: '肩か腰の関節がありません。肩と腰を置いてから押してください。' }); return; }
+    setPlaceTo(null); setAttachTo(null); setTapMark(null);
+    if (added.length) setHistory((h) => [...h, ...added]);
+    // 分析のときにサーバーが取った骨格（直す前の①②。前後からつないだ推定は除く）も、追うときの候補にする
+    const extra = new Map<number, any[]>();
+    (orig ?? frames).forEach((f, n) => {
+      const ps = posesOf(f).filter((q: any, j) => q && !q.position_only && (f.status as any)?.[j] !== 'interpolated');
+      if (ps.length) extra.set(n, ps.map((q) => clonePose(q as Pose)));
+    });
+    if (!(await persist(draft))) return;
+    const times = draft.map((f, n) => (typeof (f as any).source_time_sec === 'number' ? (f as any).source_time_sec : n / fps));
+    const avoid = new Map<number, any>();
+    draft.forEach((f, n) => { const o: any = posesOf(f)[1 - k]; if (o) avoid.set(n, o); });
+    setAttaching(0);
+    try {
+      const got = await trackPersonFromTap(videoUrl, times, i, tap, {
+        span: times.length, onProgress: setAttaching, keepSides: true, strict: true, avoid, extra,
+        seed, anchors: keyedPoses(draft, k), carry: Math.round(0.5 * fps),
+      });
+      const e = applyTracked(draft, k, got, i);
+      if (!e) { setMsg({ ok: false, text: `作った形は保存しました。前後のコマでは${PLAYER[k]}を見つけられませんでした。1コマ進めて形を作り、もう一度押してください。` }); return; }
+      setHistory((h) => [...h, e]);
+      const idx = [...got.keys()], from = Math.min(...idx), to = Math.max(...idx);
+      const saved = await persist(draft);
+      const tOf = (n: number) => fmtTime(times[n] ?? n / fps);
+      setMsg({ ok: saved, text: `${saved ? '保存しました。' : ''}作った形から${PLAYER[k]}を ${tOf(from)}〜${tOf(to)}（${e.count} コマ）追いました。◀ ▶ で確かめ、ずれたコマはそこで形を直して、もう一度「保存して、ここから追う」を押すと、そこから追い直します（直したコマは変えません）。${to < draft.length - 1 || from > 0 ? `${[from > 0 ? tOf(from) : '', to < draft.length - 1 ? tOf(to) : ''].filter(Boolean).join(' と ')} で見失って止めました（別の人に付けないため）。続きは、止まった先のコマで選手の形を作って、もう一度押してください。` : ''}` });
+    } catch (err: any) {
+      setMsg({ ok: false, text: `作った形は保存しましたが、追えませんでした（${err?.message || 'このブラウザでは動きませんでした'}）。` });
+    } finally { setAttaching(null); force((n) => n + 1); }
   };
   const undo = () => {
     if (!draft || !history.length) return;
@@ -902,26 +961,32 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   const recountFrom = (fr: Frame[]) => {
     try { setRecount({ left: analyzeMatch(fr, fps, 0), right: analyzeMatch(fr, fps, 1) }); } catch { setRecount(null); }
   };
-  const save = async (): Promise<boolean> => {
-    if (!draft || !frames) return false;
+  // 骨格をこの端末に保存する（直している途中でも呼べる。画面の骨格は写しを持つので、続きを直しても保存した分は変わらない）
+  const persist = async (d: Frame[]): Promise<boolean> => {
+    if (!frames) return false;
     setSaving(true);
     try {
-      await saveEditedSkeleton(analysis, frames, draft);
-      const base = orig ?? frames;
+      await saveEditedSkeleton(analysis, frames, d);
+      const base = orig ?? frames, kept = cloneFrames(d);
       setOrig(base);
       // 直した所（直す前と後の骨格の数字だけ。動画は送らない）を、骨格のAIを学び直す材料として集める
-      syncPoseFixes(analysis.id, base, draft, fps);
-      setFrames(draft);
-      recountFrom(draft);
+      syncPoseFixes(analysis.id, base, kept, fps);
+      setFrames(kept);
+      recountFrom(kept);
       setHasOriginal(true);
-      onSkeletonChange?.(draft);
-      setEditing(false); setDraft(null); setHistory([]);
-      setMsg({ ok: true, text: '直した骨格を保存しました。この骨格で打突を数え直しました。点数とAIコメントは「採点・AIコメントを計算し直す」を押すと変わります。' });
+      onSkeletonChange?.(kept);
       return true;
     } catch (e: any) {
       setMsg({ ok: false, text: `保存できませんでした（${e?.name === 'QuotaExceededError' ? '端末の空き容量が足りません' : 'この端末・このブラウザでは保存できません'}）。直した内容はまだ画面に残っています。` });
       return false;
     } finally { setSaving(false); }
+  };
+  const save = async (): Promise<boolean> => {
+    if (!draft || !frames) return false;
+    if (!(await persist(draft))) return false;
+    setEditing(false); setDraft(null); setHistory([]);
+    setMsg({ ok: true, text: '直した骨格を保存しました。この骨格で打突を数え直しました。点数とAIコメントは「採点・AIコメントを計算し直す」を押すと変わります。' });
+    return true;
   };
   // 完成: 今の骨格を保存し、その骨格で技の点・総合点を計算し直して、AIコメントを書き直す（AIを1回使う）
   const finish = async () => {
@@ -988,7 +1053,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                 style={viewRef.current.z > 1 ? { left: rectRef.current.x, top: rectRef.current.y, width: rectRef.current.w, height: rectRef.current.h, right: 'auto', bottom: 'auto', maxWidth: 'none' } : undefined} />
               <canvas
                 ref={canvasRef}
-                className={`absolute inset-0 ${editing ? (attachTo != null ? 'cursor-crosshair touch-none' : 'cursor-grab touch-none') : 'pointer-events-none'}`}
+                className={`absolute inset-0 ${editing ? (attachTo != null || placeTo != null ? 'cursor-crosshair touch-none' : 'cursor-grab touch-none') : 'pointer-events-none'}`}
                 onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
               />
               {editing && <span className="pointer-events-none absolute left-2 top-2 rounded bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">{fine ? `細かく直しています${sel && !whole ? `（${PLAYER[sel.k]} ${JOINT_JP[sel.joint]}）` : whole ? `（${PLAYER[fineK]} 体ぜんぶ）` : ''}` : '骨格を直しています'}</span>}
@@ -1071,6 +1136,46 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                 </>
               ) : (
                 <div className="w-full space-y-1.5 rounded-xl bg-amber-50 border border-amber-200 p-2.5">
+                  {/* 自分で作る → 保存して、そこから追う */}
+                  <div className="space-y-1.5 rounded-lg border border-emerald-400 bg-white p-2" data-testid="own-pose">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold text-emerald-800">骨格を自分で作る</span>
+                      {finePlayers.map((k) => (
+                        <button key={k} disabled={attaching != null} onClick={() => { setAttachTo(null); setPlaceTo(placeTo === k ? null : k); }} data-testid={`own-make-${k}`}
+                          className={`flex h-9 items-center gap-1 rounded-lg border px-3 text-xs font-bold disabled:opacity-40 ${placeTo === k ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-emerald-600 bg-white text-emerald-800'}`}>
+                          <UserPlus className="h-3.5 w-3.5" />{PLAYER[k]}を自分で作る
+                        </button>
+                      ))}
+                      {finePlayers.map((k) => {
+                        const p: any = curPoses[k];
+                        return (
+                          <button key={k} disabled={attaching != null || saving || !p || p.position_only} onClick={() => void trackFromHere(k)} data-testid={`own-track-${k}`}
+                            className="flex h-9 items-center gap-1 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white disabled:opacity-40">
+                            <Save className="h-3.5 w-3.5" />{PLAYER[k]}: 保存して、ここから追う
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {attaching != null
+                      ? <p className="flex items-center gap-1 text-xs font-bold text-emerald-800"><Loader2 className="h-3.5 w-3.5 animate-spin" />骨格を作っています… {attaching}%</p>
+                      : placeTo != null
+                      ? <p className="text-xs font-bold text-emerald-800">止めた画面で、{PLAYER[placeTo]}の選手の腰のあたりを押してください（立った形をそこに置きます。今このコマにある{PLAYER[placeTo]}の骨格は置きかわります）。</p>
+                      : <p className="text-[11px] text-stone-600">①「自分で作る」を押して選手の腰を押す → ② 丸を引っぱって形を合わせる → ③「保存して、ここから追う」。作った形を保存し、その選手だけを前後へ追います。見失ったらそこで止めます（別の人・相手には付けません。作った・直したコマは変えません）。長く追えるのは分析のときに骨格が取れている所で、取れていない所は約1秒ずつです。止まった先でもう一度作って押すと、続きを追います。</p>}
+                  </div>
+                  {/* まちがった骨格を消す */}
+                  <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-red-300 bg-white p-2" data-testid="erase-pose">
+                    <span className="text-xs font-bold text-red-700">まちがった骨格を消す</span>
+                    {([[0, 'このコマ'], [1, 'ここから1秒'], [3, 'ここから3秒'], ['end', 'ここから最後まで'], ['all', '動画ぜんぶ']] as const).map(([v, l]) => (
+                      <button key={v} onClick={() => setDelRange(v)} className={`h-8 rounded-lg border px-2 text-xs ${delRange === v ? 'border-red-600 bg-red-600 font-bold text-white' : 'border-amber-300 bg-white'}`}>{l}</button>
+                    ))}
+                    {[0, 1].map((k) => (
+                      <button key={k} disabled={attaching != null} onClick={() => erase(k)} data-testid={`erase-${k}`}
+                        className="flex h-9 items-center gap-1 rounded-lg border border-red-500 bg-white px-3 text-xs font-bold text-red-700 disabled:opacity-40">
+                        <Trash2 className="h-3.5 w-3.5" />{PLAYER[k]}を消す
+                      </button>
+                    ))}
+                    <span className="basis-full text-[11px] text-stone-600">消す長さを選んでから「消す」を押します。消した所は骨格なしになります。まちがえたら「1つ戻す」（Ctrl+Z）。</span>
+                  </div>
                   {/* AIで直す → 合わなければ手で直す → その形からAIが続きを作る */}
                   <div className="space-y-1.5 rounded-lg border border-brand-300 bg-white p-2" data-testid="ai-fix">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -1139,12 +1244,6 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                     <button onClick={() => swapFrom()} className="flex h-8 items-center gap-1 rounded-lg bg-white border border-amber-300 px-2 text-xs"><ArrowLeftRight className="h-3.5 w-3.5" />ここから最後まで①②を入れ替える（戻る所でもう一度押す）</button>
                     <button onClick={() => swapFrom(0)} className="flex h-8 items-center gap-1 rounded-lg bg-white border border-amber-300 px-2 text-xs"><ArrowLeftRight className="h-3.5 w-3.5" />このコマだけ①②を入れ替える</button>
                     <button onClick={() => swapFrom(1)} className="flex h-8 items-center gap-1 rounded-lg bg-white border border-amber-300 px-2 text-xs">ここから1秒①②を入れ替える</button>
-                    {[0, 1].map((k) => (
-                      <React.Fragment key={k}>
-                        <button disabled={!curPoses[k]} onClick={() => erase(k, 0)} className="flex h-8 items-center gap-1 rounded-lg bg-white border border-amber-300 px-2 text-xs disabled:opacity-40"><Eraser className="h-3.5 w-3.5" />{PLAYER[k]}の線を消す（このコマ）</button>
-                        <button disabled={!curPoses[k]} onClick={() => erase(k, 1)} className="flex h-8 items-center gap-1 rounded-lg bg-white border border-amber-300 px-2 text-xs disabled:opacity-40">{PLAYER[k]}を1秒消す</button>
-                      </React.Fragment>
-                    ))}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5" data-testid="lost-jump">
                     {[0, 1].map((k) => (

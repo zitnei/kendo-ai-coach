@@ -1,7 +1,7 @@
 // 動画から実際の骨格（姿勢）を抽出する（MediaPipe Pose・最大2人）。バックエンド不要。
 import { PoseLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 import type { Frame } from '@/lib/types';
-import { matchSides, carryFix } from '@/lib/poseEdit';
+import { matchSides, pickFollow, followStep, FOLLOW_LOST_MAX, type FollowState, carryFix, colorSim, colorHist } from '@/lib/poseEdit';
 
 const LANDMARK_MAP = {
   0: 'nose',
@@ -189,11 +189,19 @@ export function fillShortGaps(got: Map<number, any>, maxGap = 6): Map<number, an
  *           同じコマでAIが取った形との差を、前後 carry コマへ弱めながら足す（人が直した形になめらかにつながる）
  *  ・anchors … 人が直したほかのコマ（コマ番号 → 骨格）。そこではAIで取らず、その形に合わせ直して先へ追う
  *  ・keepSides … 左右を前のコマにそろえる（AIが左右を取り違えたコマを入れ替える）
+ *  ・strict … 自分で作った骨格から追うとき。体の高さに対する距離・本来の大きさで選び（lib/poseEdit.ts の pickFollow）、
+ *             別の人へ乗り移らないようにする。1.5秒見つからなければ、その向きはそこで止める
+ *  ・avoid … 相手の選手の骨格（コマ番号 → 骨格）。strict のとき、相手のほうに近い人は選ばない
+ *  ・extra … 分析のときにサーバーが取った骨格（コマ番号 → その場の骨格たち）。strict のとき、ブラウザのAIが取った人と
+ *            一緒に候補にする。長く追えるのはこちらの骨格の上だけで、ブラウザのAIが取った人だけでは約1秒までしか追わない
+ *            （遠くの小さい選手はブラウザのAIが取りこぼし、後ろに立つ別の人を拾うため）
+ *  strict のときは、胴から太ももの服の色も覚えて、色がはっきり違う人は選ばない
  */
 export async function trackPersonFromTap(videoUrl: string, times: number[], tapIdx: number, tap: { x: number; y: number },
-  { span = 30, onProgress, seed = null, anchors, keepSides = false, carry = 0 }: {
+  { span = 30, onProgress, seed = null, anchors, keepSides = false, carry = 0, strict = false, avoid, extra }: {
     span?: number; onProgress?: (p: number) => void;
     seed?: any | null; anchors?: Map<number, any>; keepSides?: boolean; carry?: number;
+    strict?: boolean; avoid?: Map<number, any>; extra?: Map<number, any[]>;
   } = {}): Promise<Map<number, any>> {
   const landmarker: any = await withTimeout(getLandmarker(), 60000, 'AIモデルの読み込みがタイムアウトしました。通信環境をご確認のうえ、再試行してください。');
   const video = document.createElement('video');
@@ -223,7 +231,17 @@ export async function trackPersonFromTap(videoUrl: string, times: number[], tapI
   };
   // 画面全体でも探す（拡大した切り出しだけだと、端の人や大きく写る人を取りこぼす）
   const full = document.createElement('canvas'); full.width = W; full.height = H;
-  const fctx = full.getContext('2d')!;
+  const fctx = full.getContext('2d', { willReadFrequently: strict })!;
+  // 服の色（胴から太もも。肩の真ん中の少し下から、胴の長さの1.45倍ぶん・幅は胴の長さの半分）。先に今のコマを full に描いておくこと
+  const appOf = (p: any): number[] | null => {
+    const sh = midpoint(p.left_shoulder, p.right_shoulder), hp = midpoint(p.left_hip, p.right_hip);
+    if (!sh || !hp) return null;
+    const t = Math.hypot((sh.x - hp.x) * W, (sh.y - hp.y) * H);
+    const w = Math.max(2, Math.round(t * 0.5)), h = Math.max(2, Math.round(t * 1.45));
+    const x0 = Math.max(0, Math.min(W - w, Math.round(((sh.x + hp.x) / 2) * W - w / 2))), y0 = Math.max(0, Math.min(H - h, Math.round(sh.y * H + t * 0.15)));
+    if (w > W || h > H) return null;
+    try { return colorHist(fctx.getImageData(x0, y0, w, h).data); } catch { return null; }
+  };
   const candsFull = () => { fctx.drawImage(video, 0, 0, W, H); return (landmarker.detect(full)?.landmarks || []).map(mapPose); };
   const out = new Map<number, any>();
   const total = Math.min(times.length, 1 + 2 * span); let doneN = 0;
@@ -253,11 +271,15 @@ export async function trackPersonFromTap(videoUrl: string, times: number[], tapI
   }
   tick();
   if (!first) return out;
+  let app0: number[] | null = null;
+  if (strict) { fctx.drawImage(video, 0, 0, W, H); app0 = appOf(first.p); }
   out.set(tapIdx, first.p);
   for (const dir of [1, -1]) {
     let pos: { x: number; y: number } = first.c, scale = poseScale(first.p), misses = 0;
     let bodyH = first.b.y1 - first.b.y0;
     let prev: any = first.p;
+    let st: FollowState = { pos: first.c, h: bodyH, refH: bodyH, misses: 0, refS: poseScale(first.p) || undefined };
+    let app = app0;
     for (let s = 1; s <= span; s++) {
       const i = tapIdx + dir * s;
       if (i < 0 || i >= times.length) break;
@@ -268,10 +290,37 @@ export async function trackPersonFromTap(videoUrl: string, times: number[], tapI
         if (ac) pos = ac;
         scale = poseScale(anchor) || scale;
         if (ab) bodyH = ab.y1 - ab.y0;
+        if (ac && ab) st = { pos: ac, h: bodyH, refH: bodyH, misses: 0, refS: poseScale(anchor) || st.refS };
         tick();
         continue;
       }
       await seekTo(video, times[i]);
+      if (strict) {
+        const av = avoid?.get(i), avoidC = av ? poseCenter(av) : null;
+        fctx.drawImage(video, 0, 0, W, H);
+        const toCands = (ps: any[], soft: boolean) => ps.filter(isPlausibleBody).map((p: any) => ({ p, c: poseCenter(p), b: bodyBox(p) }))
+          .filter((x: any) => x.c && x.b).map((x: any) => {
+            const a = appOf(x.p);
+            return { p: x.p, c: x.c, h: x.b.y1 - x.b.y0, s: poseScale(x.p) || undefined, app: a, sim: colorSim(app, a), soft };
+          });
+        // サーバーが取った骨格を先に。ブラウザのAIが取った人は「粗い候補」（すぐ近くだけ・続けて約1秒まで）として足す
+        let list = [...toCands(extra?.get(i) || [], false), ...toCands(cands(st.pos, sideFor(st.h)), true)];
+        let n = pickFollow(list, st, avoidC);
+        if (n < 0) { list = toCands(candsFull(), true); n = pickFollow(list, st, avoidC); }   // 切り抜きで取れなければ画面全体でも探す
+        tick();
+        if (n >= 0) {
+          const best = keepSides ? matchSides(prev, list[n].p) : list[n].p;
+          prev = best; out.set(i, best);
+          st = followStep(st, list[n]);
+          // 服の色は少しずつだけ覚え直す（急に別の人へ引っ張られないように）
+          const a = list[n].app;
+          if (a) app = app && app.length === a.length ? app.map((x, j) => 0.8 * x + 0.2 * a[j]) : a;
+        } else {
+          st = followStep(st, null);
+          if (st.misses > FOLLOW_LOST_MAX) break;
+        }
+        continue;
+      }
       let best: any = null, bestScore = Infinity;
       let list = cands(pos, sideFor(bodyH)).filter(isPlausibleBody);
       if (!list.length) list = candsFull().filter(isPlausibleBody);
