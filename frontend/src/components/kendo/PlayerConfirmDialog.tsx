@@ -88,7 +88,9 @@ export default function PlayerConfirmDialog({ videoUrl, title, reid, onDone }: {
           <h2 className="text-lg font-bold text-stone-900">{mode === 'confirm' ? 'この2人で合っていますか？' : mode === 'self' ? 'あなたはどちらですか？' : '正しい選手を2人押してください'}</h2>
           <p className="text-sm text-stone-600">
             {mode === 'confirm'
-              ? `「${title}」で、試合をしている選手として AI が選んだ2人です（①赤・②青）。この2人を動画の最後まで追います。`
+              ? reid.tapped
+                ? `「${title}」で、あなたが押した2人です（①赤・②青）。この2人を動画の最後まで追います。違うときは「違う（選び直す）」で押し直せます。`
+                : `「${title}」で、試合をしている選手として AI が選んだ2人です（①赤・②青）。この2人を動画の最後まで追います。`
               : mode === 'self'
                 ? '自分を選ぶと、その人の打突を八段の先生のお手本と1本ずつ比べて、直す所と剣豪の教えを出します。'
                 : '試合をしている2人の枠を順に押します（1人目が①、2人目が②）。もう一度押すと外れます。'}

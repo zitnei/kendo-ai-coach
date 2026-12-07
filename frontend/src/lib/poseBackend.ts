@@ -107,6 +107,8 @@ export type ReidInfo = {
   /** AI が選んだ2人（①, ②）。candidates の idx */
   chosen: [number, number];
   candidates: { idx: number; bbox: [number, number, number, number] }[];
+  /** 動画の上で利用者が押して選んだ2人（AI が選んだのではない） */
+  tapped?: boolean;
 };
 
 /** 選び直した2人で、骨格を追い直す（サーバーに残っている検出を使うので速い） */

@@ -977,7 +977,11 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
 
         per_frame = []  # 各サンプルフレームの検出リスト [{"joints":..., "cx":..., "cy":..., "h":...}]
         # 選手の見た目を覚えて追う仕組み（player_reid.py）。タップ指定が無く、部品がそろっているときだけ使う
-        reid_on = (not tgts) and player_reid.available() and os.environ.get("KENDO_REID", "1") != "0"
+        # feat_on = 体の見た目を計算する（確かめる画面・選び直しに要る）。reid_on = それを使って自動で2人を選んで追う
+        # 2人ともタップしたときも見た目は計算し、「この2人で合っていますか？」を出して選び直せるようにする
+        feat_on = (not tgts or len(tgts) == 2) and player_reid.available() and os.environ.get("KENDO_REID", "1") != "0"
+        reid_on = feat_on and not tgts
+        tap_seed = None
         reid_error = None
         reid_time = {"features": 0.0, "track": 0.0, "cache": 0.0}   # 段階ごとの時間（秒。診断用）
         reid_frames = None
@@ -1065,7 +1069,7 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                             "wrist": wrist,                                 # 手首の平均信頼度
                             "center_dist": ((cx - 0.5) ** 2 + (cy - 0.5) ** 2) ** 0.5,
                         })
-                if reid_on and det:
+                if feat_on and det:
                     # 体の見た目（全員）と面の確率（3コマに1コマ）。動画を読み直さないよう、ここで計算する
                     _t0 = time.monotonic()
                     try:
@@ -1073,11 +1077,11 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                             d_["feat"] = f_
                         for d_, c_ in zip(det, player_reid.color_features(frame, det)):
                             d_["color"] = c_     # 服の色（①②を見分ける）
-                        if len(per_frame) % player_reid.MEN_EVERY == 0:
+                        if reid_on and len(per_frame) % player_reid.MEN_EVERY == 0:   # 面の確率は自動で選ぶときだけ使う
                             for d_, m_ in zip(det, player_reid.head_men_prob(frame, det)):
                                 d_["menp"] = m_
                     except Exception as e:  # 失敗したら今までの追跡に戻す
-                        reid_on = False
+                        reid_on = feat_on = False
                         reid_error = f"{type(e).__name__}: {e}"
                     reid_time["features"] += time.monotonic() - _t0
                 per_frame.append(det)
@@ -1115,6 +1119,11 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         if tgts:
             frames_out, tap_info = track_taps(per_frame, tgts)
             tracking_info.update(tap_info)
+            if feat_on:
+                # 押した2人がそろって離れて写る最初のコマを、確かめる場面にする（骨格を後から加工する前に探す）
+                tap_seed = _fallback_seed(per_frame, frames_out)
+                if tap_seed[0] is None:
+                    tap_seed = None
         else:
             # 指定なし：全員にIDを付けて追跡し、履歴から「対戦しているペア」を選んで固定する。
             # フレームごとに選び直さないので、選手が途中で入れ替わらない。
@@ -1270,9 +1279,12 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
         diagnostics["timing"] = {"total": round(time.monotonic() - t_start, 1),
                                  **{k: round(v, 1) for k, v in reid_time.items()}}
         # 画面で「この2人で合っていますか？」と確かめ、違えば /retrack で選び直せるようにする
-        if reid_on and not tgts and per_frame:
+        if per_frame and (tap_seed is not None or (reid_on and not tgts)):
             try:
-                seed_f, chosen = reid_seed if reid_frames is not None else _fallback_seed(per_frame, frames_out)
+                if tap_seed is not None:
+                    seed_f, chosen = tap_seed
+                else:
+                    seed_f, chosen = reid_seed if reid_frames is not None else _fallback_seed(per_frame, frames_out)
                 if seed_f is not None:
                     _t0 = time.monotonic()
                     result["reid"] = {
@@ -1281,6 +1293,7 @@ def _process_video(video_path, fps, max_seconds, tgts, tier, want_debug, progres
                         "seed_time": float(sampled_times[seed_f] if seed_f < len(sampled_times) else seed_f / fps),
                         "chosen": [int(c) for c in chosen],
                         "candidates": player_reid.candidates(per_frame[seed_f]),
+                        "tapped": tap_seed is not None,     # 画面で押して選んだ2人（AI が選んだのではない）
                     }
                     if snd_events:      # 選び直したあとも音の打突を付け直せるように
                         strike_sound.save_events(player_reid.CACHE_DIR, result["reid"]["token"], snd_events)
