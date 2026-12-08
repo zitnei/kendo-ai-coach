@@ -9,13 +9,14 @@ import {
   Volume2, Loader2, Flag, RotateCcw, Info, UserPlus, Wand2,
   SkipForward, Sparkles, CheckCircle2,
 } from 'lucide-react';
-import { Crosshair, Calculator } from 'lucide-react';
+import { Crosshair, Calculator, Download, Upload } from 'lucide-react';
 import type { Analysis, Frame, Pose } from '@/lib/types';
 import { analyzeMatch, type MatchAnalysis } from '@/lib/matchAnalysis';
 import { soundStrikeFrames, SOUND_STRIKE_RISE_DB } from '@/lib/soundStrikes';
 import { soundEventThresholds } from '@/lib/strikeScore';
 import { applyMarks, parseMarks, setBy, setMark, setWho as setStrikeWho, addStrike, setAddedPart, setHit, setAddedHit, removeAdded, countMarks, setWaza, setAddedWaza, setFail, setAddedFail, setTsuba, tsubaMark, type StrikeMarks, type MarkedStrike, type UserPart } from '@/lib/strikeMarks';
-import { guessWaza, type FailKey, type WazaKey } from '@/lib/wazaKinds';
+import { type FailKey, type WazaKey } from '@/lib/wazaKinds';
+import { aiWaza, buildTrainExport, exportFileName, parseWazaModel, type WazaModel } from '@/lib/wazaTrain';
 import { WazaBadge, WazaPick, FailPick, TsubaPick } from '@/components/kendo/WazaPick';
 import { updateAnalysis } from '@/lib/store';
 import { syncStrikeLabels } from '@/lib/strikeLabelSync';
@@ -313,6 +314,19 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   const sdRef = useRef<string | undefined>(analysis.score_details);
   const [marks, setMarks] = useState<StrikeMarks>(() => { try { return parseMarks(JSON.parse(analysis.score_details || '{}').strikeMarks); } catch { return parseMarks(null); } });
   const [markMsg, setMarkMsg] = useState<string | null>(null);
+  // Colab で学んだモデルの答え（読み込んだら分析に残す）。あれば「AIの見立て」をその答えにする
+  const [wazaModel, setWazaModel] = useState<WazaModel | null>(() => {
+    try { const r = parseWazaModel(JSON.parse(analysis.score_details || '{}').wazaModel); return r.ok ? r.model : null; } catch { return null; }
+  });
+  const [trainMsg, setTrainMsg] = useState<string | null>(null);
+  const saveWazaModel = async (m: WazaModel | null) => {
+    setWazaModel(m);
+    let sd: any = {}; try { sd = JSON.parse(sdRef.current || '{}'); } catch { /* 壊れていたら答えだけ入れる */ }
+    const { wazaModel: _old, ...rest } = sd;
+    const text = JSON.stringify(m ? { ...rest, wazaModel: { kind: 'kendo-waza-ai', ...m } } : rest);
+    sdRef.current = text;
+    await updateAnalysis(analysis, { score_details: text });
+  };
   const saveMarks = async (next: StrikeMarks) => {
     setMarks(next);
     try {
@@ -484,7 +498,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   // 技: AI の見立てに「合ってる」を押す（waza=見立て）か、ちがうときに選ぶ。もう一度押すと取り消し
   const pickWaza = (e: MarkedStrike, waza: WazaKey | null) => {
     if (e.added) void saveMarks(setAddedWaza(marks, e.id, waza));
-    else void saveMarks(setWaza(marks, { t: e.t, player: e.autoPlayer ?? e.player }, waza, waza ? guessWaza(e).key : null));
+    else void saveMarks(setWaza(marks, { t: e.t, player: e.autoPlayer ?? e.player }, waza, waza ? aiWaza(e, wazaModel).key : null));
   };
   // 外れのとき、何が起きたか
   const pickFail = (e: MarkedStrike, fail: FailKey | null) => {
@@ -1392,6 +1406,52 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
             </div>
           )}
           {markMsg && <p className="pt-1 text-xs text-red-600">{markMsg}</p>}
+          {(() => {
+            const st = events.filter((e) => e.kind === 'strike' && !(e as MarkedStrike).twin) as MarkedStrike[];
+            const checked = st.filter((e) => e.waza);
+            const aiOk = checked.filter((e) => e.waza === e.wazaAi).length;
+            const exportTrain = () => {
+              const title = analysis.title || analysis.id;
+              const data = buildTrainExport({ title, analysisId: analysis.id, fps, frames: frames ?? null, events, marks, guess: (e) => aiWaza(e, wazaModel) });
+              const a = document.createElement('a');
+              a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+              a.download = exportFileName(title);
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+              setTrainMsg(`書き出しました（打突 ${data.strikes.length}本のうち、技を確かめた ${data.strikes.filter((x) => x.waza).length}本）。Google ドライブの kendo_colab/labels に置き、動画は kendo_colab/videos に「${title}」の名前で置いてください。`);
+            };
+            const importModel = async (f: File | undefined) => {
+              if (!f) return;
+              try {
+                const r = parseWazaModel(JSON.parse(await f.text()));
+                if (!r.ok) { setTrainMsg(r.error); return; }
+                if (r.model.video && analysis.title && r.model.video !== analysis.title) { setTrainMsg(`この動画の答えではありません（「${r.model.video}」の答えです）`); return; }
+                await saveWazaModel(r.model);
+                setTrainMsg(`読み込みました（打突 ${r.model.preds.length}本の答え）。打突を開くと「学習したAIの見立て」が出ます。合っているか押して確かめてください。`);
+              } catch { setTrainMsg('読み込めませんでした（ファイルの形が違うか、保存できませんでした）'); }
+            };
+            return (
+              <div className="mt-2 space-y-1.5 rounded-xl border border-stone-200 bg-white p-2.5 text-xs text-stone-700" data-testid="waza-train">
+                <p className="font-semibold text-stone-800">技をAIに覚えさせる（Google Colab）</p>
+                <p>技を確かめた打突 <b>{checked.length}</b> / {st.length}本{checked.length ? `・AIの見立てのまま合っていた ${aiOk}本（${Math.round((100 * aiOk) / checked.length)}%）` : ''}</p>
+                {wazaModel && (
+                  <p className="text-emerald-800" data-testid="waza-model">
+                    学習したAIの答えを使っています（{wazaModel.model.name}{wazaModel.model.accuracy != null ? `・学んでいない動画での当たり ${Math.round(wazaModel.model.accuracy * 100)}%` : ''}{wazaModel.model.majority != null ? `／いつも同じ答えなら ${Math.round(wazaModel.model.majority * 100)}%` : ''}）
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-1.5">
+                  <button onClick={exportTrain} data-testid="waza-export" className="flex h-8 items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 font-medium"><Download className="h-3.5 w-3.5" />学習用に書き出す</button>
+                  <label className="flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 font-medium">
+                    <Upload className="h-3.5 w-3.5" />Colabの答えを読み込む
+                    <input type="file" accept=".json,application/json" className="hidden" data-testid="waza-import" onChange={(ev) => { void importModel(ev.target.files?.[0]); ev.target.value = ''; }} />
+                  </label>
+                  {wazaModel && <button onClick={() => { void saveWazaModel(null); setTrainMsg('学習したAIの答えを外しました（決まりごとの見立てに戻ります）。'); }} className="h-8 rounded-lg border border-stone-300 bg-white px-2.5 text-stone-600">答えを外す</button>}
+                </div>
+                {trainMsg && <p className="text-stone-600" data-testid="waza-train-msg">{trainMsg}</p>}
+                <p className="text-[11px] text-stone-500">流れ: 打突を開いて技・当たり外れ・どちらが打ったかを確かめる → 書き出す → Colab で学ぶ → 答えを読み込む → また確かめて直す。動画はアプリからは送りません。</p>
+              </div>
+            );
+          })()}
         </div>
 
         {/* 時間ボタン */}
@@ -1468,7 +1528,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                             {(e as MarkedStrike).hit != null && (
                               <span data-testid="hit-badge" className={`shrink-0 rounded px-1.5 text-[11px] font-bold ${(e as MarkedStrike).hit ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-200 text-stone-700'}`}>{(e as MarkedStrike).hit ? '当たり' : '外れ'}</span>
                             )}
-                            <WazaBadge e={e as MarkedStrike} />
+                            <WazaBadge e={e as MarkedStrike} g={aiWaza(e as MarkedStrike, wazaModel)} />
                           </span>
                           <span className="block truncate text-[11px] text-stone-500">{CAT_LABEL[e.cat]}{e.chance ? `・${CHANCE_LABEL[e.chance] || e.chance}` : ''}{e.checks.stop === 'ok' ? '・打った後に止まった' : ''}</span>
                           {needSide(e) && <span className="block text-[11px] text-amber-800">どちらが打ったか未確認（見当は{PLAYER[e.player]}）</span>}
@@ -1537,7 +1597,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                             <FailPick e={e as MarkedStrike} onPick={(f) => pickFail(e as MarkedStrike, f)} />
                             <p className="text-stone-500">外れ＝打ったが、当たらなかった・受けられた打ち。竹刀を振っていなければ「打っていない」（消す）です。{(e as MarkedStrike).hit != null ? '人が決めた印です（もう一度押すと取り消し）。' : ''}一本かどうかは審判が決めます。</p>
                           </div>
-                          {!(e as MarkedStrike).twin && <WazaPick key={e.id} e={e as MarkedStrike} onPick={(w) => pickWaza(e as MarkedStrike, w)} />}
+                          {!(e as MarkedStrike).twin && <WazaPick key={e.id} e={e as MarkedStrike} g={aiWaza(e as MarkedStrike, wazaModel)} onPick={(w) => pickWaza(e as MarkedStrike, w)} />}
                           {debug && <PartDebugPanel e={e} />}
                           <p className="font-semibold text-stone-700">審判が見ること（○＝動画で目安あり ×＝目安なし ？＝動画では分からない）</p>
                           <ul className="space-y-0.5">

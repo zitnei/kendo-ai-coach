@@ -52,7 +52,11 @@ export const FAILS: { key: FailKey; name: string }[] = [
 ];
 export const isFailKey = (x: unknown): x is FailKey => typeof x === 'string' && FAILS.some((f) => f.key === x);
 
-export interface WazaGuess { key: WazaKey; /** 見立ての自信。low は「たぶん」 */ sure: 'mid' | 'low'; why: string }
+export interface WazaGuess {
+  key: WazaKey; /** 見立ての自信。low は「たぶん」 */ sure: 'mid' | 'low'; why: string;
+  /** model = Colab で学んだモデルの答え（無ければ決まりごとの見立て）。prob = その技らしさ（0〜1） */
+  src?: 'rule' | 'model'; prob?: number;
+}
 
 /**
  * AI の見立て。骨格と音から分かること（下がりながら打った・相手の打ちの直後・相手の出頭・小手のすぐ後の面・

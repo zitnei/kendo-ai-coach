@@ -6,6 +6,7 @@ const dir = await mkdtemp(path.join(os.tmpdir(), 'kendo-marks-'));
 const entry = path.join(dir, 'e.ts'), out = path.join(dir, 'b.mjs');
 await writeFile(entry, `export * from ${JSON.stringify(path.resolve('src/lib/strikeMarks.ts'))};\nexport { analyzeMatch } from ${JSON.stringify(path.resolve('src/lib/matchAnalysis.ts'))};\nexport { soundStrikeFrames } from ${JSON.stringify(path.resolve('src/lib/soundStrikes.ts'))};
 export * from ${JSON.stringify(path.resolve('src/lib/wazaKinds.ts'))};
+export * from ${JSON.stringify(path.resolve('src/lib/wazaTrain.ts'))};
 export { labelsFromMarks } from ${JSON.stringify(path.resolve('src/lib/strikeLabelSync.ts'))};`);
 await build({ entryPoints: [entry], outfile: out, bundle: true, platform: 'node', format: 'esm', logLevel: 'error', alias: { '@': path.resolve('src') } });
 const m = await import(pathToFileURL(out));
@@ -113,6 +114,38 @@ k = m.removeAdded(k, a.id); ok(k.added.length === 0, '足した打突を消せ�
   ts = m.setTsuba(ts, 6.1, false); ok(ts.tsuba.length === 1 && m.tsubaMark(ts, 6) === false, '「ちがう」に変えられる（同じ場面は1つ）');
   ts = m.setTsuba(ts, 6, null); ok(!('tsuba' in ts) && m.tsubaMark(ts, 6) === undefined, '取り消せる');
   ok(m.parseMarks(JSON.parse(JSON.stringify(m.setTsuba(m.emptyMarks(), 6, false)))).tsuba[0].ok === false, '保存して読み直せる');
+}
+
+// Colab へ書き出す・Colab の答えを読み込む
+{
+  const J = (x, y) => ({ x, y, visibility: 1 });
+  const P = (x) => ({ nose: J(x, 0.3), left_shoulder: J(x + 0.03, 0.38), right_shoulder: J(x - 0.03, 0.38), left_hip: J(x + 0.02, 0.58), right_hip: J(x - 0.02, 0.58), left_wrist: J(x + 0.05, 0.45), right_wrist: J(x + 0.06, 0.44) });
+  const fr = Array.from({ length: 100 }, () => ({ poses: [P(0.6), P(0.4)] }));   // ①が右・②が左
+  let mk = m.setWaza(m.setHit(m.emptyMarks(), { t: 3, player: 0 }, false), { t: 3, player: 0 }, 'nuki', 'kaeshi');
+  mk = m.setFail(mk, { t: 3, player: 0 }, 'dodged'); mk = m.setTsuba(mk, 6, true); mk = m.setMark(mk, { t: 8, player: 0 }, 'none');
+  const evs = m.applyMarks(ev, mk, 10);
+  const x = m.buildTrainExport({ title: '試合A', analysisId: 'a1', fps: 10, frames: fr, events: evs, marks: mk, guess: m.guessWaza, now: new Date(0) });
+  ok(x.kind === 'kendo-waza-train' && x.video === '試合A' && x.strikes.length === 2, '書き出し: 「打っていない」は入れない（打突2本）');
+  const s3 = x.strikes.find((q) => q.t === 3);
+  ok(s3.waza === 'nuki' && s3.wazaAi === 'kaeshi' && s3.hit === false && s3.fail === 'dodged' && s3.striker === 0, '書き出し: 技・AIの見立て・外れ・理由・打った選手');
+  ok(s3.strikerRight === true && s3.box && s3.box[0] < 0.4 && s3.box[2] > 0.6, '書き出し: 2人を囲む枠と、打った人が右にいること');
+  const s5 = x.strikes.find((q) => q.t === 5);
+  ok(s5.waza === null && s5.wazaAi === 'hiki', '書き出し: まだ確かめていない打突も、AIの見立てつきで入れる（Colab が答えを出すため）');
+  ok(x.tsuba.length === 1 && x.tsuba[0].ok === true, '書き出し: つばぜり合いの確かめ');
+  ok(m.buildTrainExport({ title: 'b', analysisId: 'b', fps: 10, frames: null, events: evs, marks: mk, guess: m.guessWaza }).strikes[0].box === null, '骨格が無ければ枠は null');
+  ok(m.exportFileName('a/b:c') === 'a_b_c_技.json', 'ファイル名に使えない文字は _');
+
+  ok(!m.parseWazaModel({ kind: 'x' }).ok && !m.parseWazaModel({ kind: 'kendo-waza-ai', preds: [{ t: 1, striker: 0, waza: 'zzz', prob: 1 }] }).ok, '形の違う答えは読まない');
+  const r = m.parseWazaModel({ kind: 'kendo-waza-ai', video: '試合A', model: { name: '12-08', accuracy: 0.7, majority: 0.6 },
+    preds: [{ t: 3.1, striker: 0, waza: 'debana', prob: 0.8 }, { t: 5, striker: 1, waza: 'harai', prob: 0.4 }] });
+  ok(r.ok && r.model.preds.length === 2 && r.model.model.accuracy === 0.7, 'Colab の答えを読める');
+  const q = m.applyMarks(ev, m.emptyMarks(), 10);
+  const g3 = m.aiWaza(q.find((e) => e.t === 3), r.model), g5 = m.aiWaza(q.find((e) => e.t === 5), r.model), g8 = m.aiWaza(q.find((e) => e.t === 8), r.model);
+  ok(g3.key === 'debana' && g3.src === 'model' && g3.sure === 'mid', '同じ打突（0.25秒以内・同じ選手）は学習したAIの答え');
+  ok(g5.key === 'harai' && g5.sure === 'low', '自信が低ければ「低い」');
+  ok(g8.key === 'ippon' && g8.src !== 'model', '答えが無い打突は決まりごとの見立て');
+  const swapped = m.applyMarks(ev, m.setBy(m.emptyMarks(), { t: 3, player: 0 }, 1), 10).find((e) => e.t === 3);
+  ok(m.aiWaza(swapped, r.model).src !== 'model', '打った選手を直したら、その選手の答えを使う（無ければ決まりごと）');
 }
 
 // 音からの候補: 二人が向かい合って立つだけ（骨格の動きでは打突0本）でも、音のコマを渡せば候補になる

@@ -3,23 +3,22 @@
 // 外れの打突には「何が起きたか」も選べる。つばぜり合いの場面にも「合ってる／ちがう」を出す。
 import { useState } from 'react';
 import { Check, X } from 'lucide-react';
-import { FAILS, WAZA, WAZA_BY_KEY, WAZA_GROUP_LABEL, guessWaza, type FailKey, type WazaGroup, type WazaKey } from '@/lib/wazaKinds';
+import { FAILS, WAZA, WAZA_BY_KEY, WAZA_GROUP_LABEL, type FailKey, type WazaGroup, type WazaGuess, type WazaKey } from '@/lib/wazaKinds';
 import type { MarkedStrike } from '@/lib/strikeMarks';
 
 const GROUPS: WazaGroup[] = ['shikake', 'oji', 'other'];
 const btn = (on: boolean) => `h-9 rounded-lg border px-3 text-sm font-bold ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-stone-300 bg-white text-stone-700'}`;
 
 /** 一覧の行に出す短い印。人が確かめた技は緑、まだなら「AI: 〜？」 */
-export function WazaBadge({ e }: { e: MarkedStrike }) {
+export function WazaBadge({ e, g }: { e: MarkedStrike; g: WazaGuess }) {
   if (e.twin) return null;
   if (e.waza) {
     return <span data-testid="waza-badge" className="shrink-0 rounded bg-emerald-100 px-1.5 text-[11px] font-bold text-emerald-800">{WAZA_BY_KEY[e.waza].name}</span>;
   }
-  return <span data-testid="waza-badge" title="AIの見立て（まだ確かめていません）" className="shrink-0 rounded border border-dashed border-stone-300 px-1.5 text-[11px] text-stone-500">AI: {WAZA_BY_KEY[guessWaza(e).key].name}？</span>;
+  return <span data-testid="waza-badge" title="AIの見立て（まだ確かめていません）" className="shrink-0 rounded border border-dashed border-stone-300 px-1.5 text-[11px] text-stone-500">AI: {WAZA_BY_KEY[g.key].name}？</span>;
 }
 
-export function WazaPick({ e, onPick }: { e: MarkedStrike; onPick: (waza: WazaKey | null) => void }) {
-  const g = guessWaza(e);
+export function WazaPick({ e, g, onPick }: { e: MarkedStrike; g: WazaGuess; onPick: (waza: WazaKey | null) => void }) {
   const ai = WAZA_BY_KEY[g.key];
   const decided = e.waza ? WAZA_BY_KEY[e.waza] : null;
   const agreed = !!e.waza && e.waza === g.key;
@@ -27,7 +26,7 @@ export function WazaPick({ e, onPick }: { e: MarkedStrike; onPick: (waza: WazaKe
   const showList = choosing || (!!e.waza && !agreed);
   return (
     <div className="space-y-1.5 rounded-lg border border-brand-200 bg-brand-50/60 p-2" data-testid="waza-pick">
-      <p className="font-semibold text-stone-800">技（AIの見立て）</p>
+      <p className="font-semibold text-stone-800">技（{g.src === 'model' ? '学習したAIの見立て' : 'AIの見立て'}）</p>
       <div className="rounded-lg bg-white px-2 py-1.5">
         <p className="text-sm font-bold text-stone-900">{ai.name}<span className="ml-1.5 text-[11px] font-normal text-stone-500">{WAZA_GROUP_LABEL[ai.group].split('（')[0]}・自信{g.sure === 'mid' ? 'ふつう' : '低い'}</span></p>
         <p className="text-[11px] text-stone-500">見立ての理由: {g.why}</p>
