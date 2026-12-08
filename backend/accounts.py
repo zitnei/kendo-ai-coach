@@ -821,6 +821,12 @@ def delete_analysis(aid: str, user: dict = Depends(current_user)):
 # 試合ビューアで部位・「打っていない」・打った選手・見逃した打突を押すと、その分析の印を丸ごと送ってくる。
 # 竹刀と部位の見分け方を学び直すための材料。見てよい分析にだけ書ける。動画は受け取らない（骨格の数字だけ）。
 LABEL_PARTS = ("men", "kote", "do", "tsuki", "none")
+# 部位は決めずに技だけ決めた打突は part="unknown" で来る（部位の数には入れない）
+LABEL_PARTS_IN = LABEL_PARTS + ("unknown",)
+# 技（frontend/src/lib/wazaKinds.ts と同じ鍵）と、外れのとき何が起きたか
+LABEL_WAZA = ("ippon", "nidan", "harai", "maki", "katsugi", "hiki", "katate",
+              "kaeshi", "suriage", "uchiotoshi", "nuki", "debana", "tsuba")
+LABEL_FAIL = ("blocked", "dodged", "shallow", "offTarget", "beaten", "broken", "other")
 LABEL_MAX = 500
 LABEL_MAX_BYTES = 4_000_000
 
@@ -836,7 +842,7 @@ async def put_strike_labels(aid: str, request: Request, user: dict = Depends(cur
         raise HTTPException(400, "印の形が正しくありません")
     clean = []
     for x in labels:
-        if not isinstance(x, dict) or x.get("part") not in LABEL_PARTS:
+        if not isinstance(x, dict) or x.get("part") not in LABEL_PARTS_IN:
             continue
         try:
             t = float(x["t"]); striker = int(x["striker"])
@@ -848,18 +854,27 @@ async def put_strike_labels(aid: str, request: Request, user: dict = Depends(cur
         clean.append({"t": round(t, 2), "part": x["part"], "striker": striker, "added": bool(x.get("added")),
                       # hit = 人が見た当たり（True）／外れ（False）。決めていなければ入れない
                       **({"hit": x["hit"]} if isinstance(x.get("hit"), bool) else {}),
+                      # waza = 人が確かめた技 / wazaAi = そのとき AI が出していた見立て / fail = 外れのとき何が起きたか
+                      **({"waza": x["waza"]} if x.get("waza") in LABEL_WAZA else {}),
+                      **({"wazaAi": x["wazaAi"]} if x.get("waza") in LABEL_WAZA and x.get("wazaAi") in LABEL_WAZA else {}),
+                      **({"fail": x["fail"]} if x.get("hit") is False and x.get("fail") in LABEL_FAIL else {}),
                       "pose": pose[:40] if pose else None})
     fps = b.get("fps") if isinstance(b.get("fps"), (int, float)) else 10
+    # 「近づいて重なった（つばぜり合い？）」を人が確かめた印。ok=False はつばぜり合いではなかった
+    tsuba = []
+    for x in (b.get("tsuba") if isinstance(b.get("tsuba"), list) else [])[:LABEL_MAX]:
+        if isinstance(x, dict) and isinstance(x.get("ok"), bool) and isinstance(x.get("t"), (int, float)) and 0 <= x["t"] < 36000:
+            tsuba.append({"t": round(float(x["t"]), 2), "ok": x["ok"]})
     with db() as c:
         r = _get_analysis(c, user, aid)    # 見てよい分析だけ
-        if not clean:
+        if not clean and not tsuba:
             c.execute("DELETE FROM strike_labels WHERE analysis_id=?", (aid,))
         else:
             c.execute("INSERT INTO strike_labels(analysis_id,player_id,updated_by,updated_date,data) VALUES(?,?,?,?,?) "
                       "ON CONFLICT(analysis_id) DO UPDATE SET player_id=excluded.player_id, updated_by=excluded.updated_by, "
                       "updated_date=excluded.updated_date, data=excluded.data",
-                      (aid, r["player_id"], user["id"], now_iso(), json.dumps({"fps": fps, "labels": clean}, ensure_ascii=False)))
-    return {"ok": True, "saved": len(clean)}
+                      (aid, r["player_id"], user["id"], now_iso(), json.dumps({"fps": fps, "labels": clean, **({"tsuba": tsuba} if tsuba else {})}, ensure_ascii=False)))
+    return {"ok": True, "saved": len(clean) + len(tsuba)}
 
 
 @router.get("/strike-labels/summary")
@@ -868,16 +883,23 @@ def strike_labels_summary(user: dict = Depends(current_user)):
     if user["role"] not in ("admin", "staff"):
         raise HTTPException(403, "管理者とスタッフだけが見られます")
     parts = {p: 0 for p in LABEL_PARTS}
-    n_an = with_pose = added = 0
+    n_an = with_pose = added = waza_n = waza_ai_ok = 0
+    waza = {}
     with db() as c:
         for (d,) in c.execute("SELECT data FROM strike_labels"):
             n_an += 1
             for x in json.loads(d).get("labels", []):
-                parts[x["part"]] = parts.get(x["part"], 0) + 1
+                if x.get("waza"):
+                    waza[x["waza"]] = waza.get(x["waza"], 0) + 1
+                    waza_n += 1
+                    waza_ai_ok += x.get("wazaAi") == x["waza"]
+                if x["part"] != "unknown":
+                    parts[x["part"]] = parts.get(x["part"], 0) + 1
                 with_pose += bool(x.get("pose"))
                 added += bool(x.get("added"))
+    # waza_ai_ok = 人が確かめた技のうち、AI の見立てがそのまま合っていた数
     return {"analyses": n_an, "parts": parts, "with_pose": with_pose, "added": added,
-            "goal": STRIKE_LABEL_GOAL}
+            "goal": STRIKE_LABEL_GOAL, "waza": waza, "waza_checked": waza_n, "waza_ai_ok": waza_ai_ok}
 
 
 # 学び直しの目安: 面・小手・胴それぞれこの本数（今ある試合6本の正解は 面118・小手49・胴19）

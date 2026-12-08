@@ -14,7 +14,9 @@ import type { Analysis, Frame, Pose } from '@/lib/types';
 import { analyzeMatch, type MatchAnalysis } from '@/lib/matchAnalysis';
 import { soundStrikeFrames, SOUND_STRIKE_RISE_DB } from '@/lib/soundStrikes';
 import { soundEventThresholds } from '@/lib/strikeScore';
-import { applyMarks, parseMarks, setBy, setMark, setWho as setStrikeWho, addStrike, setAddedPart, setHit, setAddedHit, removeAdded, countMarks, type StrikeMarks, type MarkedStrike, type UserPart } from '@/lib/strikeMarks';
+import { applyMarks, parseMarks, setBy, setMark, setWho as setStrikeWho, addStrike, setAddedPart, setHit, setAddedHit, removeAdded, countMarks, setWaza, setAddedWaza, setFail, setAddedFail, setTsuba, tsubaMark, type StrikeMarks, type MarkedStrike, type UserPart } from '@/lib/strikeMarks';
+import { guessWaza, type FailKey, type WazaKey } from '@/lib/wazaKinds';
+import { WazaBadge, WazaPick, FailPick, TsubaPick } from '@/components/kendo/WazaPick';
 import { updateAnalysis } from '@/lib/store';
 import { syncStrikeLabels } from '@/lib/strikeLabelSync';
 import { targetZones, PARTS, PART_JP, type Part } from '@/lib/strikePart';
@@ -478,6 +480,16 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
   const pickHit = (e: MarkedStrike, hit: boolean | null) => {
     if (e.added) void saveMarks(setAddedHit(marks, e.id, hit));
     else void saveMarks(setHit(marks, { t: e.t, player: e.autoPlayer ?? e.player }, hit, !!e.twin));
+  };
+  // 技: AI の見立てに「合ってる」を押す（waza=見立て）か、ちがうときに選ぶ。もう一度押すと取り消し
+  const pickWaza = (e: MarkedStrike, waza: WazaKey | null) => {
+    if (e.added) void saveMarks(setAddedWaza(marks, e.id, waza));
+    else void saveMarks(setWaza(marks, { t: e.t, player: e.autoPlayer ?? e.player }, waza, waza ? guessWaza(e).key : null));
+  };
+  // 外れのとき、何が起きたか
+  const pickFail = (e: MarkedStrike, fail: FailKey | null) => {
+    if (e.added) void saveMarks(setAddedFail(marks, e.id, fail));
+    else void saveMarks(setFail(marks, { t: e.t, player: e.autoPlayer ?? e.player }, fail));
   };
   // 一覧の「消す」ボタン。打突でない候補を一覧から外す（相打ちは、消した選手の分だけ外す）。すぐ元に戻せる
   const [undoDel, setUndoDel] = useState<{ prev: StrikeMarks; label: string } | null>(null);
@@ -1374,8 +1386,8 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
               {[0, 1].map((k) => (
                 <button key={k} onClick={() => addHere(k as 0 | 1)} className="h-8 rounded-lg border border-stone-300 bg-white px-2.5 font-medium" style={{ color: TEXT_COLORS[k] }}>{PLAYER[k]}が打った</button>
               ))}
-              {(markCount.decided > 0 || markCount.rejected > 0 || markCount.added > 0 || markCount.hit + markCount.miss > 0) && (
-                <span className="text-stone-500">人が決めた部位 {markCount.decided}・外した {markCount.rejected}・足した {markCount.added}{markCount.hit + markCount.miss > 0 ? `・当たり ${markCount.hit}・外れ ${markCount.miss}` : ''}</span>
+              {(markCount.decided > 0 || markCount.rejected > 0 || markCount.added > 0 || markCount.hit + markCount.miss > 0 || markCount.waza > 0 || markCount.tsuba > 0) && (
+                <span className="text-stone-500">人が決めた部位 {markCount.decided}・外した {markCount.rejected}・足した {markCount.added}{markCount.hit + markCount.miss > 0 ? `・当たり ${markCount.hit}・外れ ${markCount.miss}` : ''}{markCount.waza > 0 ? `・技を確かめた ${markCount.waza}（AIのまま ${markCount.wazaAiOk}）` : ''}{markCount.tsuba > 0 ? `・つばぜり合いを確かめた ${markCount.tsuba}` : ''}</span>
               )}
             </div>
           )}
@@ -1456,6 +1468,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                             {(e as MarkedStrike).hit != null && (
                               <span data-testid="hit-badge" className={`shrink-0 rounded px-1.5 text-[11px] font-bold ${(e as MarkedStrike).hit ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-200 text-stone-700'}`}>{(e as MarkedStrike).hit ? '当たり' : '外れ'}</span>
                             )}
+                            <WazaBadge e={e as MarkedStrike} />
                           </span>
                           <span className="block truncate text-[11px] text-stone-500">{CAT_LABEL[e.cat]}{e.chance ? `・${CHANCE_LABEL[e.chance] || e.chance}` : ''}{e.checks.stop === 'ok' ? '・打った後に止まった' : ''}</span>
                           {needSide(e) && <span className="block text-[11px] text-amber-800">どちらが打ったか未確認（見当は{PLAYER[e.player]}）</span>}
@@ -1467,7 +1480,12 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                       </>
                     ) : (
                       <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-bold text-purple-800">近づいて重なった（つばぜり合い？）</span>
+                        <span className="flex items-center gap-1.5">
+                          <span className="min-w-0 truncate text-sm font-bold text-purple-800">近づいて重なった（つばぜり合い？）</span>
+                          {tsubaMark(marks, e.t) != null && (
+                            <span data-testid="tsuba-badge" className={`shrink-0 rounded px-1.5 text-[11px] font-bold ${tsubaMark(marks, e.t) ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-200 text-stone-700'}`}>{tsubaMark(marks, e.t) ? 'つばぜり合い' : 'ちがう'}</span>
+                          )}
+                        </span>
                         <span className="block text-[11px] text-stone-500">{fmtTime(e.t)}〜{fmtTime(e.end)}（{(e.end - e.t).toFixed(1)}秒）</span>
                       </span>
                     )}
@@ -1516,8 +1534,10 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                                 );
                               })}
                             </div>
+                            <FailPick e={e as MarkedStrike} onPick={(f) => pickFail(e as MarkedStrike, f)} />
                             <p className="text-stone-500">外れ＝打ったが、当たらなかった・受けられた打ち。竹刀を振っていなければ「打っていない」（消す）です。{(e as MarkedStrike).hit != null ? '人が決めた印です（もう一度押すと取り消し）。' : ''}一本かどうかは審判が決めます。</p>
                           </div>
+                          {!(e as MarkedStrike).twin && <WazaPick key={e.id} e={e as MarkedStrike} onPick={(w) => pickWaza(e as MarkedStrike, w)} />}
                           {debug && <PartDebugPanel e={e} />}
                           <p className="font-semibold text-stone-700">審判が見ること（○＝動画で目安あり ×＝目安なし ？＝動画では分からない）</p>
                           <ul className="space-y-0.5">
@@ -1535,7 +1555,10 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                           {e.renzoku && <p>{RENZOKU_RULE}</p>}
                           <p className="flex gap-1"><Flag className="mt-0.5 h-3 w-3 shrink-0 text-red-500" />{FLAG_RULE}</p>
                         </>
-                      ) : <p>{TSUBA_RULE}</p>}
+                      ) : (<>
+                        <TsubaPick ok={tsubaMark(marks, e.t)} onPick={(ok) => void saveMarks(setTsuba(marks, e.t, ok))} />
+                        <p>{TSUBA_RULE}</p>
+                      </>)}
                     </div>
                   )}
                 </li>

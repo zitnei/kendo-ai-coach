@@ -4,7 +4,9 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
 const dir = await mkdtemp(path.join(os.tmpdir(), 'kendo-marks-'));
 const entry = path.join(dir, 'e.ts'), out = path.join(dir, 'b.mjs');
-await writeFile(entry, `export * from ${JSON.stringify(path.resolve('src/lib/strikeMarks.ts'))};\nexport { analyzeMatch } from ${JSON.stringify(path.resolve('src/lib/matchAnalysis.ts'))};\nexport { soundStrikeFrames } from ${JSON.stringify(path.resolve('src/lib/soundStrikes.ts'))};`);
+await writeFile(entry, `export * from ${JSON.stringify(path.resolve('src/lib/strikeMarks.ts'))};\nexport { analyzeMatch } from ${JSON.stringify(path.resolve('src/lib/matchAnalysis.ts'))};\nexport { soundStrikeFrames } from ${JSON.stringify(path.resolve('src/lib/soundStrikes.ts'))};
+export * from ${JSON.stringify(path.resolve('src/lib/wazaKinds.ts'))};
+export { labelsFromMarks } from ${JSON.stringify(path.resolve('src/lib/strikeLabelSync.ts'))};`);
 await build({ entryPoints: [entry], outfile: out, bundle: true, platform: 'node', format: 'esm', logLevel: 'error', alias: { '@': path.resolve('src') } });
 const m = await import(pathToFileURL(out));
 let bad = 0; const ok = (c, name) => { console.log(`${c ? '  ok ' : '  NG '} ${name}`); if (!c) bad++; };
@@ -61,6 +63,56 @@ k = m.removeAdded(k, a.id); ok(k.added.length === 0, '足した打突を消せ�
   h = m.addStrike(m.emptyMarks(), 4, 1, 'men'); h = m.setAddedHit(h, h.added[0].id, true);
   ok(m.applyMarks(ev, h).find((e) => e.added).hit === true, '足した打突にも付けられる');
   h = m.setAddedHit(h, h.added[0].id, null); ok(!('hit' in h.added[0]), '足した打突の印を取り消せる');
+}
+
+// 技: AI の見立て → 合ってる／ちがう → 選ぶ。外れのとき何が起きたか。つばぜり合いの確かめ
+{
+  ok(m.guessWaza({ cat: 'hiki', chance: null, renzoku: false, tech: null }).key === 'hiki', '下がりながら打った → 引き技');
+  ok(m.guessWaza({ cat: 'shikake', chance: null, renzoku: true, tech: '面' }).key === 'nidan', '小手のすぐ後の面 → 二三段の技');
+  ok(m.guessWaza({ cat: 'shikake', chance: 'debana', renzoku: false, tech: null }).key === 'debana', '相手の出頭 → 出ばな技');
+  ok(m.guessWaza({ cat: 'oji', chance: null, renzoku: false, tech: '胴' }).key === 'kaeshi', '応じて胴 → 返し技');
+  ok(m.guessWaza({ cat: 'shikake', chance: null, renzoku: false, tech: null, doubt: '鍔ぜり合いの最中で、引いて打っていない' }).key === 'tsuba', 'つばぜり合いの最中 → つばぜり合い');
+  ok(m.guessWaza({ cat: 'shikake', chance: null, renzoku: false, tech: null }).key === 'ippon', 'それ以外 → 一本打ち');
+  ok(m.WAZA.filter((w) => w.group === 'shikake').length === 7 && m.WAZA.filter((w) => w.group === 'oji').length === 5 && m.WAZA_BY_KEY.debana.group === 'oji', '仕掛け技7（一本打ちを足した）・応じ技5（出ばなは応じ技）');
+
+  const k0 = { t: 3, player: 0 };
+  let w = m.setWaza(m.emptyMarks(), k0, 'hiki', 'hiki');
+  let q = m.applyMarks(ev, w);
+  ok(q[0].waza === 'hiki' && q[0].wazaAi === 'hiki' && q.length === 4, '「合ってる」で技が付く（部位を決めなくてよい）');
+  ok(m.countMarks(w).waza === 1 && m.countMarks(w).wazaAiOk === 1, '数: 確かめた1・AIのまま1');
+  w = m.setWaza(w, k0, 'kaeshi', 'hiki'); q = m.applyMarks(ev, w);
+  ok(q[0].waza === 'kaeshi' && q[0].wazaAi === 'hiki' && m.countMarks(w).wazaAiOk === 0, '「ちがう」で選び直すと AI の見立ても残る');
+  w = m.setMark(w, k0, 'do'); ok(m.applyMarks(ev, w)[0].waza === 'kaeshi', '部位を決めても技は残る');
+  w = m.setBy(w, k0, 1); ok(m.applyMarks(ev, w).find((e) => e.t === 3).waza === 'kaeshi', '打った選手を直しても技は残る');
+  w = m.setWho(w, k0, 'both'); ok(m.applyMarks(ev, w).find((e) => e.t === 3 && !e.twin).waza === 'kaeshi', '相打ちにしても技は残る');
+  w = m.setWho(w, k0, 0); ok(!('hit2' in w.marks[0]), '相打ちをやめたら、もう一方の当たりは消える');
+  w = m.setWaza(w, k0, null, null); ok(!('waza' in w.marks[0]) && !('wazaAi' in w.marks[0]), 'もう一度押すと取り消し');
+  w = m.setWaza(m.emptyMarks(), k0, 'ippon', 'ippon'); w = m.setWaza(w, k0, null, null); ok(w.marks.length === 0, '取り消したら印ごと消える');
+  w = m.setWaza(m.emptyMarks(), k0, 'ippon', 'ippon'); w = m.setMark(w, k0, 'none'); ok(!('waza' in w.marks[0]), '「打っていない」にしたら技は消える');
+
+  // 外れのとき
+  let f = m.setFail(m.emptyMarks(), k0, 'blocked'); ok(f.marks.length === 0, '外れの印が無ければ、理由は付かない');
+  f = m.setHit(m.emptyMarks(), k0, false); f = m.setFail(f, k0, 'blocked');
+  ok(m.applyMarks(ev, f)[0].fail === 'blocked', '外れに理由を付けられる');
+  f = m.setWaza(f, k0, 'hiki', 'hiki'); ok(m.applyMarks(ev, f)[0].fail === 'blocked', '技を決めても理由は残る');
+  f = m.setHit(f, k0, true); ok(!('fail' in f.marks[0]) && m.applyMarks(ev, f)[0].fail === undefined, '当たりに変えたら理由は消える');
+  let fa = m.addStrike(m.emptyMarks(), 4, 1, null); const id = fa.added[0].id;
+  fa = m.setAddedHit(fa, id, false); fa = m.setAddedFail(fa, id, 'dodged'); fa = m.setAddedWaza(fa, id, 'nuki');
+  let qa = m.applyMarks(ev, fa).find((e) => e.added);
+  ok(qa.fail === 'dodged' && qa.waza === 'nuki', '足した打突にも技と理由を付けられる');
+  fa = m.setAddedHit(fa, id, true); ok(!('fail' in fa.added[0]), '足した打突も、当たりにしたら理由は消える');
+
+  // 正解データとして送る形
+  const lab = m.labelsFromMarks(m.setFail(m.setWaza(m.setHit(m.emptyMarks(), k0, false), k0, 'kaeshi', 'hiki'), k0, 'beaten'), [], 10);
+  ok(lab.length === 1 && lab[0].part === 'unknown' && lab[0].waza === 'kaeshi' && lab[0].wazaAi === 'hiki' && lab[0].fail === 'beaten' && lab[0].hit === false, '部位なしでも技を送る（部位は unknown）');
+  ok(m.labelsFromMarks(m.setHit(m.emptyMarks(), k0, true), [], 10).length === 0, '技も部位も無ければ今までどおり送らない');
+
+  // つばぜり合い
+  let ts = m.setTsuba(m.emptyMarks(), 6, true);
+  ok(m.tsubaMark(ts, 6.2) === true && m.countMarks(ts).tsuba === 1, 'つばぜり合いに「合ってる」');
+  ts = m.setTsuba(ts, 6.1, false); ok(ts.tsuba.length === 1 && m.tsubaMark(ts, 6) === false, '「ちがう」に変えられる（同じ場面は1つ）');
+  ts = m.setTsuba(ts, 6, null); ok(!('tsuba' in ts) && m.tsubaMark(ts, 6) === undefined, '取り消せる');
+  ok(m.parseMarks(JSON.parse(JSON.stringify(m.setTsuba(m.emptyMarks(), 6, false)))).tsuba[0].ok === false, '保存して読み直せる');
 }
 
 // 音からの候補: 二人が向かい合って立つだけ（骨格の動きでは打突0本）でも、音のコマを渡せば候補になる

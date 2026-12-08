@@ -40,14 +40,19 @@ function snippet(frames: Frame[], fps: number, t: number, striker: 0 | 1): unkno
 
 export function labelsFromMarks(marks: StrikeMarks, frames: Frame[], fps: number): StrikeLabel[] {
   const out: StrikeLabel[] = [];
+  // 部位を決めていなくても、技を決めた打突は送る（部位は unknown）
+  const extra = (m: { hit?: boolean; waza?: string; wazaAi?: string; fail?: string }, rejected: boolean) => rejected ? {} : {
+    ...(typeof m.hit === 'boolean' ? { hit: m.hit } : {}), ...(m.waza ? { waza: m.waza, ...(m.wazaAi ? { wazaAi: m.wazaAi } : {}) } : {}),
+    ...(m.hit === false && m.fail ? { fail: m.fail } : {}),
+  };
   for (const m of marks.marks) {
-    if (!m.part) continue;
+    if (!m.part && !m.waza) continue;
     const striker = (m.by ?? m.player) as 0 | 1;
-    out.push({ t: m.t, part: m.part, striker, added: false, ...(typeof m.hit === 'boolean' && m.part !== 'none' ? { hit: m.hit } : {}), pose: snippet(frames, fps, m.t, striker) });
+    out.push({ t: m.t, part: m.part ?? 'unknown', striker, added: false, ...extra(m, m.part === 'none'), pose: snippet(frames, fps, m.t, striker) });
   }
   for (const m of marks.added) {
-    if (!m.part) continue;
-    out.push({ t: m.t, part: m.part, striker: m.player, added: true, ...(typeof m.hit === 'boolean' ? { hit: m.hit } : {}), pose: snippet(frames, fps, m.t, m.player) });
+    if (!m.part && !m.waza) continue;
+    out.push({ t: m.t, part: m.part ?? 'unknown', striker: m.player, added: true, ...extra(m, false), pose: snippet(frames, fps, m.t, m.player) });
   }
   return out;
 }
@@ -61,6 +66,6 @@ export function syncStrikeLabels(analysisId: string, marks: StrikeMarks, frames:
   if (old) clearTimeout(old);
   timers.set(analysisId, setTimeout(() => {
     timers.delete(analysisId);
-    strikeLabels.put(analysisId, fps, labelsFromMarks(marks, frames, fps)).catch(() => { /* 送れなくても印は分析に残っている */ });
+    strikeLabels.put(analysisId, fps, labelsFromMarks(marks, frames, fps), marks.tsuba ?? []).catch(() => { /* 送れなくても印は分析に残っている */ });
   }, 2000));
 }
