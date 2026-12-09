@@ -18,6 +18,7 @@ import { applyMarks, parseMarks, setBy, setMark, setWho as setStrikeWho, addStri
 import { type FailKey, type WazaKey } from '@/lib/wazaKinds';
 import { aiPart, aiWaza, buildTrainExport, exportFileName, parsePartModel, parseWazaModel, type PartModel, type WazaModel } from '@/lib/wazaTrain';
 import { WazaBadge, WazaPick, FailPick, TsubaPick } from '@/components/kendo/WazaPick';
+import ColabKeyButton from '@/components/kendo/ColabKeyButton';
 import { updateAnalysis } from '@/lib/store';
 import { syncStrikeLabels } from '@/lib/strikeLabelSync';
 import { targetZones, PARTS, PART_JP, type Part } from '@/lib/strikePart';
@@ -1479,6 +1480,7 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                   {wazaModel && <button onClick={() => { void saveWazaModel(null); setTrainMsg('学習したAIの答えを外しました（決まりごとの見立てに戻ります）。'); }} className="h-8 rounded-lg border border-stone-300 bg-white px-2.5 text-stone-600">答えを外す</button>}
                 </div>
                 {trainMsg && <p className="text-stone-600" data-testid="waza-train-msg">{trainMsg}</p>}
+                <ColabKeyButton />
                 <p className="text-[11px] text-stone-500">流れ: 打突を開いて技・当たり外れ・どちらが打ったかを確かめる → 書き出す → Colab で学ぶ → 答えを読み込む → また確かめて直す。動画はアプリからは送りません。</p>
               </div>
             );

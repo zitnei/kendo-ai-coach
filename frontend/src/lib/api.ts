@@ -45,6 +45,13 @@ export const strikeLabels = {
   summary: () => api<StrikeLabelSummary>('GET', '/strike-labels/summary'),
 };
 
+// Colab の鍵（Colab が学習の答えをサーバーへ直接送るためだけの鍵。管理者・スタッフだけ）
+export const colabKey = {
+  status: () => api<{ has_key: boolean; created_at: string | null; last_used: string | null }>('GET', '/colab-key'),
+  create: () => api<{ key: string }>('POST', '/colab-key'),
+  remove: () => api<{ ok: boolean }>('DELETE', '/colab-key'),
+};
+
 // 人が直した骨格（骨格のAIを学び直す材料）。直したコマの、直す前と後の骨格の数字だけを分析ごとに丸ごと送る
 export type PoseFix = { i: number; t: number; k: 0 | 1; hand: boolean; before: number[] | null; after: number[] | null };
 export type PoseFixSummary = { analyses: number; frames: number; hand: number };

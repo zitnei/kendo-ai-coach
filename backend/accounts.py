@@ -146,6 +146,9 @@ def init_db() -> None:
         c.execute("""CREATE TABLE IF NOT EXISTS strike_labels (
             analysis_id TEXT PRIMARY KEY, player_id TEXT, updated_by TEXT, updated_date TEXT NOT NULL,
             data TEXT NOT NULL)""")
+        # Colab の鍵（Colab が学習の答えをこのサーバーへ送るためだけの鍵。ログインには使えない。1人1つ）
+        c.execute("""CREATE TABLE IF NOT EXISTS colab_keys (
+            key_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, last_used TEXT)""")
         # わたしの師匠動画（親・子どもが自分の家族だけのために登録する動画。ほかの家族には見えない）
         c.execute("""CREATE TABLE IF NOT EXISTS my_refs (
             id TEXT PRIMARY KEY, family_id TEXT, created_by TEXT, data TEXT NOT NULL,
@@ -815,6 +818,83 @@ def delete_analysis(aid: str, user: dict = Depends(current_user)):
         c.execute("DELETE FROM analyses WHERE id=?", (aid,))
         c.execute("DELETE FROM strike_labels WHERE analysis_id=?", (aid,))
     return {"ok": True}
+
+
+# ---- Colab の答えを受け取る ----
+# Colab（colab_train_part.ipynb / colab_train_waza.ipynb）が学習を終えたら、答えを分析に直接送ってくる。
+# 送るのに使うのは「Colab の鍵」（管理者・スタッフがアプリで作る）。この鍵でできるのは答えを送ることだけで、
+# ログインや分析を読むことはできない。送れるのは、鍵を作った人が見てよい分析だけ。
+COLAB_KINDS = {"kendo-part-ai": "partModel", "kendo-waza-ai": "wazaModel"}
+COLAB_MAX_PREDS = 3000
+COLAB_MAX_BYTES = 2_000_000
+
+
+@router.get("/colab-key")
+def colab_key_status(user: dict = Depends(require_admin_or_staff)):
+    with db() as c:
+        r = c.execute("SELECT created_at, last_used FROM colab_keys WHERE user_id=?", (user["id"],)).fetchone()
+    return {"has_key": bool(r), "created_at": r["created_at"] if r else None, "last_used": r["last_used"] if r else None}
+
+
+@router.post("/colab-key")
+def colab_key_create(user: dict = Depends(require_admin_or_staff)):
+    """新しい鍵を作る（前の鍵は使えなくなる）。鍵はこのときだけ返す（サーバーには暗号にした形だけ残す）"""
+    key = "kc_" + secrets.token_urlsafe(32)
+    with db() as c:
+        c.execute("DELETE FROM colab_keys WHERE user_id=?", (user["id"],))
+        c.execute("INSERT INTO colab_keys(key_hash,user_id,created_at) VALUES(?,?,?)", (sha(key), user["id"], now_iso()))
+    return {"key": key}
+
+
+@router.delete("/colab-key")
+def colab_key_delete(user: dict = Depends(require_admin_or_staff)):
+    with db() as c:
+        c.execute("DELETE FROM colab_keys WHERE user_id=?", (user["id"],))
+    return {"ok": True}
+
+
+def _colab_user(request: Request) -> dict:
+    key = request.headers.get("x-kendo-colab-key", "").strip()
+    if not key:
+        raise HTTPException(401, "Colab の鍵がありません")
+    with db() as c:
+        k = c.execute("SELECT user_id FROM colab_keys WHERE key_hash=?", (sha(key),)).fetchone()
+        if not k:
+            raise HTTPException(401, "Colab の鍵がちがうか、作り直されています。アプリで鍵を作り直してください")
+        u = c.execute("SELECT * FROM users WHERE id=?", (k["user_id"],)).fetchone()
+        if not u or u["disabled"] or u["role"] not in ("admin", "staff"):
+            raise HTTPException(403, "この鍵は使えません")
+        c.execute("UPDATE colab_keys SET last_used=? WHERE key_hash=?", (now_iso(), sha(key)))
+        return public_user(u, c)
+
+
+@router.put("/colab/answers/{aid}")
+async def colab_put_answers(aid: str, request: Request):
+    raw = await request.body()
+    if len(raw) > COLAB_MAX_BYTES:
+        raise HTTPException(413, "答えが大きすぎます")
+    user = _colab_user(request)
+    try:
+        b = json.loads(raw)
+    except Exception:
+        raise HTTPException(400, "答えの形がちがいます")
+    field = COLAB_KINDS.get(b.get("kind")) if isinstance(b, dict) else None
+    preds = b.get("preds") if field else None
+    if not field or not isinstance(preds, list) or not preds or len(preds) > COLAB_MAX_PREDS:
+        raise HTTPException(400, "Colab の答え（部位か技）ではありません")
+    with db() as c:
+        r = _get_analysis(c, user, aid)
+        d = json.loads(r["data"])
+        sd = d.get("score_details")
+        try:
+            sdo = json.loads(sd) if isinstance(sd, str) and sd else (sd if isinstance(sd, dict) else {})
+        except Exception:
+            sdo = {}
+        sdo[field] = {"kind": b["kind"], "model": b.get("model") or {}, "video": str(b.get("video") or ""), "preds": preds,
+                      "sentAt": now_iso()}
+        d["score_details"] = json.dumps(sdo, ensure_ascii=False)
+        c.execute("UPDATE analyses SET data=?, updated_date=? WHERE id=?", (json.dumps(d, ensure_ascii=False), now_iso(), aid))
+    return {"ok": True, "field": field, "n": len(preds), "title": d.get("title") or ""}
 
 
 # ---- 人が決めた打突の部位（正解データ）----
