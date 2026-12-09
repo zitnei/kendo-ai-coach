@@ -16,7 +16,7 @@ import { soundStrikeFrames, SOUND_STRIKE_RISE_DB } from '@/lib/soundStrikes';
 import { soundEventThresholds } from '@/lib/strikeScore';
 import { applyMarks, parseMarks, setBy, setMark, setWho as setStrikeWho, addStrike, setAddedPart, setHit, setAddedHit, removeAdded, countMarks, setWaza, setAddedWaza, setFail, setAddedFail, setTsuba, tsubaMark, type StrikeMarks, type MarkedStrike, type UserPart } from '@/lib/strikeMarks';
 import { type FailKey, type WazaKey } from '@/lib/wazaKinds';
-import { aiWaza, buildTrainExport, exportFileName, parseWazaModel, type WazaModel } from '@/lib/wazaTrain';
+import { aiPart, aiWaza, buildTrainExport, exportFileName, parsePartModel, parseWazaModel, type PartModel, type WazaModel } from '@/lib/wazaTrain';
 import { WazaBadge, WazaPick, FailPick, TsubaPick } from '@/components/kendo/WazaPick';
 import { updateAnalysis } from '@/lib/store';
 import { syncStrikeLabels } from '@/lib/strikeLabelSync';
@@ -324,6 +324,18 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
     let sd: any = {}; try { sd = JSON.parse(sdRef.current || '{}'); } catch { /* 壊れていたら答えだけ入れる */ }
     const { wazaModel: _old, ...rest } = sd;
     const text = JSON.stringify(m ? { ...rest, wazaModel: { kind: 'kendo-waza-ai', ...m } } : rest);
+    sdRef.current = text;
+    await updateAnalysis(analysis, { score_details: text });
+  };
+  // 部位のモデル（colab_train_part.ipynb）の答え。打突を開くと「AIの見立て: 面」などが出て、押せばその部位に決まる
+  const [partModel, setPartModel] = useState<PartModel | null>(() => {
+    try { const r = parsePartModel(JSON.parse(analysis.score_details || '{}').partModel); return r.ok ? r.model : null; } catch { return null; }
+  });
+  const savePartModel = async (m: PartModel | null) => {
+    setPartModel(m);
+    let sd: any = {}; try { sd = JSON.parse(sdRef.current || '{}'); } catch { /* 壊れていたら答えだけ入れる */ }
+    const { partModel: _old, ...rest } = sd;
+    const text = JSON.stringify(m ? { ...rest, partModel: { kind: 'kendo-part-ai', ...m } } : rest);
     sdRef.current = text;
     await updateAnalysis(analysis, { score_details: text });
   };
@@ -1423,7 +1435,16 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
             const importModel = async (f: File | undefined) => {
               if (!f) return;
               try {
-                const r = parseWazaModel(JSON.parse(await f.text()));
+                const raw = JSON.parse(await f.text());
+                if (raw?.kind === 'kendo-part-ai') {
+                  const p = parsePartModel(raw);
+                  if (!p.ok) { setTrainMsg(p.error); return; }
+                  if (p.model.video && analysis.title && p.model.video !== analysis.title) { setTrainMsg(`この動画の答えではありません（「${p.model.video}」の答えです）`); return; }
+                  await savePartModel(p.model);
+                  setTrainMsg(`部位の答えを読み込みました（打突 ${p.model.preds.length}本）。打突を開くと「AIの見立て」の部位が出ます。合っていれば押してください。`);
+                  return;
+                }
+                const r = parseWazaModel(raw);
                 if (!r.ok) { setTrainMsg(r.error); return; }
                 if (r.model.video && analysis.title && r.model.video !== analysis.title) { setTrainMsg(`この動画の答えではありません（「${r.model.video}」の答えです）`); return; }
                 await saveWazaModel(r.model);
@@ -1432,8 +1453,18 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
             };
             return (
               <div className="mt-2 space-y-1.5 rounded-xl border border-stone-200 bg-white p-2.5 text-xs text-stone-700" data-testid="waza-train">
-                <p className="font-semibold text-stone-800">技をAIに覚えさせる（Google Colab）</p>
+                <p className="font-semibold text-stone-800">技・部位をAIに覚えさせる（Google Colab）</p>
                 <p>技を確かめた打突 <b>{checked.length}</b> / {st.length}本{checked.length ? `・AIの見立てのまま合っていた ${aiOk}本（${Math.round((100 * aiOk) / checked.length)}%）` : ''}</p>
+                {partModel && (() => {
+                  const sure = st.filter((e) => e.userPart && aiPart(e, partModel));
+                  const ok = sure.filter((e) => aiPart(e, partModel)!.part === e.userPart).length;
+                  return (
+                    <p className="text-emerald-800" data-testid="part-model">
+                      部位の学習したAIの答えを使っています（{partModel.model.name}{partModel.model.accuracy != null ? `・学んでいない動画での当たり ${Math.round(partModel.model.accuracy * 100)}%` : ''}{partModel.model.majority != null ? `／いつも同じ答えなら ${Math.round(partModel.model.majority * 100)}%` : ''}）{sure.length ? `。人が決めた部位 ${sure.length}本のうちAIと同じ ${ok}本` : ''}
+                      <button onClick={() => { void savePartModel(null); setTrainMsg('部位の答えを外しました。'); }} className="ml-1 underline">部位の答えを外す</button>
+                    </p>
+                  );
+                })()}
                 {wazaModel && (
                   <p className="text-emerald-800" data-testid="waza-model">
                     学習したAIの答えを使っています（{wazaModel.model.name}{wazaModel.model.accuracy != null ? `・学んでいない動画での当たり ${Math.round(wazaModel.model.accuracy * 100)}%` : ''}{wazaModel.model.majority != null ? `／いつも同じ答えなら ${Math.round(wazaModel.model.majority * 100)}%` : ''}）
@@ -1581,7 +1612,19 @@ export default function MatchViewer({ analysis, videoUrl, skeleton, left, right,
                               <button onClick={() => pickPart(e as MarkedStrike, 'none')} className="h-9 rounded-lg border border-stone-300 bg-white px-3 text-xs text-stone-600">打っていない</button>
                               {!(e as MarkedStrike).added && <button onClick={() => swapPlayer(e as MarkedStrike)} className="h-9 rounded-lg border border-stone-300 bg-white px-3 text-xs text-stone-600">打ったのは{PLAYER[1 - e.player]}</button>}
                             </div>
-                            <p className="text-stone-500">{(e as MarkedStrike).userPart ? '人が決めた部位です（もう一度押すと取り消し）。' : 'まだ決めていません。自動では部位が分かりませんでした。'}{(e as MarkedStrike).added ? ' これは人が足した打突です。' : ''}</p>
+                            {(() => {
+                              const ap = aiPart(e as MarkedStrike, partModel);
+                              if (!ap || (e as MarkedStrike).userPart) return null;
+                              const label = ap.part === 'none' ? '打っていない' : PART_JP[ap.part];
+                              return (
+                                <p className="flex flex-wrap items-center gap-1.5 text-emerald-900" data-testid="part-ai">
+                                  AIの見立て: <b>{label}</b>（{Math.round(ap.prob * 100)}%{ap.prob < 0.6 ? '・自信なし' : ''}）
+                                  <button onClick={() => pickPart(e as MarkedStrike, ap.part)} className="h-8 rounded-lg border border-emerald-600 bg-emerald-600 px-2.5 text-xs font-bold text-white">合ってる</button>
+                                  <span className="text-stone-500">ちがえば上から選んでください</span>
+                                </p>
+                              );
+                            })()}
+                            <p className="text-stone-500">{(e as MarkedStrike).userPart ? '人が決めた部位です（もう一度押すと取り消し）。' : aiPart(e as MarkedStrike, partModel) ? 'まだ決めていません。' : 'まだ決めていません。自動では部位が分かりませんでした。'}{(e as MarkedStrike).added ? ' これは人が足した打突です。' : ''}</p>
                           </div>
                           <div className="space-y-1 rounded-lg border border-brand-200 bg-brand-50/60 p-2" data-testid="hit-pick">
                             <p className="font-semibold text-stone-800">当たりましたか？（見て分かったら押してください）</p>

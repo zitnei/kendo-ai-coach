@@ -8,6 +8,7 @@
 import type { Frame } from '@/lib/types';
 import type { MarkedEvent, MarkedStrike, StrikeMarks } from '@/lib/strikeMarks';
 import { guessWaza, isWazaKey, WAZA, type WazaGuess, type WazaKey } from '@/lib/wazaKinds';
+import { PARTS, type Part } from '@/lib/strikePart';
 
 const BEFORE = 0.8, AFTER = 0.27;   // Colab が切り出す範囲（打突の何秒前〜何秒後）と同じ
 const VIS = 0.3;
@@ -31,6 +32,8 @@ export interface TrainExport {
   video: string; analysisId: string; fps: number; exportedAt: string;
   strikes: TrainStrike[];
   tsuba: { t: number; end: number; ok: boolean | null }[];
+  /** 人が「打っていない」と外した候補。部位のモデルが「打突ではない」を覚える見本にする */
+  rejected?: { t: number; striker: 0 | 1; box: [number, number, number, number] | null; strikerRight: boolean | null }[];
 }
 
 type Kp = { x: number; y: number; visibility?: number };
@@ -81,8 +84,14 @@ export function buildTrainExport(o: {
     const ok = o.marks.tsuba?.find((x) => Math.abs(x.t - s.t) <= 0.5)?.ok;
     return { t: +s.t.toFixed(2), end: +s.end.toFixed(2), ok: typeof ok === 'boolean' ? ok : null };
   });
+  const rejected = (o.marks.marks || []).filter((m) => m.part === 'none').map((m) => {
+    const striker = (m.by ?? m.player) as 0 | 1;
+    return { t: +m.t.toFixed(2), striker,
+      box: fr.length ? playersBox(fr, o.fps, m.t - BEFORE, m.t + AFTER) : null,
+      strikerRight: fr.length ? strikerOnRight(fr, o.fps, m.t, striker) : null };
+  });
   return { kind: 'kendo-waza-train', version: 1, video: o.title, analysisId: o.analysisId, fps: o.fps,
-    exportedAt: (o.now ?? new Date()).toISOString(), strikes, tsuba };
+    exportedAt: (o.now ?? new Date()).toISOString(), strikes, tsuba, rejected };
 }
 
 /** 書き出すファイルの名前（Windows で使えない文字は _ に） */
@@ -122,3 +131,31 @@ export function aiWaza(e: MarkedStrike, model: WazaModel | null | undefined): Wa
 }
 
 export const WAZA_KEYS = WAZA.map((w) => w.key);
+
+// ---- 部位の Colab の答え（colab_train_part.ipynb）----
+// 打突ごとに「面・小手・胴・突き・打突ではない」のどれかと、その確からしさ。新しい動画でも、人が確かめる前に答えが出る。
+export type PartAnswer = Part | 'none';
+const PART_ANSWERS: PartAnswer[] = [...PARTS, 'none'];
+export interface PartModelPred { t: number; striker: 0 | 1; part: PartAnswer; prob: number }
+export interface PartModel {
+  model: { name: string; accuracy: number | null; majority: number | null };
+  video: string; preds: PartModelPred[];
+}
+
+export function parsePartModel(raw: unknown): { ok: true; model: PartModel } | { ok: false; error: string } {
+  const r = raw as any;
+  if (!r || r.kind !== 'kendo-part-ai' || !Array.isArray(r.preds)) return { ok: false, error: '部位の答えのファイル（〜_部位AI.json）ではありません' };
+  const preds: PartModelPred[] = r.preds
+    .filter((p: any) => Number.isFinite(p?.t) && (p?.striker === 0 || p?.striker === 1) && PART_ANSWERS.includes(p?.part) && Number.isFinite(p?.prob))
+    .map((p: any) => ({ t: +p.t, striker: p.striker, part: p.part, prob: Math.max(0, Math.min(1, +p.prob)) }));
+  if (!preds.length) return { ok: false, error: '答えが1つも入っていません' };
+  const num = (v: any) => (Number.isFinite(v) ? +v : null);
+  return { ok: true, model: { model: { name: String(r.model?.name || 'Colab で学んだ部位のモデル'), accuracy: num(r.model?.accuracy), majority: num(r.model?.majority) },
+    video: String(r.video || ''), preds } };
+}
+
+/** この打突への、部位のモデルの答え（0.25秒以内・同じ選手）。無ければ null */
+export function aiPart(e: { t: number; player: 0 | 1 }, model: PartModel | null | undefined): PartModelPred | null {
+  return model?.preds.filter((x) => x.striker === e.player && Math.abs(x.t - e.t) <= 0.25)
+    .sort((a, b) => Math.abs(a.t - e.t) - Math.abs(b.t - e.t))[0] ?? null;
+}
