@@ -622,6 +622,19 @@ def load_cache(token):
     return per_frame, feats, meta["fps"], meta["sampled_times"]
 
 
+def frame_at(sampled_times, t):
+    """動画の秒 t にいちばん近いコマの番号"""
+    if not sampled_times:
+        return 0
+    return min(range(len(sampled_times)), key=lambda i: abs(float(sampled_times[i]) - float(t)))
+
+
+def candidates_cached(per_frame, feats, frame):
+    """保存した材料（load_cache）から、そのコマで画面で選べる人。見た目の特徴が無い人（小さく写る人）は除く"""
+    return [{"idx": j, "bbox": [round(float(v), 4) for v in d["bbox"]]}
+            for j, d in enumerate(per_frame[frame]) if feats[frame][j] is not None]
+
+
 def candidates(dets):
     """出発点のコマで、画面で選べる人（小さく写る人は除く）"""
     return [{"idx": j, "bbox": [round(float(v), 4) for v in d["bbox"]]} for j, d in enumerate(dets) if d.get("feat") is not None]

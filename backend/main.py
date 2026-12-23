@@ -1582,6 +1582,25 @@ def retrack(body: dict = Body(...)):
     return {"frames": frames_out, "pose_fps": fps, "diagnostics": diag}
 
 
+@app.post("/retrack/candidates")
+def retrack_candidates(body: dict = Body(...)):
+    """選び直しの画面で、好きな秒に動かしたときの「選べる人の枠」を返す（2人がはっきり写る場面で選べるように）。
+    検出は /extract・/jobs のときに保存したもの。返す frame をそのまま /retrack に渡せば、その場面から追い直す。"""
+    cached = player_reid.load_cache(str(body.get("token") or ""))
+    if cached is None:
+        return JSONResponse({"error": "選び直しの情報が見つかりません（時間がたって消えた可能性があります）"}, status_code=404)
+    per_frame, feats, fps, sampled_times = cached
+    try:
+        t = float(body.get("t"))
+    except Exception:
+        return JSONResponse({"error": "t（動画の秒）を指定してください"}, status_code=400)
+    if not per_frame:
+        return JSONResponse({"error": "骨格を取ったコマがありません"}, status_code=400)
+    frame = player_reid.frame_at(sampled_times, t)
+    return {"frame": frame, "time": float(sampled_times[frame]) if frame < len(sampled_times) else frame / fps,
+            "candidates": player_reid.candidates_cached(per_frame, feats, frame)}
+
+
 @app.delete("/jobs/{job_id}")
 def delete_job(job_id: str):
     """結果を受け取った後に呼ぶとメモリを解放できる（呼ばなくても一定時間で消える）。"""

@@ -102,6 +102,9 @@ class CacheTest(unittest.TestCase):
                 per_frame, feats, fps, times = got
                 self.assertEqual(len(per_frame), 3); self.assertEqual(fps, 10)
                 self.assertIsNone(feats[0][1]); self.assertIsNotNone(feats[0][0])
+                self.assertEqual(R.candidates_cached(per_frame, feats, 2), [{"idx": 0, "bbox": [0.25, 0.3, 0.35, 0.7]}])
+                self.assertEqual(R.frame_at(times, 0.17), 2); self.assertEqual(R.frame_at(times, -5), 0)
+                self.assertEqual(R.frame_at([], 3.0), 0)
                 self.assertIsNone(R.load_cache("../etc/passwd"))
                 self.assertIsNone(R.load_cache("0" * 32))
             finally:

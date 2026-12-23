@@ -128,6 +128,21 @@ export async function retrackPose(token: string, frame: number, idx: [number, nu
   return toFrames(await res.json());
 }
 
+/** 選び直しの画面で、動画の秒 t の「選べる人の枠」を聞く。古いサーバー（この入口が無い）ときは 'old' */
+export async function reidCandidatesAt(token: string, t: number):
+  Promise<{ frame: number; time: number; candidates: ReidInfo['candidates'] } | 'old'> {
+  const res = await fetch(`${BACKEND}/retrack/candidates`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, t }),
+  });
+  let body: any = null;
+  try { body = await res.json(); } catch { /* 読めない */ }
+  if (res.status === 404 && body?.detail === 'Not Found') return 'old';
+  if (!res.ok) throw new Error(String(body?.error || `骨格サーバーエラー: ${res.status}`));
+  return body;
+}
+
 // 動画ファイルをバックエンドに送って骨格フレーム配列を得る（同期・短い動画向け）
 export async function extractPoseFramesRemote(file, { fps = 10, maxSeconds = DEFAULT_MAX_SECONDS, targets = null, model = null }: any = {}) {
   const form = buildForm(file, { fps, maxSeconds, targets, model });
