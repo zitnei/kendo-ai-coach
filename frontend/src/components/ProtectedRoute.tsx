@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
+import { isGuestMode } from '@/lib/guestMode';
 
 const DefaultFallback = () => (
   <div className="fixed inset-0 flex items-center justify-center">
@@ -36,6 +37,9 @@ export default function ProtectedRoute() {
       </div>
     );
   }
+
+  // ゲストモードはログインなしで入れる（データはこの端末の中だけ）
+  if (!isAuthenticated && isGuestMode()) return <Outlet />;
 
   if (!isAuthenticated) {
     return <Navigate replace to="/login" state={{ from: `${location.pathname}${location.search}${location.hash}` }} />;

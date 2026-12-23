@@ -1,3 +1,4 @@
+import { isAuthed } from '@/lib/authState';
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { listPlayers, savePlayer, deletePlayer } from '@/lib/store';
@@ -64,6 +65,8 @@ export default function Players() {
     } catch (err) { console.error(err); }
     setLoading(false);
     // GASの結果を取り出し、まだいない名前は選手として登録する（サーバーに届かなくても選手管理は使える）
+    // ゲスト（ログインなし）は、心・体の結果をサーバーから読めないので、読みに行かない
+    if (!isAuthed()) { setIntake([]); setIntakeError(''); return; }
     try {
       const rows = await fetchIntakePlayers();
       setIntake(rows);

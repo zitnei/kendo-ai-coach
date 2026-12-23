@@ -91,3 +91,7 @@ export function saveGuestPlayer(player: Partial<Player> & { id?: string }): Play
 export function deleteGuestPlayer(id: string): void {
   write(PLAYERS_KEY, listGuestPlayers().filter((p) => p.id !== id));
 }
+
+export function clearGuestPlayers(): void {
+  write(PLAYERS_KEY, []);
+}

@@ -4,12 +4,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import PasswordInput from '@/components/PasswordInput';
 import { Label } from '@/components/ui/label';
-import { LogIn, Mail, Lock, Loader2 } from 'lucide-react';
+import { LogIn, Mail, Lock, Loader2, Eye } from 'lucide-react';
 import AuthLayout from '@/components/AuthLayout';
 import GoogleSignIn from '@/components/GoogleSignIn';
 import { auth } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { safeFrom } from '@/lib/safeFrom';
+import { isGuestMode, startGuestMode, endGuestMode } from '@/lib/guestMode';
 
 export default function Login() {
   const { signedIn, isAuthenticated } = useAuth();
@@ -26,7 +27,10 @@ export default function Login() {
     setError('');
     setLoading(true);
     try {
-      signedIn(await auth.login(email, password));
+      const u = await auth.login(email, password);
+      // ゲストで試したデータは、ログインした人のアカウントに混ぜない
+      if (isGuestMode()) await endGuestMode();
+      signedIn(u);
       navigate(from, { replace: true });
     } catch (err: any) {
       setError(err.message || 'ログインできませんでした');
@@ -45,6 +49,7 @@ export default function Login() {
         navigate(`/register?google=1&email=${encodeURIComponent(r.email)}&name=${encodeURIComponent(r.name)}`, { state: { from: location.state?.from } });
         return;
       }
+      if (isGuestMode()) await endGuestMode();
       signedIn(r.user);
       navigate(from, { replace: true });
     } catch (err: any) {
@@ -87,6 +92,15 @@ export default function Login() {
           {loading ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />ログインしています…</> : 'ログイン'}
         </Button>
       </form>
+      <div className="mt-6 border-t border-stone-200 pt-5 text-center" data-testid="guest-entry">
+        <Button type="button" variant="outline" className="w-full h-12 font-medium" onClick={() => { startGuestMode(); navigate('/home', { replace: true }); }}>
+          <Eye className="w-4 h-4 mr-2" aria-hidden="true" />ログインせずに見る（ゲスト）
+        </Button>
+        <p className="mt-2 text-xs leading-relaxed text-stone-500">
+          はじめての方・企業の方のお試し用です。見本の分析を見たり、動画を入れて試したりできます。
+          ゲストで入れたデータはこの端末の中だけに保存され、ゲストを終えると消えます。
+        </p>
+      </div>
     </AuthLayout>
   );
 }

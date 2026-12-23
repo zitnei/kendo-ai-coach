@@ -63,6 +63,8 @@ async function migrateOnce(): Promise<void> {
   try {
     if (typeof localStorage === 'undefined') return;
     if (localStorage.getItem(MIGRATED_FLAG)) return;
+    // ゲストで試したデータは、ログインした人のアカウントへ移さない（ゲストを終えるときに消す）
+    if (localStorage.getItem('kendo_guest_mode') === '1') return;
 
     const analyses = readLegacy<Analysis>(LEGACY_ANALYSES_KEY).filter((a) => !isDemoId(a.id));
     const players = readLegacy<Player>(LEGACY_PLAYERS_KEY).filter((p) => !isDemoId(p.id));

@@ -12,6 +12,7 @@ import logo from '@/assets/logo1.png';
 import Kenta from '@/components/kendo/Kenta';
 import ChatWidget from '@/components/kendo/ChatWidget';
 import { useKids } from '@/lib/kids';
+import { isGuestMode, endGuestMode } from '@/lib/guestMode';
 
 const NAV_ITEMS = [
   { path: '/home', label: 'ホーム', kid: 'はじめのページ', icon: Home },
@@ -79,7 +80,12 @@ export default function AppLayout() {
   const [kids, setKids] = useKids();
 
   const { user, logout } = useAuth();
-  const handleLogout = () => logout(true);
+  // ゲストモード（ログインせずに見ている）。終えるときは、ゲストで入れたデータをこの端末から消す
+  const guest = !user && isGuestMode();
+  const handleLogout = () => {
+    if (guest) { void endGuestMode().finally(() => { window.location.href = '/login'; }); return; }
+    logout(true);
+  };
   // 立場で出し分ける項目は、その立場の人にだけ出す（中身の守りはサーバー側で行う）
   const navItems = NAV_ITEMS.filter((i) => !i.roles || (user && i.roles.includes(user.role)));
   const mobileMainPaths = new Set(['/home', '/upload', '/analyses', '/reference-videos']);
@@ -190,6 +196,7 @@ export default function AppLayout() {
           </Link>
 
           <div className="flex items-center gap-1 shrink-0">
+            {guest && <span className="hidden sm:inline text-xs font-bold text-[#76591f] mr-1">ゲストで見ています</span>}
             {user && (
               <span className="hidden sm:inline text-xs text-stone-500 mr-1" title={user.email}>
                 {user.name || user.email}（{ROLE_LABEL[user.role]}）
@@ -202,7 +209,7 @@ export default function AppLayout() {
                 className={`rounded-full px-2.5 py-1 ${kids ? 'kids-on' : 'text-stone-500 hover:text-stone-800'}`}>こども</button>
             </div>
             <ThemePicker theme={theme} onChange={setTheme} />
-            <Button variant="ghost" size="sm" onClick={handleLogout} className="text-stone-400 hover:text-stone-600 shrink-0">
+            <Button variant="ghost" size="sm" onClick={handleLogout} title={guest ? 'ゲストを終わる' : 'ログアウト'} aria-label={guest ? 'ゲストを終わる' : 'ログアウト'} className="text-stone-400 hover:text-stone-600 shrink-0">
               <LogOut className="h-4 w-4" />
             </Button>
           </div>
@@ -246,6 +253,15 @@ export default function AppLayout() {
       {/* コンテンツ — サイドバー分だけ左に余白（スマホは細い列分、PCは幅広分） */}
       <main className="md:pl-60">
         <div className="app-content max-w-7xl mx-auto px-3 sm:px-6 py-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-6">
+          {guest && (
+            <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-[#d9c38d] bg-[#fffaf0] px-4 py-3 text-sm text-stone-700" data-testid="guest-banner">
+              <p className="min-w-0 flex-1"><b className="text-[#76591f]">ゲストで見ています。</b>入れた動画や結果はこの端末の中だけに保存され、ゲストを終えると消えます。</p>
+              <div className="flex shrink-0 gap-2">
+                <button type="button" onClick={() => { void endGuestMode().finally(() => { window.location.href = '/login'; }); }} className="min-h-10 rounded-lg bg-[#1b2d4f] px-3 text-xs font-bold text-white">ログイン・新規登録</button>
+                <button type="button" onClick={handleLogout} className="min-h-10 rounded-lg border border-stone-300 bg-white px-3 text-xs font-semibold text-stone-700">ゲストを終わる</button>
+              </div>
+            </div>
+          )}
           {/* ページは開いたときに読みこむ。その間もメニューは出したまま、中だけくるくるを出す */}
           <Suspense fallback={<div className="flex justify-center py-16" aria-label="読みこみ中"><div className="w-7 h-7 border-4 border-stone-200 border-t-stone-700 rounded-full animate-spin"></div></div>}>
             <Outlet />
@@ -284,7 +300,7 @@ export default function AppLayout() {
             <div className="mt-5 space-y-4 border-t border-stone-200 pt-4">
               <div><p className="mb-2 text-sm font-semibold text-stone-700">表示モード</p><div role="group" aria-label="表示モード" className="kids-toggle flex w-full rounded-lg border border-[#ddd2bf] bg-white p-1 text-sm font-bold"><button type="button" onClick={() => setKids(false)} aria-pressed={!kids} className={`min-h-11 flex-1 rounded-md ${!kids ? 'bg-stone-800 text-white' : 'text-stone-600'}`}>おとな</button><button type="button" onClick={() => setKids(true)} aria-pressed={kids} className={`min-h-11 flex-1 rounded-md ${kids ? 'kids-on' : 'text-stone-600'}`}>こども</button></div></div>
               <div className="flex min-h-11 items-center justify-between gap-3"><span className="text-sm font-semibold text-stone-700">デザイン</span><ThemePicker theme={theme} onChange={setTheme} /></div>
-              <button type="button" onClick={() => { closeMoreForNavigation(); handleLogout(); }} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-stone-300 bg-white text-sm font-semibold text-stone-700"><LogOut className="h-4 w-4" />ログアウト</button>
+              <button type="button" onClick={() => { closeMoreForNavigation(); handleLogout(); }} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-stone-300 bg-white text-sm font-semibold text-stone-700"><LogOut className="h-4 w-4" />{guest ? 'ゲストを終わる' : 'ログアウト'}</button>
             </div>
           </section>
         </div>

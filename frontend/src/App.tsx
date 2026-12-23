@@ -53,11 +53,12 @@ const MyData = lazy(() => import('@/pages/MyData'));
 const Terms = lazy(() => import('@/pages/Legal').then((m) => ({ default: m.Terms })));
 const Privacy = lazy(() => import('@/pages/Legal').then((m) => ({ default: m.Privacy })));
 import ConsentGate from '@/components/ConsentGate';
+import { isGuestMode } from '@/lib/guestMode';
 
 // 最初はログイン画面。ログインしていればホームへ（チュートリアルはサイドの「チュートリアル」から）。
 const GuideRedirect = () => {
   const { isAuthenticated } = useAuth();
-  return <Navigate to={isAuthenticated ? '/home' : '/login'} replace />;
+  return <Navigate to={isAuthenticated || isGuestMode() ? '/home' : '/login'} replace />;
 };
 
 // ページを読みこんでいる間に出す、小さなくるくる
